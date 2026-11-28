@@ -1,0 +1,51 @@
+{
+  "experiment_id": "v2_staged_option_a",
+  "created_at": "2026-11-28T06:23:22.294417+00:00",
+  "environment": {
+    "python_version": "3.9.6",
+    "scikit_learn_version": "1.6.1"
+  },
+  "datasets": {
+    "staged_train_csv": "/Users/francisanto/backend/backendprompt/data/clean/staged/task_classifier_staged_train.csv",
+    "staged_train_sha256": "57633f51c7fddf9d317a3d09d975dc6ffdbb8297942d9562e58d65599d0fd471",
+    "staged_train_rows": 771,
+    "staged_class_counts": {
+      "security_analysis": 132,
+      "reasoning_and_math": 132,
+      "code_generation": 131,
+      "data_analysis": 130,
+      "general_instruction": 123,
+      "creative_and_writing": 123
+    },
+    "frozen_test_rows": 48,
+    "frozen_test_split_params": {
+      "test_size": 0.2,
+      "stratify": true,
+      "random_state": 42
+    }
+  },
+  "baseline_hyperparameters_matched": {
+    "tfidf": {
+      "lowercase": true,
+      "stop_words": "english",
+      "ngram_range": [
+        1,
+        2
+      ],
+      "max_features": 6000,
+      "sublinear_tf": true
+    },
+    "classifier": {
+      "model": "LogisticRegression",
+      "solver": "liblinear",
+      "C": 1.5,
+      "class_weight": "balanced",
+      "random_state": 42
+    }
+  },
+  "vocab_size_fitted": 6000,
+  "production_artifact_hashes": {
+    "artifacts/task_classifier/model.pkl_before": "d8c43263acd9f22727b1958f4e013a8ac6016a4402480f43697e7622e2a33706",
+    "artifacts/task_classifier/model.pkl_after": "d8c43263acd9f22727b1958f4e013a8ac6016a4402480f43697e7622e2a33706"
+  }
+}

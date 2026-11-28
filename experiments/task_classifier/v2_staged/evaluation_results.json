@@ -1,0 +1,581 @@
+{
+  "experiment_id": "v2_staged_option_a",
+  "evaluated_at": "2026-11-28T06:23:22.293914+00:00",
+  "frozen_test_samples": 48,
+  "candidate_training_time_seconds": 0.020395,
+  "baseline": {
+    "artifact_path": "/Users/francisanto/backend/backendprompt/artifacts/task_classifier/model.pkl",
+    "train_metrics": {
+      "samples": 192,
+      "accuracy": 1.0,
+      "macro_precision": 1.0,
+      "macro_recall": 1.0,
+      "macro_f1": 1.0,
+      "weighted_precision": 1.0,
+      "weighted_recall": 1.0,
+      "weighted_f1": 1.0,
+      "per_class": {
+        "code_generation": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32
+        },
+        "creative_and_writing": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32
+        },
+        "data_analysis": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32
+        },
+        "general_instruction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32
+        },
+        "reasoning_and_math": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32
+        },
+        "security_analysis": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "code_generation",
+          "creative_and_writing",
+          "data_analysis",
+          "general_instruction",
+          "reasoning_and_math",
+          "security_analysis"
+        ],
+        "matrix": [
+          [
+            32,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            32,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            32,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            32,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            32,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            32
+          ]
+        ]
+      }
+    },
+    "test_metrics": {
+      "samples": 48,
+      "accuracy": 0.7708,
+      "macro_precision": 0.7887,
+      "macro_recall": 0.7708,
+      "macro_f1": 0.7637,
+      "weighted_precision": 0.7887,
+      "weighted_recall": 0.7708,
+      "weighted_f1": 0.7637,
+      "per_class": {
+        "code_generation": {
+          "precision": 0.8571,
+          "recall": 0.75,
+          "f1": 0.8,
+          "support": 8
+        },
+        "creative_and_writing": {
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1": 0.8,
+          "support": 8
+        },
+        "data_analysis": {
+          "precision": 0.8333,
+          "recall": 0.625,
+          "f1": 0.7143,
+          "support": 8
+        },
+        "general_instruction": {
+          "precision": 0.8,
+          "recall": 0.5,
+          "f1": 0.6154,
+          "support": 8
+        },
+        "reasoning_and_math": {
+          "precision": 0.875,
+          "recall": 0.875,
+          "f1": 0.875,
+          "support": 8
+        },
+        "security_analysis": {
+          "precision": 0.7,
+          "recall": 0.875,
+          "f1": 0.7778,
+          "support": 8
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "code_generation",
+          "creative_and_writing",
+          "data_analysis",
+          "general_instruction",
+          "reasoning_and_math",
+          "security_analysis"
+        ],
+        "matrix": [
+          [
+            6,
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            8,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            5,
+            0,
+            0,
+            2
+          ],
+          [
+            0,
+            2,
+            0,
+            4,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            7,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            7
+          ]
+        ]
+      }
+    }
+  },
+  "candidate": {
+    "artifact_path": "/Users/francisanto/backend/backendprompt/experiments/task_classifier/v2_staged/model.pkl",
+    "train_metrics": {
+      "samples": 771,
+      "accuracy": 0.9974,
+      "macro_precision": 0.9973,
+      "macro_recall": 0.9973,
+      "macro_f1": 0.9973,
+      "weighted_precision": 0.9974,
+      "weighted_recall": 0.9974,
+      "weighted_f1": 0.9974,
+      "per_class": {
+        "code_generation": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 131
+        },
+        "creative_and_writing": {
+          "precision": 0.984,
+          "recall": 1.0,
+          "f1": 0.9919,
+          "support": 123
+        },
+        "data_analysis": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 130
+        },
+        "general_instruction": {
+          "precision": 1.0,
+          "recall": 0.9837,
+          "f1": 0.9918,
+          "support": 123
+        },
+        "reasoning_and_math": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 132
+        },
+        "security_analysis": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 132
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "code_generation",
+          "creative_and_writing",
+          "data_analysis",
+          "general_instruction",
+          "reasoning_and_math",
+          "security_analysis"
+        ],
+        "matrix": [
+          [
+            131,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            123,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            130,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0,
+            121,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            132,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            132
+          ]
+        ]
+      }
+    },
+    "test_metrics": {
+      "samples": 48,
+      "accuracy": 0.7917,
+      "macro_precision": 0.7832,
+      "macro_recall": 0.7917,
+      "macro_f1": 0.7671,
+      "weighted_precision": 0.7832,
+      "weighted_recall": 0.7917,
+      "weighted_f1": 0.7671,
+      "per_class": {
+        "code_generation": {
+          "precision": 0.875,
+          "recall": 0.875,
+          "f1": 0.875,
+          "support": 8
+        },
+        "creative_and_writing": {
+          "precision": 0.7273,
+          "recall": 1.0,
+          "f1": 0.8421,
+          "support": 8
+        },
+        "data_analysis": {
+          "precision": 0.6667,
+          "recall": 0.75,
+          "f1": 0.7059,
+          "support": 8
+        },
+        "general_instruction": {
+          "precision": 0.6667,
+          "recall": 0.25,
+          "f1": 0.3636,
+          "support": 8
+        },
+        "reasoning_and_math": {
+          "precision": 0.875,
+          "recall": 0.875,
+          "f1": 0.875,
+          "support": 8
+        },
+        "security_analysis": {
+          "precision": 0.8889,
+          "recall": 1.0,
+          "f1": 0.9412,
+          "support": 8
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "code_generation",
+          "creative_and_writing",
+          "data_analysis",
+          "general_instruction",
+          "reasoning_and_math",
+          "security_analysis"
+        ],
+        "matrix": [
+          [
+            7,
+            0,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            8,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            6,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            3,
+            2,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            8
+          ]
+        ]
+      }
+    }
+  },
+  "test_deltas_candidate_minus_baseline": {
+    "accuracy": 0.0209,
+    "macro_precision": -0.0055,
+    "macro_recall": 0.0209,
+    "macro_f1": 0.0034,
+    "weighted_precision": -0.0055,
+    "weighted_recall": 0.0209,
+    "weighted_f1": 0.0034
+  },
+  "test_error_comparison": [
+    {
+      "test_pos": 1,
+      "prompt": "Explain how vaccines stimulate the human immune system to produce antibodies without causing illness.",
+      "true_label": "general_instruction",
+      "baseline_pred": "security_analysis",
+      "candidate_pred": "reasoning_and_math",
+      "candidate_conf": 0.2258,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 3,
+      "prompt": "Create an Angular service for managing WebSocket connections with auto-reconnect.",
+      "true_label": "code_generation",
+      "baseline_pred": "creative_and_writing",
+      "candidate_pred": "code_generation",
+      "candidate_conf": 0.2365,
+      "status": "FIXED"
+    },
+    {
+      "test_pos": 6,
+      "prompt": "Draft an agenda for a 45-minute quarterly team retrospective meeting with icebreakers.",
+      "true_label": "general_instruction",
+      "baseline_pred": "creative_and_writing",
+      "candidate_pred": "creative_and_writing",
+      "candidate_conf": 0.4625,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 12,
+      "prompt": "Create a dashboard visualization in Matplotlib showing boxplots of employee salaries across departments.",
+      "true_label": "data_analysis",
+      "baseline_pred": "creative_and_writing",
+      "candidate_pred": "code_generation",
+      "candidate_conf": 0.2274,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 18,
+      "prompt": "Summarize the plot and central themes of George Orwell's novel 1984.",
+      "true_label": "general_instruction",
+      "baseline_pred": "general_instruction",
+      "candidate_pred": "data_analysis",
+      "candidate_conf": 0.2737,
+      "status": "REGRESSED"
+    },
+    {
+      "test_pos": 23,
+      "prompt": "Provide a step-by-step checklist for preparing a home for severe winter weather conditions.",
+      "true_label": "general_instruction",
+      "baseline_pred": "reasoning_and_math",
+      "candidate_pred": "general_instruction",
+      "candidate_conf": 0.2649,
+      "status": "FIXED"
+    },
+    {
+      "test_pos": 27,
+      "prompt": "Explain how hierarchical clustering differs from k-means clustering and how to read a dendrogram.",
+      "true_label": "data_analysis",
+      "baseline_pred": "security_analysis",
+      "candidate_pred": "data_analysis",
+      "candidate_conf": 0.2619,
+      "status": "FIXED"
+    },
+    {
+      "test_pos": 28,
+      "prompt": "Explain the difference between countably infinite sets and uncountably infinite sets with Cantor's diagonal argument.",
+      "true_label": "reasoning_and_math",
+      "baseline_pred": "general_instruction",
+      "candidate_pred": "general_instruction",
+      "candidate_conf": 0.2482,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 29,
+      "prompt": "Summarize the economic concept of supply and demand and how equilibrium price is determined.",
+      "true_label": "general_instruction",
+      "baseline_pred": "general_instruction",
+      "candidate_pred": "data_analysis",
+      "candidate_conf": 0.24,
+      "status": "REGRESSED"
+    },
+    {
+      "test_pos": 30,
+      "prompt": "Explain how cross-validation with stratification prevents data leakage during hyperparameter tuning.",
+      "true_label": "data_analysis",
+      "baseline_pred": "security_analysis",
+      "candidate_pred": "security_analysis",
+      "candidate_conf": 0.3032,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 32,
+      "prompt": "Audit this GraphQL API configuration for query depth exhaustion and batch query denial-of-service.",
+      "true_label": "security_analysis",
+      "baseline_pred": "code_generation",
+      "candidate_pred": "security_analysis",
+      "candidate_conf": 0.4448,
+      "status": "FIXED"
+    },
+    {
+      "test_pos": 33,
+      "prompt": "Create an onboarding checklist for a new software engineer joining a remote engineering team.",
+      "true_label": "general_instruction",
+      "baseline_pred": "creative_and_writing",
+      "candidate_pred": "creative_and_writing",
+      "candidate_conf": 0.4495,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 41,
+      "prompt": "Write an SQL query with window functions to find the top 3 highest spending customers per region.",
+      "true_label": "code_generation",
+      "baseline_pred": "data_analysis",
+      "candidate_pred": "data_analysis",
+      "candidate_conf": 0.6139,
+      "status": "BOTH_WRONG"
+    },
+    {
+      "test_pos": 42,
+      "prompt": "Translate this brief technical disclaimer into Japanese for software documentation.",
+      "true_label": "general_instruction",
+      "baseline_pred": "general_instruction",
+      "candidate_pred": "creative_and_writing",
+      "candidate_conf": 0.3036,
+      "status": "REGRESSED"
+    }
+  ]
+}
