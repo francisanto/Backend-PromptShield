@@ -1,0 +1,551 @@
+{
+  "experiment_id": "v4_cv_tuned",
+  "created_at": "2026-11-29T06:54:21.461395+00:00",
+  "tuning_rule": "Hyperparameters and domain weights selected strictly via 5-fold Stratified CV on training data only; frozen 48-row test split never accessed for tuning.",
+  "hyperparameters": {
+    "tfidf": {
+      "ngram_range": [
+        1,
+        2
+      ],
+      "max_features": 6000,
+      "sublinear_tf": true,
+      "dtype": "float32"
+    },
+    "classifier": {
+      "solver": "lbfgs",
+      "C": 3.0,
+      "class_weight": "balanced",
+      "max_iter": 500,
+      "orig_domain_sample_weight": 3.0
+    },
+    "serialization": "pickle.HIGHEST_PROTOCOL"
+  },
+  "artifact_path": "/Users/francisanto/backend/backendprompt/experiments/task_classifier/v4_cv_tuned/model.pkl",
+  "artifact_sha256": "8a69d024761e9ea7f50cda5856bd695cc46ccd71a2864532f1012507e23ca879",
+  "artifact_size_bytes": 514128,
+  "speed_profile_25_runs": {
+    "pipeline_fit_ms": {
+      "median_ms": 65.0859,
+      "mean_ms": 65.4362,
+      "std_ms": 3.9607,
+      "p95_ms": 73.3187,
+      "min_ms": 58.58,
+      "max_ms": 74.4085
+    },
+    "serialize_ms": {
+      "median_ms": 4.5088,
+      "mean_ms": 5.3079,
+      "std_ms": 1.268,
+      "p95_ms": 7.7541,
+      "min_ms": 4.34,
+      "max_ms": 8.6698
+    },
+    "total_end_to_end_ms": {
+      "median_ms": 71.7411,
+      "mean_ms": 71.8066,
+      "std_ms": 3.9111,
+      "p95_ms": 79.3913,
+      "min_ms": 64.4573,
+      "max_ms": 80.7351
+    },
+    "joblib_load_ms": {
+      "median_ms": 23.8338,
+      "mean_ms": 23.9734,
+      "std_ms": 1.83,
+      "p95_ms": 25.9646,
+      "min_ms": 17.2236,
+      "max_ms": 26.1044
+    },
+    "single_prompt_infer_ms": {
+      "median_ms": 0.4267,
+      "mean_ms": 0.4924,
+      "std_ms": 0.1592,
+      "p95_ms": 0.8851,
+      "min_ms": 0.4039,
+      "max_ms": 0.8967
+    }
+  },
+  "cv_results": {
+    "protocol_B_staged_771_cv": {
+      "aggregate": {
+        "accuracy": {
+          "mean": 0.9118,
+          "std": 0.0174,
+          "min": 0.8968,
+          "max": 0.9416
+        },
+        "macro_precision": {
+          "mean": 0.915,
+          "std": 0.0173,
+          "min": 0.902,
+          "max": 0.9448
+        },
+        "macro_recall": {
+          "mean": 0.9113,
+          "std": 0.0174,
+          "min": 0.8971,
+          "max": 0.9409
+        },
+        "macro_f1": {
+          "mean": 0.9116,
+          "std": 0.0178,
+          "min": 0.8968,
+          "max": 0.9418
+        },
+        "weighted_precision": {
+          "mean": 0.9151,
+          "std": 0.0166,
+          "min": 0.9038,
+          "max": 0.9439
+        },
+        "weighted_recall": {
+          "mean": 0.9118,
+          "std": 0.0174,
+          "min": 0.8968,
+          "max": 0.9416
+        },
+        "weighted_f1": {
+          "mean": 0.9119,
+          "std": 0.0174,
+          "min": 0.8975,
+          "max": 0.9417
+        }
+      },
+      "per_class": {
+        "code_generation": {
+          "precision": {
+            "mean": 0.8889,
+            "std": 0.0458
+          },
+          "recall": {
+            "mean": 0.8861,
+            "std": 0.0519
+          },
+          "f1": {
+            "mean": 0.8853,
+            "std": 0.0049
+          }
+        },
+        "creative_and_writing": {
+          "precision": {
+            "mean": 0.8869,
+            "std": 0.0908
+          },
+          "recall": {
+            "mean": 0.9267,
+            "std": 0.0349
+          },
+          "f1": {
+            "mean": 0.9035,
+            "std": 0.0422
+          }
+        },
+        "data_analysis": {
+          "precision": {
+            "mean": 0.9234,
+            "std": 0.0349
+          },
+          "recall": {
+            "mean": 0.9077,
+            "std": 0.0438
+          },
+          "f1": {
+            "mean": 0.9146,
+            "std": 0.0228
+          }
+        },
+        "general_instruction": {
+          "precision": {
+            "mean": 0.9071,
+            "std": 0.0704
+          },
+          "recall": {
+            "mean": 0.861,
+            "std": 0.0904
+          },
+          "f1": {
+            "mean": 0.8821,
+            "std": 0.0723
+          }
+        },
+        "reasoning_and_math": {
+          "precision": {
+            "mean": 0.9489,
+            "std": 0.0403
+          },
+          "recall": {
+            "mean": 0.947,
+            "std": 0.0341
+          },
+          "f1": {
+            "mean": 0.9474,
+            "std": 0.0265
+          }
+        },
+        "security_analysis": {
+          "precision": {
+            "mean": 0.9346,
+            "std": 0.0413
+          },
+          "recall": {
+            "mean": 0.9396,
+            "std": 0.033
+          },
+          "f1": {
+            "mean": 0.9364,
+            "std": 0.0265
+          }
+        }
+      }
+    },
+    "protocol_C_orig_val_folds_cv": {
+      "aggregate": {
+        "accuracy": {
+          "mean": 0.8127,
+          "std": 0.0459,
+          "min": 0.7895,
+          "max": 0.8947
+        },
+        "macro_precision": {
+          "mean": 0.8218,
+          "std": 0.0398,
+          "min": 0.7954,
+          "max": 0.8913
+        },
+        "macro_recall": {
+          "mean": 0.8143,
+          "std": 0.0421,
+          "min": 0.7897,
+          "max": 0.8889
+        },
+        "macro_f1": {
+          "mean": 0.8105,
+          "std": 0.0439,
+          "min": 0.7857,
+          "max": 0.8883
+        },
+        "weighted_precision": {
+          "mean": 0.822,
+          "std": 0.0425,
+          "min": 0.7964,
+          "max": 0.897
+        },
+        "weighted_recall": {
+          "mean": 0.8127,
+          "std": 0.0459,
+          "min": 0.7895,
+          "max": 0.8947
+        },
+        "weighted_f1": {
+          "mean": 0.8097,
+          "std": 0.0473,
+          "min": 0.7855,
+          "max": 0.8942
+        }
+      },
+      "per_class": {
+        "code_generation": {
+          "precision": {
+            "mean": 0.7838,
+            "std": 0.0666
+          },
+          "recall": {
+            "mean": 0.7809,
+            "std": 0.0848
+          },
+          "f1": {
+            "mean": 0.7802,
+            "std": 0.0632
+          }
+        },
+        "creative_and_writing": {
+          "precision": {
+            "mean": 0.7262,
+            "std": 0.0957
+          },
+          "recall": {
+            "mean": 0.9095,
+            "std": 0.1308
+          },
+          "f1": {
+            "mean": 0.8053,
+            "std": 0.0995
+          }
+        },
+        "data_analysis": {
+          "precision": {
+            "mean": 0.8029,
+            "std": 0.1286
+          },
+          "recall": {
+            "mean": 0.7571,
+            "std": 0.1653
+          },
+          "f1": {
+            "mean": 0.7762,
+            "std": 0.14
+          }
+        },
+        "general_instruction": {
+          "precision": {
+            "mean": 0.8467,
+            "std": 0.166
+          },
+          "recall": {
+            "mean": 0.6286,
+            "std": 0.1289
+          },
+          "f1": {
+            "mean": 0.7146,
+            "std": 0.1145
+          }
+        },
+        "reasoning_and_math": {
+          "precision": {
+            "mean": 0.8547,
+            "std": 0.0908
+          },
+          "recall": {
+            "mean": 0.9047,
+            "std": 0.0875
+          },
+          "f1": {
+            "mean": 0.8779,
+            "std": 0.0822
+          }
+        },
+        "security_analysis": {
+          "precision": {
+            "mean": 0.9167,
+            "std": 0.1179
+          },
+          "recall": {
+            "mean": 0.9047,
+            "std": 0.0875
+          },
+          "f1": {
+            "mean": 0.9085,
+            "std": 0.0924
+          }
+        }
+      }
+    }
+  },
+  "train_metrics": {
+    "samples": 771,
+    "accuracy": 1.0,
+    "macro_precision": 1.0,
+    "macro_recall": 1.0,
+    "macro_f1": 1.0,
+    "weighted_precision": 1.0,
+    "weighted_recall": 1.0,
+    "weighted_f1": 1.0,
+    "per_class": {
+      "code_generation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 131
+      },
+      "creative_and_writing": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 123
+      },
+      "data_analysis": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 130
+      },
+      "general_instruction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 123
+      },
+      "reasoning_and_math": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 132
+      },
+      "security_analysis": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 132
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "code_generation",
+        "creative_and_writing",
+        "data_analysis",
+        "general_instruction",
+        "reasoning_and_math",
+        "security_analysis"
+      ],
+      "matrix": [
+        [
+          131,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          123,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          130,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          123,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          132,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          132
+        ]
+      ]
+    }
+  },
+  "frozen_test_metrics": {
+    "samples": 48,
+    "accuracy": 0.8333,
+    "macro_precision": 0.8471,
+    "macro_recall": 0.8333,
+    "macro_f1": 0.8285,
+    "weighted_precision": 0.8471,
+    "weighted_recall": 0.8333,
+    "weighted_f1": 0.8285,
+    "per_class": {
+      "code_generation": {
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333,
+        "support": 8
+      },
+      "creative_and_writing": {
+        "precision": 0.7273,
+        "recall": 1.0,
+        "f1": 0.8421,
+        "support": 8
+      },
+      "data_analysis": {
+        "precision": 0.6667,
+        "recall": 0.75,
+        "f1": 0.7059,
+        "support": 8
+      },
+      "general_instruction": {
+        "precision": 0.8,
+        "recall": 0.5,
+        "f1": 0.6154,
+        "support": 8
+      },
+      "reasoning_and_math": {
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333,
+        "support": 8
+      },
+      "security_analysis": {
+        "precision": 0.8889,
+        "recall": 1.0,
+        "f1": 0.9412,
+        "support": 8
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "code_generation",
+        "creative_and_writing",
+        "data_analysis",
+        "general_instruction",
+        "reasoning_and_math",
+        "security_analysis"
+      ],
+      "matrix": [
+        [
+          7,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          8,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          6,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          2,
+          2,
+          4,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          7,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          8
+        ]
+      ]
+    }
+  }
+}
