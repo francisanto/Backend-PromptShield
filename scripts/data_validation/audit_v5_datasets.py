@@ -50,7 +50,7 @@ STAGED_CSV = REPO_ROOT / "data" / "clean" / "staged" / "task_classifier_staged_t
 OLD_REVIEW_CSV = REPO_ROOT / "data" / "review" / "task_classifier_synthetic_review.csv"
 BENCHMARK_JSON = REPO_ROOT / "tests" / "data" / "benchmark_evaluation_suite.json"
 
-V1_MODEL_PKL = REPO_ROOT / "artifacts" / "task_classifier" / "model.pkl"
+V1_MODEL_PKL = REPO_ROOT / "models" / "task_classification" / "model.pkl"
 V4_MODEL_PKL = REPO_ROOT / "experiments" / "task_classifier" / "v4_cv_tuned" / "model.pkl"
 
 AUDIT_JSON_OUT = REPO_ROOT / "data" / "reports" / "task_classifier_v5_incoming_audit.json"

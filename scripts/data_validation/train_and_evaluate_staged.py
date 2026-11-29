@@ -6,7 +6,7 @@ Trains new versioned model artifacts on staged training data and evaluates them
 against the original models on the EXACT SAME frozen test set.
 
 Safety Constraints:
-- Original model artifacts in models/ and artifacts/ are NEVER overwritten.
+- Original model artifacts in models/ are NEVER overwritten.
 - New models are versioned and stored under models/staged/<model_key>/.
 - The frozen test set is NEVER modified or augmented.
 - Output side-by-side comparison tables with precision, recall, F1, accuracy, and gap.
@@ -128,7 +128,7 @@ def train_and_evaluate_task_classifier(staged_csv: Path) -> Dict[str, Any]:
     )
 
     # 1. Load original model
-    orig_clf = joblib.load(REPO_ROOT / "artifacts" / "task_classifier" / "model.pkl")["pipeline"]
+    orig_clf = joblib.load(REPO_ROOT / "models" / "task_classification" / "model.pkl")["pipeline"]
     orig_metrics = evaluate_classifier_splits(orig_clf, X_tr_orig, y_tr_orig, X_te, y_te)
 
     # 2. Train new pipeline on staged data

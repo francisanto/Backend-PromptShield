@@ -11,9 +11,8 @@ Trains a local multi-class classifier to predict task categories for prompts:
 - general_instruction
 
 Evaluates on a held-out stratified test set and saves:
-- Artifact: artifacts/task_classifier/model.pkl
-- Compatibility model: models/task_classifier_model.pkl
-- Metrics: artifacts/task_classifier/metrics.json
+- Model: models/task_classification/model.pkl (and models/task_classifier_model.pkl symlink)
+- Metrics: ml/results/task_classifier_metrics.json
 """
 
 import json
@@ -48,7 +47,7 @@ def train_task_classifier(
 ) -> Dict:
     """
     Trains and evaluates the local Task Classification Model,
-    saving to both modern artifacts/ and legacy models/ destinations.
+    saving to canonical models/ and ml/results/ destinations.
     """
     print("=" * 70)
     print("PROMPTSHIELD AI — TASK CLASSIFICATION TRAINING PIPELINE")
@@ -128,15 +127,14 @@ def train_task_classifier(
         }
     }
 
-    # Save to artifacts/
+    # Save canonical model (and legacy path only if distinct from symlink target)
     artifact_model_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(artifact, artifact_model_path)
 
-    # Save to models/ for backward compatibility
     legacy_model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(artifact, legacy_model_path)
-    print(f"Model saved to artifacts: {artifact_model_path.resolve()}")
-    print(f"Model saved to models:    {legacy_model_path.resolve()}")
+    if legacy_model_path.resolve() != artifact_model_path.resolve():
+        joblib.dump(artifact, legacy_model_path)
+    print(f"Model saved to:        {artifact_model_path.resolve()}")
 
     # Save Metrics JSON
     metrics_data = {
@@ -161,18 +159,18 @@ def train_task_classifier(
     with open(artifact_metrics_path, "w", encoding="utf-8") as f:
         json.dump(metrics_data, f, indent=2)
 
-    legacy_metrics_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(legacy_metrics_path, "w", encoding="utf-8") as f:
-        json.dump(metrics_data, f, indent=2)
+    if legacy_metrics_path.resolve() != artifact_metrics_path.resolve():
+        legacy_metrics_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(legacy_metrics_path, "w", encoding="utf-8") as f:
+            json.dump(metrics_data, f, indent=2)
 
     return metrics_data
 
 
 if __name__ == "__main__":
     repo_root = Path(__file__).resolve().parent.parent
-    artifact_model = repo_root / "artifacts" / "task_classifier" / "model.pkl"
+    canonical_model = repo_root / "models" / "task_classification" / "model.pkl"
     legacy_model = repo_root / "models" / "task_classifier_model.pkl"
-    artifact_metrics = repo_root / "artifacts" / "task_classifier" / "metrics.json"
-    legacy_metrics = repo_root / "ml" / "results" / "task_classifier_metrics.json"
+    metrics_path = repo_root / "ml" / "results" / "task_classifier_metrics.json"
 
-    train_task_classifier(artifact_model, legacy_model, artifact_metrics, legacy_metrics)
+    train_task_classifier(canonical_model, legacy_model, metrics_path, metrics_path)

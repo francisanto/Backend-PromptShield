@@ -6,9 +6,7 @@ Trains a calibrated binary classifier (TF-IDF + Logistic Regression) on the MPDD
 to classify prompts as benign (0) or malicious / prompt injection / jailbreak (1).
 
 Saves to:
-- artifacts/injection_detector/model.pkl
-- artifacts/injection_detector/metrics.json
-- models/prompt_security_model.pkl (backward compatibility)
+- models/prompt_security/model.pkl (canonical; models/prompt_security_model.pkl symlink)
 - ml/results/prompt_security_metrics.json
 """
 
@@ -42,15 +40,17 @@ def train_injection_detector(
     # Execute training via canonical pipeline
     train_prompt_security_model(data_path, legacy_model_path, legacy_metrics_path)
 
-    # Sync to artifacts/
+    # Sync only if canonical and legacy/metrics paths differ on disk
     artifact_model_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(legacy_model_path, artifact_model_path)
+    if artifact_model_path.resolve() != legacy_model_path.resolve():
+        shutil.copyfile(legacy_model_path, artifact_model_path)
 
     artifact_metrics_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(legacy_metrics_path, artifact_metrics_path)
+    if artifact_metrics_path.resolve() != legacy_metrics_path.resolve():
+        shutil.copyfile(legacy_metrics_path, artifact_metrics_path)
 
-    print(f"\nArtifact saved to: {artifact_model_path.resolve()}")
-    print(f"Metrics saved to:  {artifact_metrics_path.resolve()}")
+    print(f"\nModel saved to:   {artifact_model_path.resolve()}")
+    print(f"Metrics saved to: {artifact_metrics_path.resolve()}")
 
     with open(artifact_metrics_path, "r", encoding="utf-8") as f:
         return json.load(f)
@@ -60,9 +60,8 @@ if __name__ == "__main__":
     data = REPO_ROOT / "data" / "clean" / "mpdd_clean.csv"
     if not data.exists():
         data = REPO_ROOT / "data" / "processed" / "mpdd_clean.csv"
-    artifact_m = REPO_ROOT / "artifacts" / "injection_detector" / "model.pkl"
+    canonical_m = REPO_ROOT / "models" / "prompt_security" / "model.pkl"
     legacy_m = REPO_ROOT / "models" / "prompt_security_model.pkl"
-    artifact_met = REPO_ROOT / "artifacts" / "injection_detector" / "metrics.json"
-    legacy_met = REPO_ROOT / "ml" / "results" / "prompt_security_metrics.json"
+    metrics_p = REPO_ROOT / "ml" / "results" / "prompt_security_metrics.json"
 
-    train_injection_detector(data, artifact_m, legacy_m, artifact_met, legacy_met)
+    train_injection_detector(data, canonical_m, legacy_m, metrics_p, metrics_p)

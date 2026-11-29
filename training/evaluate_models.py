@@ -10,7 +10,6 @@ Evaluates all trained ML models and decision engines:
 
 Outputs comprehensive evaluation summary to:
 - Terminal dashboard
-- docs/evaluation_results.md
 - ml/results/unified_evaluation_summary.json
 """
 
@@ -39,11 +38,9 @@ def evaluate_task_classifier(repo_root: Path) -> Dict[str, Any]:
     """Evaluates the Task Classifier on sample benchmark inputs."""
     model_path = repo_root / "models" / "task_classification" / "model.pkl"
     if not model_path.exists():
-        model_path = repo_root / "artifacts" / "task_classifier" / "model.pkl"
-    if not model_path.exists():
         model_path = repo_root / "models" / "task_classifier_model.pkl"
 
-    metrics_path = repo_root / "artifacts" / "task_classifier" / "metrics.json"
+    metrics_path = repo_root / "ml" / "results" / "task_classifier_metrics.json"
     if metrics_path.exists():
         with open(metrics_path, "r", encoding="utf-8") as f:
             stored = json.load(f)
@@ -62,9 +59,7 @@ def evaluate_task_classifier(repo_root: Path) -> Dict[str, Any]:
 
 def evaluate_injection_detector(repo_root: Path) -> Dict[str, Any]:
     """Evaluates the Injection Detector."""
-    metrics_path = repo_root / "artifacts" / "injection_detector" / "metrics.json"
-    if not metrics_path.exists():
-        metrics_path = repo_root / "ml" / "results" / "prompt_security_metrics.json"
+    metrics_path = repo_root / "ml" / "results" / "prompt_security_metrics.json"
 
     if metrics_path.exists():
         with open(metrics_path, "r", encoding="utf-8") as f:
@@ -84,7 +79,7 @@ def evaluate_injection_detector(repo_root: Path) -> Dict[str, Any]:
 
 def evaluate_complexity_model(repo_root: Path) -> Dict[str, Any]:
     """Evaluates the Complexity Scoring Model."""
-    metrics_path = repo_root / "artifacts" / "complexity_model" / "metrics.json"
+    metrics_path = repo_root / "ml" / "results" / "complexity_metrics.json"
     if metrics_path.exists():
         with open(metrics_path, "r", encoding="utf-8") as f:
             stored = json.load(f)
