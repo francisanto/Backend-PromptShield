@@ -2,9 +2,9 @@
   "experiment_name": "baseline_lr_tfidf_v1",
   "dataset_version": "v1.0-frozen",
   "dataset_paths": {
-    "train": "datasets/implementation_scope/experiments/v1/train.csv",
-    "val": "datasets/implementation_scope/experiments/v1/val.csv",
-    "test": "datasets/implementation_scope/experiments/v1/test.csv"
+    "train": "data/splits/train.csv",
+    "val": "data/splits/val.csv",
+    "test": "data/splits/test.csv"
   },
   "feature_extraction": {
     "word_vectorizer": {

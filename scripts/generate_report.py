@@ -88,7 +88,7 @@ def main():
     md_lines.append("")
 
     report_text = "\n".join(md_lines)
-    out_path = repo_root / "reports" / "model_evaluation" / "MODEL_TRAIN_TEST_ACCURACY_AUDIT.md"
+    out_path = repo_root / "documentation" / "MODEL_TRAIN_TEST_ACCURACY_AUDIT.md"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(report_text, encoding="utf-8")
     print(f"Report written to: {out_path.resolve()}")

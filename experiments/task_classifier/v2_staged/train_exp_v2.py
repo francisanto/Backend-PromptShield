@@ -8,7 +8,7 @@ and hyperparameters, then evaluates both baseline and candidate side-by-side on
 the identical 48-record frozen test split.
 
 Safety Guarantees:
-- Production models in artifacts/ and models/ are NEVER modified or replaced.
+- Production models in models/ are NEVER modified or replaced.
 - Test data is strictly held out and never used for fitting or tuning.
 - All outputs are isolated under experiments/task_classifier/v2_staged/.
 """
@@ -93,7 +93,7 @@ def evaluate_on_split(
 def main() -> None:
     exp_dir = Path(__file__).resolve().parent
     staged_csv_path = REPO_ROOT / "data" / "clean" / "staged" / "task_classifier_staged_train.csv"
-    baseline_model_path = REPO_ROOT / "artifacts" / "task_classifier" / "model.pkl"
+    baseline_model_path = REPO_ROOT / "models" / "task_classification" / "model.pkl"
     baseline_hash_before = sha256_file(baseline_model_path)
 
     # 1. Reconstruct the exact frozen 48-record test split (never used for fitting/tuning)

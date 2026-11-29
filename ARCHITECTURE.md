@@ -1,162 +1,87 @@
 # Repository Architecture & Directory Guide
 
-This document describes the directory structure of the repository, detailing the specific role and purpose of each top-level folder and its subdirectories.
+This document describes the canonical directory structure of the PromptShield AI repository, detailing the specific role and purpose of each top-level folder and its subdirectories.
 
 ---
 
 ## Directory Overview
 
-| Directory | Primary Role & Use |
+| Directory / Entrypoint | Primary Role & Use |
 | :--- | :--- |
-| `analyzers/` | Core analysis engines: prompt security, vulnerability analysis, scope prediction, model & IDE comparison, and prompt optimization. |
-| `data/` | Canonical storage for all raw, cleaned, split, review, and manifest datasets. |
-| `models/` | Production deployment model artifacts, vectorizers, decision matrices, and schemas. |
-| `artifacts/` | Training run checkpoints, metadata logs, and evaluation metrics generated during model training. |
-| `ml/` | Training and standalone inference scripts for security risk and prompt injection models. |
-| `training/` | Training scripts and unified system evaluation harness for all core ML classifiers. |
-| `experiments/` | Machine learning experiment tracking, baseline documentation, and error analysis logs. |
+| `main.py` | FastAPI backend server exposing `/analyze`, `/models`, and `/compare-models`. |
+| `cli.py`, `run_cli.sh` | Interactive Terminal Workspace for prompt security analysis and model comparison. |
+| `workflow_cli.py`, `run_workflow_cli.sh` | Unified application workflow CLI integrating scope prediction, security audit, comparison, and prompt hardening. |
+| `analyzers/` | Core analysis engines: prompt security, vulnerability analysis, implementation scope prediction, model & IDE comparison, and prompt optimization. |
 | `optimizer/` | Modular rule definitions and prompt templates for deterministic prompt hardening. |
-| `scripts/` | Data engineering, dataset cleaning, deduplication, and label audit utilities. |
-| `tests/` | Pytest test suite covering unit, integration, benchmark, and end-to-end regression tests. |
-| `docs/` | Technical design documentation, training methodologies, and research references. |
-| `documentation/` | Supporting system documentation and specifications. |
-| `reports/` | Generated evaluation reports, benchmark audits, and experiment findings. |
-| `datasets/` | Backward-compatibility symlinks referencing canonical paths in `data/` with zero byte duplication. |
+| `models/` | Canonical trained production model artifacts, ranker weights, compatibility symlinks, and Pydantic schemas. |
+| `ml/` | Core ML training pipelines (`ml/train_*.py`), standalone application-risk inference, and unified JSON evaluation metrics (`ml/results/`). |
+| `training/` | High-level model training orchestrators (`training/train_*.py`) and unified benchmark evaluation harness (`training/evaluate_models.py`). |
+| `data/` | Canonical storage for raw, cleaned, staged, incoming, split, review, audit report, and manifest datasets. |
+| `experiments/` | Reproducible ML experiment scripts, configurations, baseline/candidate models, error analysis CSVs, and evaluation reports. |
+| `scripts/` | Dataset preparation, validation, integration, and audit reporting pipelines. |
+| `documentation/` | Authoritative project documentation: Dataset Card, Data Sources & Licenses, and Repository Cleanup Report. |
+| `tests/` | Automated Pytest suite covering unit, integration, API, CLI, benchmark, and end-to-end tests. |
 
 ---
 
 ## Detailed Folder Guide
 
-### 1. `analyzers/`
-Houses the analytical components of PromptShield AI that inspect, classify, evaluate, and optimize developer prompts.
-* `analyzers/prompt_analyzer.py`: Main entry point orchestrating prompt analysis across prompt security, application vulnerability detection, and sensitive data checks.
-* `analyzers/prompt_security_analyzer.py`: Machine-learning classifier evaluating prompt injection, jailbreaks, and adversarial attacks with calibrated probabilities.
-* `analyzers/implementation_scope_predictor.py`: Multi-target ML inference engine predicting primary development scope, 6 architectural requirement flags, complexity, design emphasis, and task intent.
-* `analyzers/prompt_optimizer.py`: Deterministic prompt hardening engine that preserves explicitly declared security controls and injects missing defensive constraints.
-* `analyzers/sensitive_data_detector.py`: Deterministic regex and Shannon entropy detectors that identify API keys, secrets, and credentials with automatic masking.
-* `analyzers/ide_comparison/`: Dedicated comparison engine evaluating and scoring AI-assisted IDE coding environments (Google Antigravity, Cursor, GitHub Copilot, Windsurf).
-* `analyzers/model_comparison/`: Offline multi-criteria decision-making engine (WSM and TOPSIS) that scores and ranks 21 foundation models against prompt requirements without external API calls; includes model registry, tokenizer adapters, and task classifier.
-* `analyzers/prompt_understanding/`: Semantic analyzers extracting development scope, architectural requirements, and task intent.
-* `analyzers/vulnerability_detection/`: Multi-label CWE surface detection, potential risk inference, and confirmed vulnerability analysis.
-* `analyzers/security_requirements/`: Security rule evaluation and control detection modules.
+### 1. `analyzers/` & `optimizer/`
+Houses the analytical and deterministic optimization engines of PromptShield AI:
+* `analyzers/prompt_analyzer.py`: Main entry point orchestrating prompt security, application vulnerability risk analysis, and sensitive data checks.
+* `analyzers/prompt_security_analyzer.py`: Calibrated TF-IDF + Logistic Regression classifier detecting prompt injections and jailbreaks (`models/prompt_security/model.pkl`).
+* `analyzers/implementation_scope_predictor.py`: Multi-target ML inference engine loading `models/implementation_scope/v2/` (with `v1` fallback) to predict primary scope, 6 architectural flags, complexity, design emphasis, and task intent.
+* `analyzers/prompt_optimizer.py` & `optimizer/`: Deterministic prompt hardening rules and security templates preserving declared controls while mitigating risks.
+* `analyzers/sensitive_data_detector.py`: Regex and Shannon entropy secret detector with automated redaction.
+* `analyzers/ide_comparison/`: Scoring and comparison engine for AI coding assistants (Cursor, Windsurf, GitHub Copilot, Google Antigravity).
+* `analyzers/model_comparison/`: Offline multi-criteria decision engine (WSM and TOPSIS) ranking foundation models using `models/task_classification/model.pkl`, exact/calibrated tokenizers, and cost calculators.
+* `analyzers/prompt_understanding/`, `analyzers/security_requirements/`, `analyzers/vulnerability_detection/`: Domain subpackages for intent, controls extraction, and CWE surface detection.
 
 ---
 
 ### 2. `data/`
-Houses all project datasets, partitioned by lifecycle phase to guarantee zero duplication and prevent data leakage:
-* `data/clean/`: Verified, sanitized, and labeled datasets used for training and benchmarking:
-  - `implementation_scope_cleaned.csv`: 848 deduplicated, label-audited developer prompt requirements.
-  - `high_quality_security_dataset.csv`: Cleaned multi-label application security dataset across 15 CWE categories.
-  - `mpdd_clean.csv`: Cleaned prompt injection and adversarial prompt dataset.
-  - `web_security_payloads.csv`: Targeted web vulnerability test payloads.
-* `data/raw/`: Original, immutable source datasets preserving original provenance:
-  - `dev_prompt_requirements.csv`: Original 1,000-example export of developer prompt requirements.
-  - `security_risk_dataset.csv`: Original security risk dataset.
-  - `web_security_payloads_clean.json`: Raw web vulnerability payloads.
-  - `external/owasp_llm_top10_samples.json`: OWASP Top 10 for LLM reference samples.
-* `data/splits/`: Leakage-safe, stratified train/validation/test partitions:
-  - `train.csv`, `val.csv`, `test.csv`: Stratified splits for Implementation Scope Predictor experiments.
-  - `prompt_families.csv`: Cluster-grouped prompt families ensuring no prompt variants span across train and test splits.
-  - `dataset_version_manifest.json`: Version manifest recording hashes, row counts, and split parameters.
-* `data/review/`: Audit findings, flagged outliers, semantic anomalies, and proposed label corrections:
-  - `outliers.csv`, `semantic_review.csv`, `invalid_completions.csv`, `label_inconsistencies.csv`, `mpdd_label_corrections.csv`, `path_traversal_examples.csv`.
-* `data/reports/`: Data audit logs and quality assessments:
-  - `dataset_quality_report.md`, `prompt_families_report.md`, `experiment_readiness_report.md`.
-* `data/manifests/`: Dataset provenance schemas, hash manifests, and labeling policies:
-  - `dataset_manifest.json`: Canonical dataset inventory with checksums and provenance.
-  - `security_labeling_policy.md`: Official labeling criteria and evidence standards.
+Houses all project datasets partitioned by lifecycle stage:
+* `data/raw/`: Immutable original source datasets (`auth_integration_dataset.csv`, `dev_prompt_requirements.csv`, `scope_dataset_batch_01.json`, `security_risk_dataset.csv`, `web_security_payloads_clean.json`).
+* `data/clean/` *(with `data/processed` compatibility symlink)*: Cleaned, audited, staged, validated incoming, and independent evaluation corpora (`mpdd_clean.csv`, `implementation_scope_cleaned.csv`, `implementation_scope_batch_01_clean.csv`, `auth_integration_clean.csv`, `web_security_payloads.csv`, `independent_eval_dataset.csv`, `task_classifier_independent_eval_180.csv`, `staged/task_classifier_staged_train.csv`, `validated_incoming/`).
+* `data/incoming/`: Unreviewed incoming dataset batches awaiting validation/human approval (`prompt_classification_dataset.csv`, `task_classifier_v5_expansion_215.csv`).
+* `data/splits/`: Leakage-safe, stratified prompt-family splits for Implementation Scope Predictor (`train.csv`, `val.csv`, `test.csv`, `prompt_families.csv`, `dataset_version_manifest.json`).
+* `data/review/` *(with `data/proposed` compatibility symlink)*: Label inconsistencies, outliers, semantic review queues, and pending human-review queues.
+* `data/reports/`: Dataset audit logs, quality reports, duplicate/missing-value/label CSV summaries, and incoming dataset validation audits.
+* `data/manifests/`: Dataset provenance schemas, checksum manifests, and security labeling policy (`dataset_manifest.json`, `dataset_integration_manifest.json`, `security_labeling_policy.md`).
+* `data/external/`: OWASP GenAI Top 10 reference corpus (`owasp_llm_top10_samples.json`).
 
 ---
 
 ### 3. `models/`
-Stores canonical trained model artifacts and configuration files loaded during runtime inference:
-* `models/task_classification/`: Scikit-learn Pipeline classifying developer prompts into 6 primary task domains (`model.pkl`).
-* `models/prompt_security/`: Calibrated TF-IDF + Logistic Regression model detecting prompt injections, jailbreaks, and adversarial attacks (`model.pkl`).
-* `models/application_security/`: MultiOutputClassifier Pipeline detecting 15 CWE architectural attack surfaces (`model.pkl`).
-* `models/complexity/`: Prompt complexity classifier ranking tasks into Simple, Moderate, Complex, or Extreme tiers (`model.pkl`).
-* `models/implementation_scope/v1/`: 11 trained scikit-learn models (primary scope, 6 requirement flags, complexity, design emphasis, task intent) with vectorizers and threshold configs.
-* `models/ranker/`: Calibrated multi-criteria decision matrices and weights for WSM / TOPSIS ranking (`ranker_weights.json`).
-* `models/schemas.py`: Unified Pydantic and dataclass schemas defining model inputs, outputs, and confidence intervals.
+Canonical runtime inference artifacts and schemas:
+* `models/task_classification/model.pkl` *(symlink `models/task_classifier_model.pkl`)*
+* `models/prompt_security/model.pkl` *(symlink `models/prompt_security_model.pkl`)*
+* `models/application_security/model.pkl` *(symlink `models/security_risk_model.pkl`)*
+* `models/complexity/model.pkl` & `metadata.json`
+* `models/implementation_scope/{v1,v2}/` (11 `.joblib` model bundles + `model_metadata.json`)
+* `models/ranker/ranker_weights.json`
+* `models/schemas.py`
 
 ---
 
-### 4. `artifacts/`
-Stores training run checkpoints, intermediate models, and evaluation outputs produced by training scripts:
-* `artifacts/complexity_model/`: Checkpoint model artifact, metadata, and validation metrics from complexity model training.
-* `artifacts/injection_detector/`: Checkpoint model artifact, metadata, and test metrics from injection detector training.
-* `artifacts/task_classifier/`: Checkpoint model artifact, metadata, and cross-validation metrics from task classifier training.
-* `artifacts/ranker/`: Calibrated weight distributions and preset matrices.
+### 4. `ml/` & `training/`
+* `ml/train_security_model.py`, `ml/train_prompt_security_model.py`, `ml/train_task_classifier.py`: Base ML pipelines and canonical labeled corpora.
+* `ml/predict_security_risk.py`: Standalone CLI utility imported by end-to-end tests.
+* `ml/results/`: Canonical evaluation metrics and unified summary JSONs (`task_classifier_metrics.json`, `prompt_security_metrics.json`, `application_risk_metrics.json`, `complexity_metrics.json`, `all_models_train_test_audit.json`, `unified_evaluation_summary.json`).
+* `training/`: System-level training runners (`train_task_classifier.py`, `train_injection_detector.py`, `train_complexity_model.py`, `train_ranker.py`) and unified benchmark evaluator (`evaluate_models.py`).
 
 ---
 
-### 5. `ml/`
-Contains machine learning training workflows and standalone inference utilities:
-* `ml/train_security_model.py`: MultiOutputClassifier training pipeline for 15 application risk categories.
-* `ml/train_prompt_security_model.py`: Injection detector training script with CalibratedClassifierCV.
-* `ml/predict_security_risk.py`: Standalone CLI inference utility for application security risks.
-* `ml/results/`: Evaluation metrics and unified evaluation summary JSON files (`prompt_security_metrics.json`, `application_risk_metrics.json`, `unified_evaluation_summary.json`).
+### 5. `experiments/`
+Isolated, reproducible experiment workspaces:
+* `experiments/implementation_scope/{v1,v2}/`: Training scripts, frozen split configurations, tuning/test metrics, v1 error analysis CSVs, and baseline experiment report.
+* `experiments/task_classifier/{v2_staged,v3_speed_opt,v4_cv_tuned,v5_dataset_expansion}/`: Controlled dataset expansion, speed optimization, CV hyperparameter tuning experiments, and the gated v5 pipeline.
 
 ---
 
-### 6. `training/`
-Contains system training scripts and the unified evaluation harness:
-* `training/evaluate_models.py`: Unified evaluation harness benchmarking task classification, injection detection, complexity, and the 30-case Golden Benchmark Suite.
-* `training/train_task_classifier.py`: End-to-end training script for the 6-domain task classifier.
-* `training/train_injection_detector.py`: Injection detector training and artifact synchronization script.
-* `training/train_complexity_model.py`: Complexity scoring model training script.
-* `training/train_ranker.py`: Calibration script for multi-criteria ranking weights.
-
----
-
-### 7. `experiments/`
-Dedicated experiment tracking and reproducible baseline records:
-* `experiments/implementation_scope/v1/`: Full reproducible experiment artifacts for baseline v1:
-  - `train_baseline.py`: Reproducible training script for v1 baseline.
-  - `baseline_experiment_report.md`: Complete experiment methodology, split statistics, and performance results.
-  - `experiment_config.json`: Hyperparameters, vectorizer configurations, and probability decision thresholds.
-  - `test_evaluation_metrics.json`: Unbiased test set evaluation metrics across all 10 prediction targets.
-  - `validation_tuning_results.json`: Validation tuning metrics across decision thresholds and hyperparameter sweeps.
-  - `error_analysis/`: Detailed error analysis reports, confusion matrices, and categorized failure breakdowns.
-
----
-
-### 8. `optimizer/`
-Contains deterministic prompt optimization rules and structured prompt templates:
-* `optimizer/rules/`: Extensible security hardening rules (input validation, authentication, authorization, error handling, rate limiting).
-* `optimizer/templates/`: Structured prompt templates for UI, Backend, Full Stack, and Systems tasks.
-
----
-
-### 9. `scripts/`
-Contains offline utilities and data engineering scripts:
-* `scripts/data_preparation/`: Standalone scripts for cleaning, deduplicating, inspecting, and repairing datasets:
-  - `add_targeted_security_examples.py`, `analyze_mpdd.py`, `audit_datasets.py`, `audit_security_dataset.py`, `clean_dataset.py`, `correct_obvious_labels.py`, `find_label_issues.py`, `generate_dataset_repairs.py`, `inspect_mpdd.py`, `inspect_mpdd_csv.py`, `prepare_mpdd.py`, `process_security_data.py`.
-
----
-
-### 10. `tests/`
-Automated test suite (193 tests) ensuring zero regressions across all system components:
-* `tests/test_workflow_cli.py`: End-to-end tests for the unified workflow CLI (scope check, comparison selection, report formatting, regression scenarios).
-* `tests/test_cli.py`: Test suite for the interactive workspace CLI menu, options 0-8, and non-interactive file analysis.
-* `tests/test_end_to_end.py`: End-to-end integration tests verifying model loading, dataset schema integrity, and inference pipelines.
-* `tests/test_evaluation_benchmark.py`: 30-case Golden Benchmark regression test suite verifying prompt injection detection, declared controls, and data splitting leakage prevention.
-* `tests/test_model_comparison.py`: Unit and property tests for ranking algorithms (WSM, TOPSIS) and product registry metadata.
-* `tests/test_analyzers_and_optimizer.py`: Unit tests for security analyzers, prompt optimizer rules, and token estimators.
-* `tests/test_ui_prompt_understanding.py`: Semantic tests for UI and frontend prompt classification.
-
----
-
-### 11. `docs/` & `documentation/`
-Houses system documentation, technical design specifications, and research references:
-* Methodology guides for model training, dataset labeling policies, and comparison benchmark whitepapers.
-
----
-
-### 12. `reports/`
-Stores generated evaluation reports, benchmark audits, and experiment findings.
-
----
-
-### 13. `datasets/`
-Provides backward-compatible symbolic links mapping legacy paths (`datasets/implementation_scope/*`) directly to `data/*` with zero byte duplication.
-
+### 6. `scripts/`, `documentation/`, & `tests/`
+* `scripts/data_preparation/`: Active MPDD analysis/preparation, dataset auditing, label repair generation, and security risk curation scripts.
+* `scripts/data_validation/`: Incoming dataset validation, staged integration, v5 auditing, and side-by-side staged evaluation scripts.
+* `scripts/generate_report.py`: Formats `ml/results/all_models_train_test_audit.json` into Markdown summary reports.
+* `documentation/`: `DATASET_CARD.md`, `DATA_SOURCES_AND_LICENSES.md`, and `REPOSITORY_CLEANUP_REPORT.md`.
+* `tests/`: Automated `pytest` suite (`test_analyzers_and_optimizer.py`, `test_cli.py`, `test_end_to_end.py`, `test_evaluation_benchmark.py`, `test_model_comparison.py`, `test_ui_prompt_understanding.py`, `test_workflow_cli.py`) plus `tests/data/benchmark_evaluation_suite.json`.

@@ -1,8 +1,10 @@
 
 # Python
+.venv/
 venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Environment
 .env
@@ -10,8 +12,9 @@ __pycache__/
 # ML artifacts
 *.pkl
 
-# Dataset backups
+# Dataset backups & quarantine
 *_backup.csv
+_quarantine/
 # Temporary experiments
 scratch/
 .DS_Store
