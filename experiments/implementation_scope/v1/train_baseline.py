@@ -58,7 +58,7 @@ def main():
     print("=" * 70)
 
     # 1. Paths
-    data_dir = "datasets/implementation_scope/experiments/v1"
+    data_dir = "data/splits"
     models_dir = "models/implementation_scope/v1"
     exp_dir = "experiments/implementation_scope/v1"
 

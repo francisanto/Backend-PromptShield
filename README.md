@@ -65,33 +65,33 @@ The project currently has a baseline **Application Risk Prediction Model** and i
 | 30-risk Application Risk taxonomy | 🔄 Planned |
 | Risk aggregation | ⬜ |
 | Security explanations | ⬜ |
-| Prompt Optimizer | ⬜ Planned |
+| Prompt Optimizer | ✅ Complete (`optimizer/`, deterministic rule-based hardening) |
+| Implementation Scope Predictor | ✅ Complete (`analyzers/implementation_scope_predictor.py`, v1 & v2) |
+| Unified Workflow CLI | ✅ Complete (`./run_workflow_cli.sh` / `workflow_cli.py`) |
 | Token analysis | ✅ Complete (Exact tiktoken + Calibrated Gemini/Claude) |
 | Cost estimation | ✅ Complete (Separated input & estimated output) |
 | Model registry & lifecycle | ✅ Complete (Active, Deprecated, Retired, Preview) |
 | Multi-model comparison | ✅ Complete (`/compare-models`) |
 | Model ranking (WSM & TOPSIS) | ✅ Complete (Balanced, Cost, Quality, Long-Context) |
-| Frontend integration | ⬜ Planned |
 
 ---
 
 # 🚀 Terminal CLI Usage
 
-PromptShield AI provides an interactive, unified Terminal Workspace suitable for local development, security audits, and live demonstrations (e.g., college project expos).
+PromptShield AI provides both an interactive Terminal Workspace (`cli.py`) and an end-to-end Application Workflow CLI (`workflow_cli.py`) suitable for local development, security audits, and live demonstrations.
 
 ### Launching the Workspace
 
 You can launch the CLI using any of the following commands:
 
 ```bash
-# 1. Recommended launcher script (checks virtualenv and dependencies):
+# 1. Recommended launcher scripts (check virtualenv and dependencies):
 ./run_cli.sh
+./run_workflow_cli.sh
 
-# 2. As a Python module:
-.venv/bin/python -m promptshield
-
-# 3. Direct script execution:
+# 2. Direct script execution:
 .venv/bin/python cli.py
+.venv/bin/python workflow_cli.py
 ```
 
 ### Main Menu Options

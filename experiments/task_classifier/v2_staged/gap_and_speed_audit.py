@@ -141,7 +141,7 @@ def run_gap_analysis(exp_dir: Path) -> None:
     synth_df = staged_df.iloc[192:].copy()
 
     # McNemar-style exact disagreement summary on the 48 frozen test samples
-    base_pipe = joblib.load(REPO_ROOT / "artifacts" / "task_classifier" / "model.pkl")["pipeline"]
+    base_pipe = joblib.load(REPO_ROOT / "models" / "task_classification" / "model.pkl")["pipeline"]
     cand_pipe = joblib.load(exp_dir / "model.pkl")["pipeline"]
     b_correct = base_pipe.predict(X_test) == y_test.values
     c_correct = cand_pipe.predict(X_test) == y_test.values
@@ -164,7 +164,7 @@ def run_gap_analysis(exp_dir: Path) -> None:
             "frozen_test_48": analyze_corpus_slice(test_df),
         },
         "top_tfidf_weights": {
-            "baseline": extract_top_model_weights(REPO_ROOT / "artifacts" / "task_classifier" / "model.pkl"),
+            "baseline": extract_top_model_weights(REPO_ROOT / "models" / "task_classification" / "model.pkl"),
             "candidate_v2": extract_top_model_weights(exp_dir / "model.pkl"),
         },
     }

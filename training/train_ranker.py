@@ -9,7 +9,7 @@ Calibrates and verifies the Multi-Criteria Decision Making (MCDM) ranking engine
 - AI App Builders (Category C)
 
 Saves calibrated weights, sensitivity reports, and Pareto analysis to:
-- artifacts/ranker/ranker_weights.json
+- models/ranker/ranker_weights.json
 """
 
 import json
@@ -127,5 +127,5 @@ def train_and_calibrate_ranker(output_path: Path) -> Dict[str, Any]:
 
 if __name__ == "__main__":
     repo_root = Path(__file__).resolve().parent.parent
-    weights_path = repo_root / "artifacts" / "ranker" / "ranker_weights.json"
+    weights_path = repo_root / "models" / "ranker" / "ranker_weights.json"
     train_and_calibrate_ranker(weights_path)

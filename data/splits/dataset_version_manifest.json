@@ -6,19 +6,19 @@
   "provenance": {
     "source": "Adaption Labs synthetic developer prompts export",
     "description": "1,000 synthetic developer requests labeled for system scope, architectural components, design emphasis, complexity, and task intent.",
-    "original_file": "datasets/implementation_scope/original/dev_prompt_requirements.csv",
-    "cleaned_file": "datasets/implementation_scope/cleaned/implementation_scope_cleaned.csv"
+    "original_file": "data/raw/dev_prompt_requirements.csv",
+    "cleaned_file": "data/clean/implementation_scope_cleaned.csv"
   },
   "file_identification": {
     "original_source": {
-      "path": "datasets/implementation_scope/original/dev_prompt_requirements.csv",
+      "path": "data/raw/dev_prompt_requirements.csv",
       "sha256": "d33644f8eebbacb989435c0eccbbc26f106e40e2b5a8986e51bf81c1889c2595",
       "md5": "a8312762fb67a5a251fe7601f3279598",
       "file_size_bytes": 938017,
       "row_count": 1000
     },
     "cleaned_dataset": {
-      "path": "datasets/implementation_scope/cleaned/implementation_scope_cleaned.csv",
+      "path": "data/clean/implementation_scope_cleaned.csv",
       "sha256": "fc0e0bb4f2125251256b897e39b2f6c62f7be88b0594fec2ad042334fad803ea",
       "md5": "dbc492ec21f29eb77a41df81523a80cc",
       "file_size_bytes": 323153,

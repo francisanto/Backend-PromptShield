@@ -9,9 +9,9 @@ Trains a local multi-class classifier to assess prompt complexity across 4 tiers
 - extreme: Distributed consensus, lock-free memory, multi-agent frameworks, formal proofs
 
 Saves to:
-- artifacts/complexity_model/model.pkl
-- artifacts/complexity_model/metadata.json
-- artifacts/complexity_model/metrics.json
+- models/complexity/model.pkl
+- models/complexity/metadata.json
+- ml/results/complexity_metrics.json
 """
 
 import json
@@ -383,8 +383,8 @@ def train_complexity_model(
 
 if __name__ == "__main__":
     repo_root = Path(__file__).resolve().parent.parent
-    artifact_m = repo_root / "artifacts" / "complexity_model" / "model.pkl"
-    artifact_meta = repo_root / "artifacts" / "complexity_model" / "metadata.json"
-    artifact_met = repo_root / "artifacts" / "complexity_model" / "metrics.json"
+    artifact_m = repo_root / "models" / "complexity" / "model.pkl"
+    artifact_meta = repo_root / "models" / "complexity" / "metadata.json"
+    artifact_met = repo_root / "ml" / "results" / "complexity_metrics.json"
 
     train_complexity_model(artifact_m, artifact_meta, artifact_met)

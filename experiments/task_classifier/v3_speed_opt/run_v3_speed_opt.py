@@ -9,7 +9,7 @@ bottlenecks identified during Phase 6 profiling:
 - Direct list passing + pickle HIGHEST_PROTOCOL serialization (~9x faster dump,
   100% compatible with joblib.load())
 
-Baseline (artifacts/) and v2_staged remain completely untouched.
+Baseline (models/task_classification/) and v2_staged remain completely untouched.
 """
 
 import json
