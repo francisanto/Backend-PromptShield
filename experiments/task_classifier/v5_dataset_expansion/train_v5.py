@@ -6,7 +6,7 @@ Strictly GATED behind explicit human review and approval:
   - Refuses to train or promote unless BOTH `--human-review-approved` is supplied
     AND every row in `--approved-incoming-csv` and `--approved-eval-csv` has
     `review_status == "approved"`.
-  - Never modifies production artifacts (`artifacts/`, `models/`), frozen 48-row
+  - Never modifies production models (`models/`), frozen 48-row
     test split, or the v2-v4 staged dataset (`data/clean/staged/task_classifier_staged_train.csv`).
   - Fits TF-IDF and class/domain weights strictly inside 5-fold Stratified CV
     before evaluating v1..v5 side-by-side on both the frozen 48-row test split
@@ -54,7 +54,7 @@ DEFAULT_INCOMING_CSV = REPO_ROOT / "data" / "incoming" / "task_classifier_v5_exp
 DEFAULT_EVAL_180_CSV = REPO_ROOT / "data" / "clean" / "task_classifier_independent_eval_180.csv"
 
 MODEL_ARTIFACTS = {
-    "v1_baseline": REPO_ROOT / "artifacts" / "task_classifier" / "model.pkl",
+    "v1_baseline": REPO_ROOT / "models" / "task_classification" / "model.pkl",
     "v2_staged": REPO_ROOT / "experiments" / "task_classifier" / "v2_staged" / "model.pkl",
     "v3_speed_opt": REPO_ROOT / "experiments" / "task_classifier" / "v3_speed_opt" / "model.pkl",
     "v4_cv_tuned": REPO_ROOT / "experiments" / "task_classifier" / "v4_cv_tuned" / "model.pkl",

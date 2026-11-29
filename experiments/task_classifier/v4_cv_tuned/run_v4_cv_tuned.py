@@ -14,7 +14,7 @@ Selected Configuration (best balanced 5-fold CV score = 86.10%):
 - TfidfVectorizer(dtype=np.float32, max_features=6000, ngram_range=(1, 2))
 - Serialization: pickle HIGHEST_PROTOCOL (compatible with joblib.load)
 
-Baseline (artifacts/) and v2_staged / v3_speed_opt remain completely untouched.
+Baseline (models/task_classification/) and v2_staged / v3_speed_opt remain completely untouched.
 """
 
 import json
