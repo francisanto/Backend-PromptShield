@@ -1,0 +1,314 @@
+{
+  "experiment_id": "v3_speed_opt",
+  "created_at": "2026-11-29T06:54:17.533806+00:00",
+  "optimizations": [
+    "TfidfVectorizer dtype=np.float32 (50% sparse feature array memory reduction)",
+    "Python list preprocessing + pickle HIGHEST_PROTOCOL serialization (compatible with joblib.load)"
+  ],
+  "hyperparameters_identical_to_v2": true,
+  "artifact_path": "/Users/francisanto/backend/backendprompt/experiments/task_classifier/v3_speed_opt/model.pkl",
+  "artifact_sha256": "95c07aeb2048ef5e9f1dfab9e3b671777684d650dafc67570ad49813fe88fb5a",
+  "artifact_size_bytes": 514065,
+  "speed_profile_25_runs": {
+    "pipeline_fit_ms": {
+      "median_ms": 17.2758,
+      "mean_ms": 17.3094,
+      "std_ms": 0.1781,
+      "p95_ms": 17.4346,
+      "min_ms": 17.1523,
+      "max_ms": 18.0887
+    },
+    "serialize_ms": {
+      "median_ms": 4.1117,
+      "mean_ms": 4.1064,
+      "std_ms": 0.075,
+      "p95_ms": 4.1832,
+      "min_ms": 3.8989,
+      "max_ms": 4.2332
+    },
+    "total_end_to_end_ms": {
+      "median_ms": 22.1942,
+      "mean_ms": 22.2539,
+      "std_ms": 0.2231,
+      "p95_ms": 22.5611,
+      "min_ms": 21.9761,
+      "max_ms": 23.069
+    },
+    "joblib_load_ms": {
+      "median_ms": 17.0446,
+      "mean_ms": 17.0102,
+      "std_ms": 0.2295,
+      "p95_ms": 17.2832,
+      "min_ms": 16.3738,
+      "max_ms": 17.442
+    },
+    "single_prompt_infer_ms": {
+      "median_ms": 0.33,
+      "mean_ms": 0.3315,
+      "std_ms": 0.0172,
+      "p95_ms": 0.3631,
+      "min_ms": 0.3102,
+      "max_ms": 0.3902
+    }
+  },
+  "train_metrics": {
+    "samples": 771,
+    "accuracy": 0.9974,
+    "macro_precision": 0.9973,
+    "macro_recall": 0.9973,
+    "macro_f1": 0.9973,
+    "weighted_precision": 0.9974,
+    "weighted_recall": 0.9974,
+    "weighted_f1": 0.9974,
+    "per_class": {
+      "code_generation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 131
+      },
+      "creative_and_writing": {
+        "precision": 0.984,
+        "recall": 1.0,
+        "f1": 0.9919,
+        "support": 123
+      },
+      "data_analysis": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 130
+      },
+      "general_instruction": {
+        "precision": 1.0,
+        "recall": 0.9837,
+        "f1": 0.9918,
+        "support": 123
+      },
+      "reasoning_and_math": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 132
+      },
+      "security_analysis": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 132
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "code_generation",
+        "creative_and_writing",
+        "data_analysis",
+        "general_instruction",
+        "reasoning_and_math",
+        "security_analysis"
+      ],
+      "matrix": [
+        [
+          131,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          123,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          130,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0,
+          121,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          132,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          132
+        ]
+      ]
+    }
+  },
+  "frozen_test_metrics": {
+    "samples": 48,
+    "accuracy": 0.7917,
+    "macro_precision": 0.7832,
+    "macro_recall": 0.7917,
+    "macro_f1": 0.7671,
+    "weighted_precision": 0.7832,
+    "weighted_recall": 0.7917,
+    "weighted_f1": 0.7671,
+    "per_class": {
+      "code_generation": {
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1": 0.875,
+        "support": 8
+      },
+      "creative_and_writing": {
+        "precision": 0.7273,
+        "recall": 1.0,
+        "f1": 0.8421,
+        "support": 8
+      },
+      "data_analysis": {
+        "precision": 0.6667,
+        "recall": 0.75,
+        "f1": 0.7059,
+        "support": 8
+      },
+      "general_instruction": {
+        "precision": 0.6667,
+        "recall": 0.25,
+        "f1": 0.3636,
+        "support": 8
+      },
+      "reasoning_and_math": {
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1": 0.875,
+        "support": 8
+      },
+      "security_analysis": {
+        "precision": 0.8889,
+        "recall": 1.0,
+        "f1": 0.9412,
+        "support": 8
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "code_generation",
+        "creative_and_writing",
+        "data_analysis",
+        "general_instruction",
+        "reasoning_and_math",
+        "security_analysis"
+      ],
+      "matrix": [
+        [
+          7,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          8,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          6,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          3,
+          2,
+          2,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          7,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          8
+        ]
+      ]
+    }
+  },
+  "staged_5fold_cv": {
+    "accuracy": {
+      "mean": 0.908,
+      "std": 0.0188,
+      "min": 0.8774,
+      "max": 0.9286
+    },
+    "macro_precision": {
+      "mean": 0.9099,
+      "std": 0.0176,
+      "min": 0.8821,
+      "max": 0.9291
+    },
+    "macro_recall": {
+      "mean": 0.9074,
+      "std": 0.0187,
+      "min": 0.8776,
+      "max": 0.9287
+    },
+    "macro_f1": {
+      "mean": 0.9071,
+      "std": 0.0195,
+      "min": 0.8756,
+      "max": 0.9282
+    },
+    "weighted_precision": {
+      "mean": 0.9104,
+      "std": 0.0168,
+      "min": 0.8841,
+      "max": 0.9295
+    },
+    "weighted_recall": {
+      "mean": 0.908,
+      "std": 0.0188,
+      "min": 0.8774,
+      "max": 0.9286
+    },
+    "weighted_f1": {
+      "mean": 0.9076,
+      "std": 0.0192,
+      "min": 0.8765,
+      "max": 0.9284
+    }
+  }
+}

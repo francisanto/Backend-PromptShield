@@ -1,0 +1,87 @@
+{
+  "iterations": 25,
+  "dataset_rows": 771,
+  "artifact_size_bytes": 538178,
+  "stages": {
+    "1_csv_load_ms": {
+      "median_ms": 0.7948,
+      "mean_ms": 0.8548,
+      "std_ms": 0.2809,
+      "p95_ms": 0.9008,
+      "min_ms": 0.6884,
+      "max_ms": 2.1828
+    },
+    "2_text_preprocessing_ms": {
+      "median_ms": 0.2463,
+      "mean_ms": 0.2639,
+      "std_ms": 0.0875,
+      "p95_ms": 0.2647,
+      "min_ms": 0.2288,
+      "max_ms": 0.6815
+    },
+    "3_tfidf_fit_transform_ms": {
+      "median_ms": 11.6524,
+      "mean_ms": 12.2073,
+      "std_ms": 2.8632,
+      "p95_ms": 11.8033,
+      "min_ms": 11.4642,
+      "max_ms": 25.9445
+    },
+    "4_logreg_fit_ms": {
+      "median_ms": 5.5105,
+      "mean_ms": 5.7281,
+      "std_ms": 1.015,
+      "p95_ms": 5.8186,
+      "min_ms": 5.3488,
+      "max_ms": 10.5683
+    },
+    "5_pipeline_fit_only_ms": {
+      "median_ms": 17.2304,
+      "mean_ms": 17.9783,
+      "std_ms": 3.5674,
+      "p95_ms": 18.173,
+      "min_ms": 17.0782,
+      "max_ms": 35.0585
+    },
+    "6_joblib_serialize_default_ms": {
+      "median_ms": 38.7528,
+      "mean_ms": 39.2584,
+      "std_ms": 1.8214,
+      "p95_ms": 40.7406,
+      "min_ms": 38.3105,
+      "max_ms": 47.5742
+    },
+    "7_total_end_to_end_ms": {
+      "median_ms": 56.9235,
+      "mean_ms": 58.3126,
+      "std_ms": 4.8404,
+      "p95_ms": 64.4745,
+      "min_ms": 56.4564,
+      "max_ms": 79.8328
+    },
+    "8_model_load_ms": {
+      "median_ms": 16.699,
+      "mean_ms": 16.8668,
+      "std_ms": 0.9743,
+      "p95_ms": 16.9118,
+      "min_ms": 16.3739,
+      "max_ms": 21.4893
+    },
+    "9_single_prompt_infer_ms": {
+      "median_ms": 0.3425,
+      "mean_ms": 0.3745,
+      "std_ms": 0.1267,
+      "p95_ms": 0.416,
+      "min_ms": 0.3252,
+      "max_ms": 0.9685
+    },
+    "10_batch48_infer_ms": {
+      "median_ms": 0.4972,
+      "mean_ms": 0.5242,
+      "std_ms": 0.1371,
+      "p95_ms": 0.5079,
+      "min_ms": 0.4867,
+      "max_ms": 1.1814
+    }
+  }
+}

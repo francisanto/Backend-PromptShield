@@ -1,0 +1,85 @@
+{
+  "manifest_name": "Guardvane Dataset Integration Manifest",
+  "version": "1.0.0",
+  "integrations": [
+    {
+      "integration_id": "INT_task_classifier_20261128_055308",
+      "timestamp": "2026-11-28T05:53:08.612102+00:00",
+      "target_model": "task_classifier",
+      "input_source_csv": "/Users/francisanto/backend/backendprompt/data/clean/validated_incoming/prompt_classification_dataset_accepted.csv",
+      "input_sha256": "b8e62c9ec6aa467d565d5c55a804977155bfdaa2ec6cd9ccda43f0892d17a538",
+      "total_accepted_input": 600,
+      "exclude_review_csv": "/Users/francisanto/backend/backendprompt/data/review/task_classifier_synthetic_review.csv",
+      "excluded_review_count": 21,
+      "excluded_row_ids": [
+        18,
+        19,
+        34,
+        36,
+        49,
+        70,
+        71,
+        87,
+        130,
+        133,
+        138,
+        143,
+        193,
+        244,
+        245,
+        393,
+        483,
+        502,
+        523,
+        549,
+        568
+      ],
+      "records_added": 579,
+      "original_train_records": 192,
+      "final_staged_records": 771,
+      "staged_train_csv": "/Users/francisanto/backend/backendprompt/data/clean/staged/task_classifier_staged_train.csv",
+      "staged_sha256": "57633f51c7fddf9d317a3d09d975dc6ffdbb8297942d9562e58d65599d0fd471",
+      "class_distribution": {
+        "original_train": {
+          "general_instruction": 32,
+          "data_analysis": 32,
+          "security_analysis": 32,
+          "code_generation": 32,
+          "reasoning_and_math": 32,
+          "creative_and_writing": 32
+        },
+        "added_approved": {
+          "reasoning_and_math": 100,
+          "security_analysis": 100,
+          "code_generation": 99,
+          "data_analysis": 98,
+          "general_instruction": 91,
+          "creative_and_writing": 91
+        },
+        "final_staged": {
+          "security_analysis": 132,
+          "reasoning_and_math": 132,
+          "code_generation": 131,
+          "data_analysis": 130,
+          "general_instruction": 123,
+          "creative_and_writing": 123
+        }
+      },
+      "verification": {
+        "schema_columns": [
+          "prompt",
+          "task_category"
+        ],
+        "null_count": 0,
+        "exact_duplicates": 0,
+        "normalized_duplicates": 0,
+        "exact_test_overlap": 0,
+        "max_test_cosine_similarity": 0.4093,
+        "test_similarity_leaks_ge_threshold": 0
+      },
+      "notes": "Option A integration: 192 original train + 579 approved incoming records (21 review records excluded)",
+      "test_split_intact": true,
+      "test_leakage_count": 0
+    }
+  ]
+}
