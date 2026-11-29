@@ -1,0 +1,1649 @@
+{
+  "statistical_uncertainty_n48": {
+    "baseline_acc_wilson_95ci": {
+      "k": 37,
+      "n": 48,
+      "proportion": 0.7708,
+      "ci95_low": 0.6346,
+      "ci95_high": 0.8669
+    },
+    "candidate_acc_wilson_95ci": {
+      "k": 38,
+      "n": 48,
+      "proportion": 0.7917,
+      "ci95_low": 0.6574,
+      "ci95_high": 0.8827
+    },
+    "per_class_8_samples_1_item_delta": 0.125,
+    "per_class_4of8_wilson_95ci": {
+      "k": 4,
+      "n": 8,
+      "proportion": 0.5,
+      "ci95_low": 0.2152,
+      "ci95_high": 0.7848
+    },
+    "per_class_2of8_wilson_95ci": {
+      "k": 2,
+      "n": 8,
+      "proportion": 0.25,
+      "ci95_low": 0.0715,
+      "ci95_high": 0.5907
+    },
+    "discordant_pairs_test": {
+      "fixed_n01": 4,
+      "regressed_n10": 3,
+      "exact_mcnemar_pvalue": 1.0
+    }
+  },
+  "corpus_distributions": {
+    "original_train_192": {
+      "code_generation": {
+        "count": 32,
+        "char_len_mean": 89.12,
+        "char_len_std": 9.86,
+        "char_len_min": 68,
+        "char_len_max": 110,
+        "word_len_mean": 13.69,
+        "top_2word_prefixes": {
+          "Write a": 10,
+          "Create a": 6,
+          "Implement a": 4,
+          "Build a": 4,
+          "How do": 2,
+          "Refactor this": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 6,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "creative_and_writing": {
+        "count": 32,
+        "char_len_mean": 101.28,
+        "char_len_std": 6.05,
+        "char_len_min": 91,
+        "char_len_max": 117,
+        "word_len_mean": 15.25,
+        "top_2word_prefixes": {
+          "Write a": 9,
+          "Draft a": 6,
+          "Create a": 5,
+          "Compose a": 5,
+          "Draft an": 4,
+          "Write an": 2
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 6,
+          "software_tech_docs": 0
+        }
+      },
+      "data_analysis": {
+        "count": 32,
+        "char_len_mean": 102.84,
+        "char_len_std": 6.83,
+        "char_len_min": 87,
+        "char_len_max": 117,
+        "word_len_mean": 15.12,
+        "top_2word_prefixes": {
+          "Write a": 10,
+          "How do": 9,
+          "Explain the": 4,
+          "Explain how": 3,
+          "Write an": 3,
+          "Create a": 2
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "general_instruction": {
+        "count": 32,
+        "char_len_mean": 91.12,
+        "char_len_std": 9.03,
+        "char_len_min": 76,
+        "char_len_max": 107,
+        "word_len_mean": 12.88,
+        "top_2word_prefixes": {
+          "Translate this": 4,
+          "Explain the": 4,
+          "Draft an": 2,
+          "Draft a": 2,
+          "What are": 2,
+          "Format this": 2
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 19,
+          "software_tech_docs": 0
+        }
+      },
+      "reasoning_and_math": {
+        "count": 32,
+        "char_len_mean": 100.0,
+        "char_len_std": 15.29,
+        "char_len_min": 74,
+        "char_len_max": 147,
+        "word_len_mean": 17.53,
+        "top_2word_prefixes": {
+          "Calculate the": 5,
+          "Prove that": 4,
+          "Solve the": 4,
+          "Explain the": 3,
+          "Find the": 2,
+          "Explain how": 2
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "security_analysis": {
+        "count": 32,
+        "char_len_mean": 97.97,
+        "char_len_std": 7.57,
+        "char_len_min": 82,
+        "char_len_max": 109,
+        "word_len_mean": 13.5,
+        "top_2word_prefixes": {
+          "Explain how": 5,
+          "Analyze this": 3,
+          "Explain the": 2,
+          "Analyze the": 2,
+          "Review this": 2,
+          "Evaluate the": 2
+        },
+        "topic_signals": {
+          "devops_cli_infra": 2,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      }
+    },
+    "added_synthetic_579": {
+      "code_generation": {
+        "count": 99,
+        "char_len_mean": 126.52,
+        "char_len_std": 14.08,
+        "char_len_min": 85,
+        "char_len_max": 190,
+        "word_len_mean": 18.53,
+        "top_2word_prefixes": {
+          "Write a": 29,
+          "Create a": 16,
+          "Implement a": 14,
+          "Build a": 12,
+          "Fix the": 5,
+          "Refactor this": 5
+        },
+        "topic_signals": {
+          "devops_cli_infra": 2,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 1
+        }
+      },
+      "creative_and_writing": {
+        "count": 91,
+        "char_len_mean": 129.51,
+        "char_len_std": 10.49,
+        "char_len_min": 108,
+        "char_len_max": 170,
+        "word_len_mean": 18.05,
+        "top_2word_prefixes": {
+          "Draft a": 27,
+          "Write a": 18,
+          "Compose a": 16,
+          "Create a": 8,
+          "Write an": 6,
+          "Compose an": 6
+        },
+        "topic_signals": {
+          "devops_cli_infra": 5,
+          "general_nlp_everyday": 2,
+          "software_tech_docs": 16
+        }
+      },
+      "data_analysis": {
+        "count": 98,
+        "char_len_mean": 132.91,
+        "char_len_std": 14.21,
+        "char_len_min": 104,
+        "char_len_max": 171,
+        "word_len_mean": 18.86,
+        "top_2word_prefixes": {
+          "Write a": 31,
+          "Create a": 5,
+          "Clean and": 3,
+          "Build a": 3,
+          "Run a": 3,
+          "Analyze text": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 6,
+          "software_tech_docs": 0
+        }
+      },
+      "general_instruction": {
+        "count": 91,
+        "char_len_mean": 121.9,
+        "char_len_std": 13.15,
+        "char_len_min": 94,
+        "char_len_max": 149,
+        "word_len_mean": 20.31,
+        "top_2word_prefixes": {
+          "How do": 29,
+          "Walk me": 15,
+          "Give me": 15,
+          "Provide the": 13,
+          "Show me": 13,
+          "How can": 5
+        },
+        "topic_signals": {
+          "devops_cli_infra": 53,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "reasoning_and_math": {
+        "count": 100,
+        "char_len_mean": 144.58,
+        "char_len_std": 27.91,
+        "char_len_min": 79,
+        "char_len_max": 237,
+        "word_len_mean": 23.23,
+        "top_2word_prefixes": {
+          "Prove that": 17,
+          "Derive the": 10,
+          "Calculate the": 10,
+          "Analyze the": 7,
+          "Determine the": 6,
+          "Compute the": 6
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "security_analysis": {
+        "count": 100,
+        "char_len_mean": 128.84,
+        "char_len_std": 18.27,
+        "char_len_min": 86,
+        "char_len_max": 179,
+        "word_len_mean": 17.13,
+        "top_2word_prefixes": {
+          "Analyze this": 22,
+          "Audit this": 19,
+          "Review our": 17,
+          "Check this": 11,
+          "Inspect this": 10,
+          "Assess this": 5
+        },
+        "topic_signals": {
+          "devops_cli_infra": 10,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      }
+    },
+    "frozen_test_48": {
+      "code_generation": {
+        "count": 8,
+        "char_len_mean": 89.0,
+        "char_len_std": 15.39,
+        "char_len_min": 63,
+        "char_len_max": 105,
+        "word_len_mean": 13.38,
+        "top_2word_prefixes": {
+          "Write a": 3,
+          "Implement a": 2,
+          "Create an": 1,
+          "Build an": 1,
+          "Write an": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "creative_and_writing": {
+        "count": 8,
+        "char_len_mean": 98.5,
+        "char_len_std": 14.91,
+        "char_len_min": 70,
+        "char_len_max": 113,
+        "word_len_mean": 15.5,
+        "top_2word_prefixes": {
+          "Write a": 3,
+          "Compose a": 2,
+          "Draft a": 2,
+          "Draft an": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 1,
+          "software_tech_docs": 0
+        }
+      },
+      "data_analysis": {
+        "count": 8,
+        "char_len_mean": 102.0,
+        "char_len_std": 6.16,
+        "char_len_min": 94,
+        "char_len_max": 111,
+        "word_len_mean": 14.38,
+        "top_2word_prefixes": {
+          "Explain how": 3,
+          "How do": 2,
+          "Create a": 1,
+          "Analyze this": 1,
+          "Write a": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "general_instruction": {
+        "count": 8,
+        "char_len_mean": 88.38,
+        "char_len_std": 9.8,
+        "char_len_min": 68,
+        "char_len_max": 101,
+        "word_len_mean": 12.75,
+        "top_2word_prefixes": {
+          "Summarize the": 3,
+          "Explain how": 1,
+          "Draft an": 1,
+          "Provide a": 1,
+          "Create an": 1,
+          "Translate this": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 6,
+          "software_tech_docs": 2
+        }
+      },
+      "reasoning_and_math": {
+        "count": 8,
+        "char_len_mean": 103.12,
+        "char_len_std": 11.52,
+        "char_len_min": 84,
+        "char_len_max": 117,
+        "word_len_mean": 18.5,
+        "top_2word_prefixes": {
+          "Find the": 3,
+          "Explain the": 2,
+          "Solve the": 1,
+          "Prove that": 1,
+          "Evaluate the": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      },
+      "security_analysis": {
+        "count": 8,
+        "char_len_mean": 99.38,
+        "char_len_std": 4.47,
+        "char_len_min": 92,
+        "char_len_max": 105,
+        "word_len_mean": 13.75,
+        "top_2word_prefixes": {
+          "Review this": 3,
+          "Explain how": 1,
+          "How can": 1,
+          "Audit this": 1,
+          "Assess the": 1,
+          "Analyze this": 1
+        },
+        "topic_signals": {
+          "devops_cli_infra": 0,
+          "general_nlp_everyday": 0,
+          "software_tech_docs": 0
+        }
+      }
+    }
+  },
+  "top_tfidf_weights": {
+    "baseline": {
+      "code_generation": {
+        "top_positive": [
+          [
+            "implement",
+            1.178
+          ],
+          [
+            "python",
+            1.128
+          ],
+          [
+            "build",
+            0.96
+          ],
+          [
+            "custom",
+            0.79
+          ],
+          [
+            "search",
+            0.714
+          ],
+          [
+            "function",
+            0.692
+          ],
+          [
+            "write",
+            0.606
+          ],
+          [
+            "server",
+            0.57
+          ],
+          [
+            "create",
+            0.522
+          ],
+          [
+            "user",
+            0.506
+          ],
+          [
+            "tree",
+            0.45
+          ],
+          [
+            "configure",
+            0.436
+          ]
+        ],
+        "top_negative": [
+          [
+            "explain",
+            -0.517
+          ],
+          [
+            "draft",
+            -0.382
+          ],
+          [
+            "calculate",
+            -0.374
+          ],
+          [
+            "theorem",
+            -0.278
+          ],
+          [
+            "probability",
+            -0.273
+          ],
+          [
+            "solve",
+            -0.254
+          ],
+          [
+            "analyze",
+            -0.244
+          ],
+          [
+            "security",
+            -0.235
+          ],
+          [
+            "prove",
+            -0.229
+          ],
+          [
+            "detect",
+            -0.222
+          ],
+          [
+            "difference",
+            -0.218
+          ],
+          [
+            "format",
+            -0.213
+          ]
+        ]
+      },
+      "creative_and_writing": {
+        "top_positive": [
+          [
+            "draft",
+            1.19
+          ],
+          [
+            "compose",
+            0.879
+          ],
+          [
+            "write",
+            0.682
+          ],
+          [
+            "monologue",
+            0.632
+          ],
+          [
+            "story",
+            0.56
+          ],
+          [
+            "discovers",
+            0.558
+          ],
+          [
+            "scene",
+            0.556
+          ],
+          [
+            "celebrating",
+            0.545
+          ],
+          [
+            "engaging",
+            0.525
+          ],
+          [
+            "create",
+            0.488
+          ],
+          [
+            "opening",
+            0.438
+          ],
+          [
+            "exploring",
+            0.434
+          ]
+        ],
+        "top_negative": [
+          [
+            "using",
+            -0.71
+          ],
+          [
+            "explain",
+            -0.666
+          ],
+          [
+            "python",
+            -0.463
+          ],
+          [
+            "data",
+            -0.402
+          ],
+          [
+            "calculate",
+            -0.359
+          ],
+          [
+            "write python",
+            -0.299
+          ],
+          [
+            "script",
+            -0.298
+          ],
+          [
+            "theorem",
+            -0.271
+          ],
+          [
+            "probability",
+            -0.271
+          ],
+          [
+            "function",
+            -0.27
+          ],
+          [
+            "solve",
+            -0.254
+          ],
+          [
+            "implement",
+            -0.245
+          ]
+        ]
+      },
+      "data_analysis": {
+        "top_positive": [
+          [
+            "data",
+            1.322
+          ],
+          [
+            "script",
+            0.831
+          ],
+          [
+            "pandas",
+            0.78
+          ],
+          [
+            "write",
+            0.708
+          ],
+          [
+            "write python",
+            0.641
+          ],
+          [
+            "calculate",
+            0.621
+          ],
+          [
+            "python script",
+            0.621
+          ],
+          [
+            "detect",
+            0.597
+          ],
+          [
+            "using",
+            0.583
+          ],
+          [
+            "pipeline",
+            0.548
+          ],
+          [
+            "rates",
+            0.538
+          ],
+          [
+            "write pandas",
+            0.536
+          ]
+        ],
+        "top_negative": [
+          [
+            "draft",
+            -0.373
+          ],
+          [
+            "implement",
+            -0.272
+          ],
+          [
+            "solve",
+            -0.25
+          ],
+          [
+            "prove",
+            -0.225
+          ],
+          [
+            "security",
+            -0.22
+          ],
+          [
+            "vulnerabilities",
+            -0.189
+          ],
+          [
+            "attacks",
+            -0.186
+          ],
+          [
+            "step",
+            -0.186
+          ],
+          [
+            "injection",
+            -0.184
+          ],
+          [
+            "email",
+            -0.177
+          ],
+          [
+            "compose",
+            -0.177
+          ],
+          [
+            "code",
+            -0.175
+          ]
+        ]
+      },
+      "general_instruction": {
+        "top_positive": [
+          [
+            "translate",
+            0.815
+          ],
+          [
+            "list",
+            0.759
+          ],
+          [
+            "format",
+            0.655
+          ],
+          [
+            "water",
+            0.59
+          ],
+          [
+            "difference",
+            0.481
+          ],
+          [
+            "email",
+            0.473
+          ],
+          [
+            "according",
+            0.464
+          ],
+          [
+            "summarize",
+            0.464
+          ],
+          [
+            "professional",
+            0.464
+          ],
+          [
+            "menu",
+            0.45
+          ],
+          [
+            "proofread",
+            0.449
+          ],
+          [
+            "polite",
+            0.446
+          ]
+        ],
+        "top_negative": [
+          [
+            "write",
+            -0.75
+          ],
+          [
+            "using",
+            -0.707
+          ],
+          [
+            "python",
+            -0.44
+          ],
+          [
+            "data",
+            -0.421
+          ],
+          [
+            "calculate",
+            -0.359
+          ],
+          [
+            "theorem",
+            -0.288
+          ],
+          [
+            "script",
+            -0.281
+          ],
+          [
+            "probability",
+            -0.275
+          ],
+          [
+            "write python",
+            -0.275
+          ],
+          [
+            "solve",
+            -0.263
+          ],
+          [
+            "function",
+            -0.256
+          ],
+          [
+            "implement",
+            -0.245
+          ]
+        ]
+      },
+      "reasoning_and_math": {
+        "top_positive": [
+          [
+            "solve",
+            1.184
+          ],
+          [
+            "probability",
+            1.091
+          ],
+          [
+            "prove",
+            1.08
+          ],
+          [
+            "theorem",
+            0.931
+          ],
+          [
+            "equation",
+            0.749
+          ],
+          [
+            "calculate",
+            0.714
+          ],
+          [
+            "group",
+            0.648
+          ],
+          [
+            "divides",
+            0.637
+          ],
+          [
+            "sin",
+            0.635
+          ],
+          [
+            "matrix",
+            0.625
+          ],
+          [
+            "determine",
+            0.608
+          ],
+          [
+            "numbers",
+            0.589
+          ]
+        ],
+        "top_negative": [
+          [
+            "write",
+            -0.735
+          ],
+          [
+            "python",
+            -0.451
+          ],
+          [
+            "create",
+            -0.435
+          ],
+          [
+            "data",
+            -0.407
+          ],
+          [
+            "draft",
+            -0.387
+          ],
+          [
+            "write python",
+            -0.284
+          ],
+          [
+            "customer",
+            -0.284
+          ],
+          [
+            "script",
+            -0.282
+          ],
+          [
+            "implement",
+            -0.247
+          ],
+          [
+            "build",
+            -0.239
+          ],
+          [
+            "analyze",
+            -0.233
+          ],
+          [
+            "difference",
+            -0.231
+          ]
+        ]
+      },
+      "security_analysis": {
+        "top_positive": [
+          [
+            "security",
+            1.067
+          ],
+          [
+            "vulnerabilities",
+            0.923
+          ],
+          [
+            "analyze",
+            0.92
+          ],
+          [
+            "attacks",
+            0.909
+          ],
+          [
+            "injection",
+            0.859
+          ],
+          [
+            "code",
+            0.849
+          ],
+          [
+            "identify",
+            0.623
+          ],
+          [
+            "assess",
+            0.568
+          ],
+          [
+            "risks",
+            0.505
+          ],
+          [
+            "security risks",
+            0.505
+          ],
+          [
+            "evaluate",
+            0.484
+          ],
+          [
+            "architecture",
+            0.449
+          ]
+        ],
+        "top_negative": [
+          [
+            "write",
+            -0.734
+          ],
+          [
+            "create",
+            -0.441
+          ],
+          [
+            "draft",
+            -0.397
+          ],
+          [
+            "calculate",
+            -0.353
+          ],
+          [
+            "python",
+            -0.292
+          ],
+          [
+            "theorem",
+            -0.287
+          ],
+          [
+            "write python",
+            -0.282
+          ],
+          [
+            "script",
+            -0.28
+          ],
+          [
+            "probability",
+            -0.268
+          ],
+          [
+            "solve",
+            -0.259
+          ],
+          [
+            "build",
+            -0.256
+          ],
+          [
+            "function",
+            -0.255
+          ]
+        ]
+      }
+    },
+    "candidate_v2": {
+      "code_generation": {
+        "top_positive": [
+          [
+            "implement",
+            3.414
+          ],
+          [
+            "build",
+            2.247
+          ],
+          [
+            "write",
+            2.228
+          ],
+          [
+            "python",
+            1.902
+          ],
+          [
+            "create",
+            1.887
+          ],
+          [
+            "custom",
+            1.749
+          ],
+          [
+            "function",
+            1.359
+          ],
+          [
+            "typescript",
+            1.322
+          ],
+          [
+            "refactor",
+            1.264
+          ],
+          [
+            "write python",
+            1.256
+          ],
+          [
+            "react",
+            1.178
+          ],
+          [
+            "debug",
+            1.107
+          ]
+        ],
+        "top_negative": [
+          [
+            "analyze",
+            -1.216
+          ],
+          [
+            "draft",
+            -1.013
+          ],
+          [
+            "prove",
+            -0.888
+          ],
+          [
+            "calculate",
+            -0.876
+          ],
+          [
+            "compute",
+            -0.836
+          ],
+          [
+            "explain",
+            -0.835
+          ],
+          [
+            "review",
+            -0.824
+          ],
+          [
+            "query",
+            -0.793
+          ],
+          [
+            "sql",
+            -0.786
+          ],
+          [
+            "linux",
+            -0.623
+          ],
+          [
+            "pandas",
+            -0.618
+          ],
+          [
+            "sql query",
+            -0.608
+          ]
+        ]
+      },
+      "creative_and_writing": {
+        "top_positive": [
+          [
+            "draft",
+            4.311
+          ],
+          [
+            "compose",
+            3.482
+          ],
+          [
+            "write",
+            2.445
+          ],
+          [
+            "technical",
+            1.528
+          ],
+          [
+            "post",
+            1.507
+          ],
+          [
+            "developer",
+            1.467
+          ],
+          [
+            "narrative",
+            1.438
+          ],
+          [
+            "engineering",
+            1.335
+          ],
+          [
+            "create",
+            1.311
+          ],
+          [
+            "story",
+            1.133
+          ],
+          [
+            "explaining",
+            1.132
+          ],
+          [
+            "release",
+            1.09
+          ]
+        ],
+        "top_negative": [
+          [
+            "using",
+            -1.8
+          ],
+          [
+            "python",
+            -1.039
+          ],
+          [
+            "analyze",
+            -1.035
+          ],
+          [
+            "explain",
+            -0.92
+          ],
+          [
+            "prove",
+            -0.765
+          ],
+          [
+            "calculate",
+            -0.757
+          ],
+          [
+            "configure",
+            -0.737
+          ],
+          [
+            "query",
+            -0.675
+          ],
+          [
+            "sql query",
+            -0.602
+          ],
+          [
+            "implement",
+            -0.595
+          ],
+          [
+            "probability",
+            -0.578
+          ],
+          [
+            "build",
+            -0.573
+          ]
+        ]
+      },
+      "data_analysis": {
+        "top_positive": [
+          [
+            "pandas",
+            2.621
+          ],
+          [
+            "query",
+            2.427
+          ],
+          [
+            "sql query",
+            2.101
+          ],
+          [
+            "sql",
+            1.985
+          ],
+          [
+            "perform",
+            1.958
+          ],
+          [
+            "using",
+            1.874
+          ],
+          [
+            "compute",
+            1.727
+          ],
+          [
+            "data",
+            1.567
+          ],
+          [
+            "python",
+            1.48
+          ],
+          [
+            "write sql",
+            1.428
+          ],
+          [
+            "regression",
+            1.388
+          ],
+          [
+            "query using",
+            1.317
+          ]
+        ],
+        "top_negative": [
+          [
+            "draft",
+            -1.027
+          ],
+          [
+            "prove",
+            -0.789
+          ],
+          [
+            "configure",
+            -0.782
+          ],
+          [
+            "compose",
+            -0.746
+          ],
+          [
+            "implement",
+            -0.716
+          ],
+          [
+            "key",
+            -0.611
+          ],
+          [
+            "review",
+            -0.558
+          ],
+          [
+            "custom",
+            -0.535
+          ],
+          [
+            "configuration",
+            -0.521
+          ],
+          [
+            "injection",
+            -0.507
+          ],
+          [
+            "number",
+            -0.503
+          ],
+          [
+            "email",
+            -0.5
+          ]
+        ]
+      },
+      "general_instruction": {
+        "top_positive": [
+          [
+            "configure",
+            3.68
+          ],
+          [
+            "walk",
+            2.188
+          ],
+          [
+            "linux",
+            2.09
+          ],
+          [
+            "commands",
+            2.065
+          ],
+          [
+            "provide",
+            2.008
+          ],
+          [
+            "git",
+            2.0
+          ],
+          [
+            "command",
+            1.593
+          ],
+          [
+            "steps",
+            1.398
+          ],
+          [
+            "ssh",
+            1.331
+          ],
+          [
+            "configuring",
+            1.221
+          ],
+          [
+            "translate",
+            1.208
+          ],
+          [
+            "list",
+            1.206
+          ]
+        ],
+        "top_negative": [
+          [
+            "write",
+            -2.093
+          ],
+          [
+            "analyze",
+            -1.135
+          ],
+          [
+            "data",
+            -0.848
+          ],
+          [
+            "prove",
+            -0.838
+          ],
+          [
+            "calculate",
+            -0.736
+          ],
+          [
+            "audit",
+            -0.704
+          ],
+          [
+            "compute",
+            -0.675
+          ],
+          [
+            "implement",
+            -0.673
+          ],
+          [
+            "python",
+            -0.663
+          ],
+          [
+            "sql",
+            -0.651
+          ],
+          [
+            "probability",
+            -0.606
+          ],
+          [
+            "compose",
+            -0.58
+          ]
+        ]
+      },
+      "reasoning_and_math": {
+        "top_positive": [
+          [
+            "prove",
+            3.673
+          ],
+          [
+            "probability",
+            2.34
+          ],
+          [
+            "number",
+            2.201
+          ],
+          [
+            "calculate",
+            2.06
+          ],
+          [
+            "solve",
+            1.919
+          ],
+          [
+            "derive",
+            1.903
+          ],
+          [
+            "determine",
+            1.782
+          ],
+          [
+            "theorem",
+            1.702
+          ],
+          [
+            "complexity",
+            1.301
+          ],
+          [
+            "graph",
+            1.301
+          ],
+          [
+            "matrix",
+            1.208
+          ],
+          [
+            "algorithm",
+            1.163
+          ]
+        ],
+        "top_negative": [
+          [
+            "write",
+            -1.925
+          ],
+          [
+            "python",
+            -1.385
+          ],
+          [
+            "create",
+            -1.142
+          ],
+          [
+            "draft",
+            -0.993
+          ],
+          [
+            "implement",
+            -0.933
+          ],
+          [
+            "configure",
+            -0.849
+          ],
+          [
+            "build",
+            -0.792
+          ],
+          [
+            "compose",
+            -0.766
+          ],
+          [
+            "sql",
+            -0.668
+          ],
+          [
+            "audit",
+            -0.649
+          ],
+          [
+            "review",
+            -0.628
+          ],
+          [
+            "user",
+            -0.62
+          ]
+        ]
+      },
+      "security_analysis": {
+        "top_positive": [
+          [
+            "review",
+            2.835
+          ],
+          [
+            "analyze",
+            2.71
+          ],
+          [
+            "audit",
+            2.568
+          ],
+          [
+            "injection",
+            1.939
+          ],
+          [
+            "security",
+            1.769
+          ],
+          [
+            "check",
+            1.704
+          ],
+          [
+            "assess",
+            1.671
+          ],
+          [
+            "attacks",
+            1.475
+          ],
+          [
+            "vulnerabilities",
+            1.424
+          ],
+          [
+            "inspect",
+            1.329
+          ],
+          [
+            "code",
+            1.321
+          ],
+          [
+            "untrusted",
+            1.197
+          ]
+        ],
+        "top_negative": [
+          [
+            "write",
+            -1.996
+          ],
+          [
+            "create",
+            -1.218
+          ],
+          [
+            "draft",
+            -1.135
+          ],
+          [
+            "configure",
+            -0.968
+          ],
+          [
+            "compose",
+            -0.863
+          ],
+          [
+            "prove",
+            -0.824
+          ],
+          [
+            "build",
+            -0.794
+          ],
+          [
+            "calculate",
+            -0.757
+          ],
+          [
+            "compute",
+            -0.695
+          ],
+          [
+            "time",
+            -0.692
+          ],
+          [
+            "implement",
+            -0.679
+          ],
+          [
+            "using",
+            -0.62
+          ]
+        ]
+      }
+    }
+  }
+}
