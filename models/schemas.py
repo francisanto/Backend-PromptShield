@@ -106,6 +106,17 @@ class CostBreakdownSchema(BaseModel):
     pricing_effective_date: str
     currency: str = "USD"
     pricing_status: str = "known"
+    is_estimate: bool = True
+    cached_input_tokens: int = 0
+    cached_input_cost_per_m: Optional[float] = None
+    cached_input_cost_usd: Optional[float] = None
+    long_context_applied: bool = False
+    long_context_threshold_tokens: Optional[int] = None
+    active_rate_tier: str = "standard"
+    pricing_source_url: Optional[str] = ""
+    thinking_tokens_note: Optional[str] = ""
+    assumptions: List[str] = []
+    limitations: List[str] = []
 
 
 class ModelComparisonItemSchema(BaseModel):
@@ -125,10 +136,14 @@ class ModelComparisonItemSchema(BaseModel):
     lifecycle_status: str
     source_url: Optional[str] = ""
     verification_date: Optional[str] = ""
-    last_audit_date: Optional[str] = "2026-10-26"
+    last_audit_date: Optional[str] = "2026-12-02"
     unverified_fields: List[str] = []
-    token_count_confidence: Optional[float] = 1.0
+    token_count_confidence: Optional[float] = None
     token_count_disclaimer: Optional[str] = None
+    token_fallback_used: bool = False
+    token_error_message: Optional[str] = None
+    official_api_method: Optional[str] = ""
+    output_token_source: str = "heuristic_rule_estimate"
 
 
 class RankedModelSchema(BaseModel):
@@ -146,9 +161,11 @@ class RankedModelSchema(BaseModel):
     reasoning: str
     lifecycle_status: str
     score_type: Optional[str] = "heuristic_recommendation_score"
+    score_basis: Optional[str] = "heuristic_mcdm_composite"
+    score_breakdown: Dict[str, float] = {}
     score_disclaimer: Optional[str] = None
     token_count_method: Optional[str] = "exact"
-    token_count_confidence: Optional[float] = 1.0
+    token_count_confidence: Optional[float] = None
     token_count_disclaimer: Optional[str] = None
 
 
@@ -167,6 +184,8 @@ class RankedProductSchema(BaseModel):
     source_url: str
     verification_date: str
     score_type: Optional[str] = "heuristic_recommendation_score"
+    score_basis: Optional[str] = "manual_rubric_heuristic_evaluation"
+    score_breakdown: Dict[str, float] = {}
     score_disclaimer: Optional[str] = None
 
 
@@ -187,8 +206,9 @@ class ProductComparisonItemSchema(BaseModel):
     source_url: str
     verification_date: str
     provenance: Dict[str, str]
-    last_audit_date: Optional[str] = "2026-10-25"
+    last_audit_date: Optional[str] = "2026-12-02"
     unverified_fields: List[str] = []
+    score_basis: Optional[str] = "manual_rubric_heuristic_evaluation"
 
 
 class PromptFeaturesSchema(BaseModel):
@@ -202,6 +222,9 @@ class PromptFeaturesSchema(BaseModel):
     security_sensitivity: float
     estimated_output_tokens: int
     detected_indicators: List[str]
+    output_token_estimation_method: str = "heuristic_rule_estimate"
+    output_token_assumptions: List[str] = []
+    output_token_limitations: List[str] = []
 
 
 class TaskClassificationSchema(BaseModel):
@@ -232,6 +255,8 @@ class ModelComparisonResponse(BaseModel):
 
 class ModelMetadataSchema(BaseModel):
     model_id: str
+    api_model_id: Optional[str] = None
+    aliases: List[str] = []
     display_name: str
     provider: str
     family: str
@@ -240,6 +265,7 @@ class ModelMetadataSchema(BaseModel):
     max_output_tokens: Optional[int] = None
     input_cost_per_m: Optional[float] = None
     output_cost_per_m: Optional[float] = None
+    cached_input_cost_per_m: Optional[float] = None
     pricing_effective_date: Optional[str] = None
     currency: Optional[str] = "USD"
     tokenizer_name: Optional[str] = None
@@ -249,11 +275,13 @@ class ModelMetadataSchema(BaseModel):
     lifecycle_status: str
     source_url: Optional[str] = ""
     verification_date: Optional[str] = ""
+    last_verified_at: Optional[str] = None
     deprecation_date: Optional[str] = None
+    retirement_date: Optional[str] = None
     replacement_model_id: Optional[str] = None
     pricing_tier_summary: Optional[str] = None
     supported_options: Optional[List[str]] = None
-    last_audit_date: Optional[str] = "2026-10-25"
+    last_audit_date: Optional[str] = "2026-12-02"
     unverified_fields: List[str] = []
     is_stale_pricing: Optional[bool] = False
     pricing_verification_date: Optional[str] = None

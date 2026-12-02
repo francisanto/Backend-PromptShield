@@ -79,6 +79,8 @@ def list_models(
         return [
             ModelMetadataSchema(
                 model_id=m.model_id,
+                api_model_id=getattr(m, "api_model_id", m.model_id),
+                aliases=getattr(m, "aliases", []),
                 display_name=m.display_name,
                 provider=m.provider,
                 family=m.family,
@@ -87,6 +89,7 @@ def list_models(
                 max_output_tokens=m.max_output_tokens,
                 input_cost_per_m=m.pricing.input_cost_per_m,
                 output_cost_per_m=m.pricing.output_cost_per_m,
+                cached_input_cost_per_m=getattr(m.pricing, "cached_input_cost_per_m", None),
                 pricing_effective_date=m.pricing.pricing_effective_date,
                 currency=m.pricing.currency,
                 tokenizer_name=m.tokenizer_name,
@@ -96,9 +99,11 @@ def list_models(
                 lifecycle_status=m.lifecycle_status.value if hasattr(m.lifecycle_status, "value") else str(m.lifecycle_status),
                 source_url=m.source_url,
                 verification_date=m.verification_date,
+                last_verified_at=getattr(m, "last_verified_at", m.last_audit_date),
                 deprecation_date=m.deprecation_date,
+                retirement_date=m.retirement_date,
                 replacement_model_id=m.replacement_model_id,
-                last_audit_date=getattr(m, "last_audit_date", "2026-10-26"),
+                last_audit_date=getattr(m, "last_audit_date", "2026-12-02"),
                 unverified_fields=getattr(m, "unverified_fields", []),
                 is_stale_pricing=m.pricing.is_stale,
                 pricing_verification_date=m.pricing.pricing_verification_date
@@ -186,6 +191,8 @@ def get_model(model_id: str):
     if isinstance(item, ModelMetadata):
         return ModelMetadataSchema(
             model_id=item.model_id,
+            api_model_id=getattr(item, "api_model_id", item.model_id),
+            aliases=getattr(item, "aliases", []),
             display_name=item.display_name,
             provider=item.provider,
             family=item.family,
@@ -194,6 +201,7 @@ def get_model(model_id: str):
             max_output_tokens=item.max_output_tokens,
             input_cost_per_m=item.pricing.input_cost_per_m,
             output_cost_per_m=item.pricing.output_cost_per_m,
+            cached_input_cost_per_m=getattr(item.pricing, "cached_input_cost_per_m", None),
             pricing_effective_date=item.pricing.pricing_effective_date,
             currency=item.pricing.currency,
             tokenizer_name=item.tokenizer_name,
@@ -203,9 +211,11 @@ def get_model(model_id: str):
             lifecycle_status=item.lifecycle_status.value if hasattr(item.lifecycle_status, "value") else str(item.lifecycle_status),
             source_url=item.source_url,
             verification_date=item.verification_date,
+            last_verified_at=getattr(item, "last_verified_at", item.last_audit_date),
             deprecation_date=item.deprecation_date,
+            retirement_date=item.retirement_date,
             replacement_model_id=item.replacement_model_id,
-            last_audit_date=getattr(item, "last_audit_date", "2026-10-26"),
+            last_audit_date=getattr(item, "last_audit_date", "2026-12-02"),
             unverified_fields=getattr(item, "unverified_fields", []),
             is_stale_pricing=item.pricing.is_stale,
             pricing_verification_date=item.pricing.pricing_verification_date
@@ -314,7 +324,18 @@ def compare_models_endpoint(req: ModelComparisonRequest):
                     "output_cost_per_m": d.cost_breakdown.output_cost_per_m,
                     "pricing_effective_date": d.cost_breakdown.pricing_effective_date,
                     "currency": d.cost_breakdown.currency,
-                    "pricing_status": d.cost_breakdown.pricing_status
+                    "pricing_status": d.cost_breakdown.pricing_status,
+                    "is_estimate": getattr(d.cost_breakdown, "is_estimate", True),
+                    "cached_input_tokens": getattr(d.cost_breakdown, "cached_input_tokens", 0),
+                    "cached_input_cost_per_m": getattr(d.cost_breakdown, "cached_input_cost_per_m", None),
+                    "cached_input_cost_usd": getattr(d.cost_breakdown, "cached_input_cost_usd", None),
+                    "long_context_applied": getattr(d.cost_breakdown, "long_context_applied", False),
+                    "long_context_threshold_tokens": getattr(d.cost_breakdown, "long_context_threshold_tokens", None),
+                    "active_rate_tier": getattr(d.cost_breakdown, "active_rate_tier", "standard"),
+                    "pricing_source_url": getattr(d.cost_breakdown, "pricing_source_url", ""),
+                    "thinking_tokens_note": getattr(d.cost_breakdown, "thinking_tokens_note", ""),
+                    "assumptions": getattr(d.cost_breakdown, "assumptions", []),
+                    "limitations": getattr(d.cost_breakdown, "limitations", []),
                 },
                 "suitability_score": d.suitability_score,
                 "capabilities": d.capabilities,
@@ -323,10 +344,14 @@ def compare_models_endpoint(req: ModelComparisonRequest):
                 "lifecycle_status": d.lifecycle_status,
                 "source_url": d.source_url,
                 "verification_date": d.verification_date,
-                "last_audit_date": getattr(d, "last_audit_date", "2026-10-26"),
+                "last_audit_date": getattr(d, "last_audit_date", "2026-12-02"),
                 "unverified_fields": getattr(d, "unverified_fields", []),
-                "token_count_confidence": getattr(d, "token_count_confidence", 1.0),
-                "token_count_disclaimer": getattr(d, "token_count_disclaimer", "")
+                "token_count_confidence": getattr(d, "token_count_confidence", None),
+                "token_count_disclaimer": getattr(d, "token_count_disclaimer", ""),
+                "token_fallback_used": getattr(d, "token_fallback_used", False),
+                "token_error_message": getattr(d, "token_error_message", None),
+                "official_api_method": getattr(d, "official_api_method", ""),
+                "output_token_source": getattr(d, "output_token_source", "heuristic_rule_estimate"),
             }
 
     ranked_models_list = []
@@ -347,9 +372,11 @@ def compare_models_endpoint(req: ModelComparisonRequest):
                 "reasoning": rm.reasoning,
                 "lifecycle_status": rm.lifecycle_status,
                 "score_type": getattr(rm, "score_type", "heuristic_recommendation_score"),
+                "score_basis": getattr(rm, "score_basis", "heuristic_mcdm_composite"),
+                "score_breakdown": getattr(rm, "score_breakdown", {}),
                 "score_disclaimer": getattr(rm, "score_disclaimer", None),
                 "token_count_method": getattr(rm, "token_count_method", "exact"),
-                "token_count_confidence": getattr(rm, "token_count_confidence", 1.0),
+                "token_count_confidence": getattr(rm, "token_count_confidence", None),
                 "token_count_disclaimer": getattr(rm, "token_count_disclaimer", None)
             })
 
@@ -374,8 +401,9 @@ def compare_models_endpoint(req: ModelComparisonRequest):
                 "description": pd.description,
                 "source_url": pd.source_url,
                 "verification_date": pd.verification_date,
-                "last_audit_date": getattr(pd, "last_audit_date", "2026-10-26"),
+                "last_audit_date": getattr(pd, "last_audit_date", "2026-12-02"),
                 "unverified_fields": getattr(pd, "unverified_fields", []),
+                "score_basis": getattr(pd, "score_basis", "manual_rubric_heuristic_evaluation"),
                 "provenance": pd.provenance
             }
 
@@ -397,6 +425,8 @@ def compare_models_endpoint(req: ModelComparisonRequest):
                 "source_url": rp.source_url,
                 "verification_date": rp.verification_date,
                 "score_type": getattr(rp, "score_type", "heuristic_recommendation_score"),
+                "score_basis": getattr(rp, "score_basis", "manual_rubric_heuristic_evaluation"),
+                "score_breakdown": getattr(rp, "score_breakdown", {}),
                 "score_disclaimer": getattr(rp, "score_disclaimer", None)
             }
             for rp in report.ranked_products
@@ -416,7 +446,10 @@ def compare_models_endpoint(req: ModelComparisonRequest):
             "technical_keyword_density": report.prompt_features.technical_keyword_density,
             "security_sensitivity": report.prompt_features.security_sensitivity,
             "estimated_output_tokens": report.prompt_features.estimated_output_tokens,
-            "detected_indicators": report.prompt_features.detected_indicators
+            "detected_indicators": report.prompt_features.detected_indicators,
+            "output_token_estimation_method": getattr(report.prompt_features, "output_token_estimation_method", "heuristic_rule_estimate"),
+            "output_token_assumptions": getattr(report.prompt_features, "output_token_assumptions", []),
+            "output_token_limitations": getattr(report.prompt_features, "output_token_limitations", []),
         },
         "task_classification": {
             "predicted_category": report.task_classification.predicted_category,

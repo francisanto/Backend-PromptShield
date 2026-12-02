@@ -59,11 +59,15 @@ class ModelComparisonDetails:
     provenance: Dict[str, str]
     lifecycle_status: str = "active"
     source_url: str = ""
-    verification_date: str = "2026-10-26"
-    last_audit_date: str = "2026-10-26"
+    verification_date: str = "2026-12-02"
+    last_audit_date: str = "2026-12-02"
     unverified_fields: List[str] = field(default_factory=list)
-    token_count_confidence: float = 1.0
+    token_count_confidence: Optional[float] = None
     token_count_disclaimer: str = ""
+    token_fallback_used: bool = False
+    token_error_message: Optional[str] = None
+    official_api_method: str = ""
+    output_token_source: str = "heuristic_rule_estimate"
 
 
 @dataclass
@@ -85,8 +89,9 @@ class ProductComparisonDetails:
     source_url: str
     verification_date: str
     provenance: Dict[str, str]
-    last_audit_date: str = "2026-10-25"
+    last_audit_date: str = "2026-12-02"
     unverified_fields: List[str] = field(default_factory=list)
+    score_basis: str = "manual_rubric_heuristic_evaluation"
 
 
 @dataclass
@@ -132,7 +137,12 @@ class ModelComparisonEngine:
         """
         # 1. Feature Extraction (runs locally for all requests)
         features = self.feature_extractor.extract_features(prompt)
-        output_tokens = output_tokens_override or features.estimated_output_tokens
+        if output_tokens_override is not None and output_tokens_override > 0:
+            output_tokens = int(output_tokens_override)
+            output_token_source = "user_override"
+        else:
+            output_tokens = features.estimated_output_tokens
+            output_token_source = "heuristic_rule_estimate"
 
         # 2. Local Task Classification (runs locally for all requests)
         task_res = self.task_classifier.classify_task(prompt)
@@ -206,6 +216,20 @@ class ModelComparisonEngine:
                     token_count_disclaimer=tok_res.token_count_disclaimer
                 ))
 
+                if tok_res.is_exact:
+                    tok_prov = "exact_local_bpe"
+                elif tok_res.token_count_method == "unsupported":
+                    tok_prov = "unsupported_char_fallback"
+                else:
+                    tok_prov = "unvalidated_offline_estimate"
+
+                if cost.pricing_status != "known":
+                    out_cost_prov = "unknown_unverified"
+                elif output_token_source == "user_override":
+                    out_cost_prov = "calculated_from_user_output_tokens_override"
+                else:
+                    out_cost_prov = "estimated_from_heuristic_response_length_and_published_pricing"
+
                 details_map[model.model_id] = ModelComparisonDetails(
                     model_id=model.model_id,
                     display_name=model.display_name,
@@ -220,11 +244,13 @@ class ModelComparisonEngine:
                     capabilities=model.capabilities,
                     strengths=model.strengths,
                     provenance={
-                        "token_count": "exact_local_bpe" if tok_res.is_exact else "calibrated_offline_estimate",
+                        "token_count": tok_prov,
+                        "official_tokenizer_api": tok_res.official_api_method,
                         "input_cost": "calculated_from_token_count_and_published_pricing" if cost.pricing_status == "known" else "unknown_unverified",
-                        "output_cost": "estimated_from_heuristic_response_length_and_published_pricing" if cost.pricing_status == "known" else "unknown_unverified",
+                        "output_cost": out_cost_prov,
+                        "output_token_source": output_token_source,
                         "task_category": f"predicted_by_local_ml_model (confidence: {task_res.confidence})",
-                        "suitability_score": "heuristically_predicted_from_structural_features_and_task_alignment",
+                        "suitability_score": "manual_heuristic_tier_assignment_and_structural_features",
                         "latency": "unavailable (not measured or fabricated offline)",
                         "external_benchmark_scores": "unavailable (not fabricated offline)",
                         "billing_note": tok_res.billing_disclaimer
@@ -232,10 +258,14 @@ class ModelComparisonEngine:
                     lifecycle_status=model.lifecycle_status.value if hasattr(model.lifecycle_status, "value") else str(model.lifecycle_status),
                     source_url=model.source_url,
                     verification_date=model.verification_date,
-                    last_audit_date=getattr(model, "last_audit_date", "2026-10-26"),
+                    last_audit_date=getattr(model, "last_audit_date", "2026-12-02"),
                     unverified_fields=getattr(model, "unverified_fields", []),
                     token_count_confidence=tok_res.token_count_confidence,
-                    token_count_disclaimer=tok_res.token_count_disclaimer
+                    token_count_disclaimer=tok_res.token_count_disclaimer,
+                    token_fallback_used=tok_res.fallback_used,
+                    token_error_message=tok_res.error_message,
+                    official_api_method=tok_res.official_api_method,
+                    output_token_source=output_token_source,
                 )
 
             ranked = rank_models(
@@ -261,8 +291,11 @@ class ModelComparisonEngine:
                 product_details=None,
                 provenance_declarations={
                     "offline_execution": "100% local execution; zero prompts transmitted to external model APIs.",
-                    "token_counting": "OpenAI token counts are exact via official tiktoken; Gemini, Claude, and Grok token counts are calibrated offline estimates.",
-                    "pricing_data": "Public pricing snapshot verified against official documentation (audited 2026-10-25; USD per 1M tokens).",
+                    "token_counting": (
+                        "OpenAI token counts are exact via local tiktoken; Gemini, Claude, Grok, and DeepSeek "
+                        "counts use offline approximations with token_count_confidence=None (unvalidated offline)."
+                    ),
+                    "pricing_data": "Public pricing snapshot verified against official documentation (audited 2026-12-02; USD per 1M tokens).",
                     "benchmarks": "No third-party quality benchmarks or live latencies are fabricated.",
                     "scoring_interpretation": "Scores represent relative multi-criteria heuristic recommendation trade-offs [0.0, 1.0], not measured answer quality or latency."
                 }
@@ -308,13 +341,15 @@ class ModelComparisonEngine:
                     description=ide.description,
                     source_url=ide.source_url,
                     verification_date=ide.verification_date,
-                    last_audit_date=getattr(ide, "last_audit_date", "2026-10-25"),
+                    last_audit_date=getattr(ide, "last_audit_date", "2026-12-02"),
                     unverified_fields=getattr(ide, "unverified_fields", []),
+                    score_basis=getattr(ide, "score_basis", "manual_rubric_heuristic_evaluation"),
                     provenance={
                         "category": "ide_assistant",
-                        "scoring_method": f"Multi-criteria {method.value.upper()} on documented IDE capabilities and prompt relevance",
+                        "scoring_method": f"Multi-criteria {method.value.upper()} on manual rubric scores and prompt relevance",
+                        "score_basis": getattr(ide, "score_basis", "manual_rubric_heuristic_evaluation"),
                         "execution_type": "Offline capability-based ranking; no remote IDE or model calls",
-                        "pricing_source": "Official vendor pricing documentation (audited 2026-10-25)",
+                        "pricing_source": "Official vendor pricing documentation (audited 2026-12-02)",
                         "privacy_verification": ide.privacy_statement
                     }
                 )
@@ -380,13 +415,15 @@ class ModelComparisonEngine:
                     description=b.description,
                     source_url=b.source_url,
                     verification_date=b.verification_date,
-                    last_audit_date=getattr(b, "last_audit_date", "2026-10-25"),
+                    last_audit_date=getattr(b, "last_audit_date", "2026-12-02"),
                     unverified_fields=getattr(b, "unverified_fields", []),
+                    score_basis=getattr(b, "score_basis", "manual_rubric_heuristic_evaluation"),
                     provenance={
                         "category": "app_builder",
-                        "scoring_method": f"Multi-criteria {method.value.upper()} on documented platform capabilities and prompt requirement alignment",
+                        "scoring_method": f"Multi-criteria {method.value.upper()} on manual rubric scores and prompt requirement alignment",
+                        "score_basis": getattr(b, "score_basis", "manual_rubric_heuristic_evaluation"),
                         "execution_type": "Offline platform evaluation; no remote builder or code generation calls",
-                        "pricing_source": "Official vendor pricing documentation (audited 2026-10-25)",
+                        "pricing_source": "Official vendor pricing documentation (audited 2026-12-02)",
                         "code_export_verification": b.source_code_export
                     }
                 )
