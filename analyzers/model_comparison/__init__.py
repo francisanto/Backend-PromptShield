@@ -20,6 +20,9 @@ from analyzers.model_comparison.tokenizer_adapters import (
     OpenAITokenizerAdapter,
     GeminiTokenizerAdapter,
     ClaudeTokenizerAdapter,
+    GrokTokenizerAdapter,
+    DeepSeekTokenizerAdapter,
+    UnsupportedTokenizerAdapter,
     TokenCountResult,
     get_tokenizer_adapter
 )
@@ -30,7 +33,12 @@ from analyzers.model_comparison.task_classifier import (
     task_classifier
 )
 from analyzers.model_comparison.cost_calculator import CostBreakdown, calculate_model_cost
-from analyzers.model_comparison.suitability import calculate_suitability
+from analyzers.model_comparison.suitability import (
+    HEURISTIC_CAPABILITY_TIERS,
+    SuitabilityBreakdown,
+    get_suitability_breakdown,
+    calculate_suitability
+)
 from analyzers.model_comparison.ranker import (
     RankingMethod,
     RankingPreset,
@@ -57,6 +65,9 @@ __all__ = [
     "OpenAITokenizerAdapter",
     "GeminiTokenizerAdapter",
     "ClaudeTokenizerAdapter",
+    "GrokTokenizerAdapter",
+    "DeepSeekTokenizerAdapter",
+    "UnsupportedTokenizerAdapter",
     "TokenCountResult",
     "get_tokenizer_adapter",
     "PromptFeatures",
@@ -66,6 +77,9 @@ __all__ = [
     "task_classifier",
     "CostBreakdown",
     "calculate_model_cost",
+    "HEURISTIC_CAPABILITY_TIERS",
+    "SuitabilityBreakdown",
+    "get_suitability_breakdown",
     "calculate_suitability",
     "RankingMethod",
     "RankingPreset",
