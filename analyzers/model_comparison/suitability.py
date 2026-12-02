@@ -1,14 +1,17 @@
 """
 PromptShield AI — Model Suitability Assessor.
 ============================================
-Evaluates the architectural suitability of a foundation model for a specific prompt
-based on extracted prompt features, predicted task category, model capabilities, and
-task-classification confidence.
-Produces a normalized relative suitability score in [0.0, 1.0].
+Evaluates the heuristic architectural suitability of a foundation model for a specific prompt
+based on extracted prompt features, predicted task category, documented model capabilities,
+and a transparent manual tier assignment table (`HEURISTIC_CAPABILITY_TIERS`).
+
+Note on provenance:
+- `HEURISTIC_CAPABILITY_TIERS` represents manual rubric tiers (`score_basis='manual_heuristic_tier_assignment'`),
+  NOT empirical leaderboard or API benchmark evaluations.
 """
 
-from dataclasses import dataclass
-from typing import Dict, List, Optional
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
 from analyzers.model_comparison.registry import ModelMetadata
 from analyzers.model_comparison.feature_extractor import PromptFeatures
 from analyzers.model_comparison.task_classifier import TaskClassificationResult
@@ -22,6 +25,73 @@ DEFAULT_SUITABILITY_WEIGHTS: Dict[str, float] = {
     "context_headroom": 0.10
 }
 
+# Explicit manual heuristic rubric tiers separated from verified model specifications.
+# Format: model_id -> (code_aptitude_heuristic_score, tier_role, rationale)
+HEURISTIC_CAPABILITY_TIERS: Dict[str, Tuple[float, str, str]] = {
+    # Active OpenAI
+    "gpt-6.2-astra": (0.99, "flagship", "Latest Nov 2026 OpenAI frontier flagship for agentic coding and complex reasoning."),
+    "gpt-6.2-sol": (0.97, "flagship", "Latest Nov 2026 OpenAI workhorse model tuned for everyday coding and agents."),
+    "gpt-6-astra": (0.98, "flagship", "OpenAI GPT-6 frontier snapshot for enterprise reasoning and multi-file code."),
+    "gpt-6-sol": (0.96, "flagship", "Balanced GPT-6 engineering and automation tier."),
+    "gpt-6-luna": (0.88, "lightweight", "Ultra-economical high-speed GPT-6 extraction and lightweight code tier."),
+    "gpt-4.1": (0.94, "standard", "Non-reasoning 1M-context workhorse with predictable latency and structured instruction compliance."),
+    # Active Google Gemini
+    "gemini-4-carbon": (0.98, "flagship", "Google Gemini 4 flagship deep reasoning model for scientific and software engineering tasks."),
+    "gemini-4-argon": (0.97, "flagship", "Google Gemini 4 efficient frontier reasoning model for software engineering."),
+    "gemini-4-neon": (0.95, "flagship", "Balanced Gemini 4 enterprise tier for coding and multi-modal workflows."),
+    "gemini-4-hydrogen": (0.92, "lightweight", "Fast everyday Gemini 4 tier for coding and lightweight agent flows."),
+    "gemini-3.8-flash": (0.95, "flagship", "Tunable-thinking Flash model; migration target for retired gemini-2.5-pro."),
+    "gemini-3.7-flash": (0.94, "flagship", "Adaptive hybrid-thinking Flash model for technical instructions."),
+    "gemini-3.6-flash": (0.92, "lightweight", "Production high-throughput Flash tier."),
+    "gemini-3.5-flash-lite": (0.87, "lightweight", "Ultra-low-cost Flash-Lite model; migration target for retired gemini-2.5-flash."),
+    # Active Anthropic Claude
+    "claude-fable-5-2": (0.99, "flagship", "Current Nov 2026 Anthropic flagship for ambitious multi-step coding and reasoning."),
+    "claude-opus-5-5": (0.98, "flagship", "Anthropic high-intelligence core engineering and agentic coding model."),
+    "claude-sonnet-5-5": (0.97, "flagship", "Anthropic primary developer model balancing speed and multi-file diff accuracy."),
+    "claude-haiku-5-5": (0.89, "lightweight", "Low-latency Anthropic tier with economical <=100K pricing."),
+    # Active xAI Grok
+    "grok-4.7": (0.97, "flagship", "Current xAI flagship 500K-context model for multi-agent workflows and coding."),
+    "grok-4.6": (0.95, "flagship", "High-throughput 500K-context xAI reasoning model."),
+    "grok-4.3": (0.92, "standard", "Fast 1M-context xAI general & code model; target for retired grok-3."),
+    "grok-4.20": (0.93, "standard", "1M-context xAI family offering selectable reasoning and non-reasoning execution."),
+    # Active DeepSeek
+    "deepseek-v4-pro": (0.98, "flagship", "DeepSeek open-weights MoE flagship with 1M context and 384K output limit."),
+    "deepseek-flash": (0.94, "lightweight", "High-throughput DeepSeek-V4.1-Flash model at ultra-low token rates."),
+    # Preview
+    "gemini-3.1-pro-preview": (0.94, "flagship", "Preview Gemini 3.1 Pro frontier release."),
+    # Historical / Deprecated / Retired (for explicit opt-in audits)
+    "gpt-5.5": (0.96, "flagship", "Deprecated GPT-5.5 superseded by GPT-6.2 Sol."),
+    "gpt-5.5-pro": (0.97, "flagship", "Deprecated high-compute GPT-5.5 Pro superseded by GPT-6.2 Astra."),
+    "gpt-5": (0.94, "flagship", "Deprecated GPT-5 (Dec 11 shutdown) superseded by GPT-6.2 Sol."),
+    "gpt-5-mini": (0.88, "lightweight", "Deprecated GPT-5 Mini (Dec 11 shutdown)."),
+    "gemini-3.5-flash": (0.91, "lightweight", "Deprecated Gemini 3.5 Flash superseded by 3.8 Flash."),
+    "gemini-2.5-pro": (0.91, "flagship", "Retired Gemini 2.5 Pro auto-routed to 3.8 Flash."),
+    "gemini-2.5-flash": (0.87, "lightweight", "Retired Gemini 2.5 Flash auto-routed to 3.5 Flash-Lite."),
+    "claude-fable-5-1": (0.97, "flagship", "Deprecated Claude Fable 5.1 superseded by Fable 5.2."),
+    "grok-3": (0.86, "flagship", "Retired Grok 3 auto-routed to Grok 4.3."),
+    "grok-3-mini": (0.84, "lightweight", "Retired Grok 3 Mini superseded by Grok 4.20."),
+    "claude-3-7-sonnet": (0.95, "flagship", "Retired Claude 3.7 Sonnet."),
+    "claude-3-5-sonnet": (0.94, "flagship", "Retired Claude 3.5 Sonnet."),
+    "claude-3-5-haiku": (0.87, "lightweight", "Retired Claude 3.5 Haiku."),
+    "claude-3-opus": (0.84, "flagship", "Retired Claude 3 Opus."),
+    "o1": (0.96, "flagship", "Retired OpenAI o1."),
+    "o1-mini": (0.87, "lightweight", "Retired OpenAI o1-mini."),
+    "o3-mini": (0.94, "flagship", "Retired OpenAI o3-mini."),
+    "gpt-4o": (0.92, "flagship", "Retired OpenAI GPT-4o."),
+    "gpt-4o-mini": (0.86, "lightweight", "Retired OpenAI GPT-4o-mini."),
+    "gpt-4-turbo": (0.89, "flagship", "Deprecated OpenAI GPT-4 Turbo."),
+    "gpt-3.5-turbo": (0.80, "lightweight", "Retired OpenAI GPT-3.5 Turbo."),
+    "gemini-1.5-pro": (0.92, "flagship", "Retired Gemini 1.5 Pro."),
+    "gemini-1.5-flash": (0.85, "lightweight", "Retired Gemini 1.5 Flash."),
+    "gemini-1.0-pro": (0.78, "lightweight", "Retired Gemini 1.0 Pro."),
+    "gemini-2.0-flash": (0.89, "lightweight", "Retired Gemini 2.0 Flash."),
+    "gemini-2.0-flash-lite": (0.85, "lightweight", "Retired Gemini 2.0 Flash-Lite."),
+    "grok-2": (0.84, "flagship", "Retired Grok 2."),
+    "grok-2-vision": (0.83, "flagship", "Retired Grok 2 Vision."),
+    "deepseek-chat": (0.92, "flagship", "Retired DeepSeek V3 Chat."),
+    "deepseek-reasoner": (0.96, "flagship", "Retired DeepSeek R1."),
+}
+
 
 @dataclass
 class SuitabilityBreakdown:
@@ -31,6 +101,8 @@ class SuitabilityBreakdown:
     context_headroom_score: float
     final_suitability_score: float
     applied_weights: Dict[str, float]
+    score_basis: str = "manual_heuristic_tier_assignment"
+    capability_rationale: str = ""
 
 
 def get_suitability_breakdown(
@@ -73,7 +145,9 @@ def get_suitability_breakdown(
     else:
         task_score = 0.55
 
-    # 2. Engineering & Code Aptitude
+    tier_entry = HEURISTIC_CAPABILITY_TIERS.get(model.model_id)
+
+    # 2. Engineering & Code Aptitude (driven by HEURISTIC_CAPABILITY_TIERS + verified capabilities)
     is_coding_task = (
         is_coding_domain
         or (task_result and "code_generation" in task_result.top_categories)
@@ -81,32 +155,8 @@ def get_suitability_breakdown(
         or features.technical_keyword_density > 0.40
     )
     if is_coding_task:
-        if model.model_id in [
-            "gpt-6-astra", "gpt-5.5", "gpt-5.5-pro", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5",
-            "gemini-4-argon", "deepseek-v4-pro", "deepseek-reasoner", "claude-3-7-sonnet", "o1"
-        ]:
-            code_score = 0.98
-        elif model.model_id in [
-            "gpt-6-sol", "gemini-3.8-flash", "gemini-3.7-flash", "grok-4.7", "grok-4-7",
-            "deepseek-chat", "deepseek-flash", "o3-mini", "claude-3-5-sonnet"
-        ]:
-            code_score = 0.96
-        elif model.model_id in [
-            "gpt-5", "gemini-3.6-flash", "gemini-3.1-pro-preview", "gemini-3.1-pro",
-            "gpt-4o", "gemini-1.5-pro"
-        ]:
-            code_score = 0.94
-        elif model.model_id in [
-            "gemini-3.5-flash", "grok-4.3", "grok-4-3", "gemini-2.0-flash", "gpt-4-turbo", "gemini-2.5-pro"
-        ]:
-            code_score = 0.91
-        elif model.model_id in [
-            "gpt-5-mini", "gpt-6-luna", "gemini-3.5-flash-lite", "claude-haiku-5-5",
-            "claude-3-5-haiku", "gemini-2.0-flash-lite", "gemini-2.5-flash"
-        ]:
-            code_score = 0.88
-        elif model.model_id in ["claude-3-opus", "grok-2", "grok-2-vision", "grok-3", "grok-3-mini"]:
-            code_score = 0.84
+        if tier_entry is not None:
+            code_score = tier_entry[0]
         elif "code_generation" in capabilities:
             code_score = 0.85
         else:
@@ -115,21 +165,18 @@ def get_suitability_breakdown(
         code_score = 0.80
 
     # 3. Complexity Matching Score
-    is_flagship = model.model_id in [
-        "gpt-6-astra", "gpt-6-sol", "gpt-5.5", "gpt-5.5-pro", "gpt-5",
-        "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.1-pro-preview", "gemini-3.1-pro",
-        "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "grok-4.7", "grok-4-7", "deepseek-v4-pro", "deepseek-reasoner",
-        "claude-3-7-sonnet", "claude-3-5-sonnet", "o1", "o3-mini", "gpt-4o",
-        "gemini-1.5-pro", "claude-3-opus", "deepseek-chat", "grok-2",
-        "gemini-2.5-pro", "grok-3", "gpt-4-turbo"
-    ] or "complex_reasoning" in capabilities or "hybrid_reasoning" in capabilities or "deep_thinking" in capabilities
-
-    is_lightweight = model.model_id in [
-        "gpt-5-mini", "gpt-6-luna", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
-        "claude-haiku-5-5", "grok-4.3", "grok-4-3", "deepseek-flash",
-        "gpt-4o-mini", "gemini-2.0-flash", "gemini-2.0-flash-lite", "claude-3-5-haiku",
-        "gemini-1.5-flash", "o1-mini", "gemini-2.5-flash", "grok-3-mini", "gpt-3.5-turbo"
-    ] or "fast_inference" in capabilities or "high_speed" in capabilities
+    tier_role = tier_entry[1] if tier_entry is not None else "standard"
+    is_flagship = (
+        tier_role == "flagship"
+        or "complex_reasoning" in capabilities
+        or "hybrid_reasoning" in capabilities
+        or "deep_thinking" in capabilities
+    )
+    is_lightweight = (
+        tier_role == "lightweight"
+        or "fast_inference" in capabilities
+        or "high_speed" in capabilities
+    )
 
     if features.complexity_score >= 0.40:
         complexity_fit = 0.96 if is_flagship else 0.74
@@ -163,13 +210,16 @@ def get_suitability_breakdown(
 
     final_score = round(float(min(1.0, max(0.1, final_suitability))), 3)
 
+    rationale = tier_entry[2] if tier_entry is not None else "Fallback capability tag alignment."
     return SuitabilityBreakdown(
         task_alignment_score=round(task_score, 3),
         code_aptitude_score=round(code_score, 3),
         complexity_fit_score=round(complexity_fit, 3),
         context_headroom_score=round(context_score, 3),
         final_suitability_score=final_score,
-        applied_weights=w_norm
+        applied_weights=w_norm,
+        score_basis="manual_heuristic_tier_assignment",
+        capability_rationale=rationale,
     )
 
 

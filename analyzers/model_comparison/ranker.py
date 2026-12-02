@@ -102,12 +102,12 @@ class CandidateEvaluation:
     context_window_tokens: int
     lifecycle_status: str = "active"
     latency_ms: Optional[float] = None  # None if unavailable
-    pricing_date: str = "2026-10-26"
+    pricing_date: str = "2026-12-02"
     pricing_status: str = "known"
     estimated_output_tokens: int = 350
     input_cost_per_m: Optional[float] = None
     output_cost_per_m: Optional[float] = None
-    token_count_confidence: float = 1.0
+    token_count_confidence: Optional[float] = None
     token_count_disclaimer: str = ""
 
 
@@ -127,12 +127,14 @@ class RankedModel:
     reasoning: str
     lifecycle_status: str = "active"
     score_type: str = "heuristic_recommendation_score"
+    score_basis: str = "heuristic_mcdm_composite"
+    score_breakdown: Dict[str, float] = field(default_factory=dict)
     score_disclaimer: str = (
         "Relative multi-criteria heuristic recommendation score [0.0, 1.0]. "
         "Not a measured benchmark, answer quality, latency, or probability of success."
     )
     token_count_method: str = "exact"
-    token_count_confidence: float = 1.0
+    token_count_confidence: Optional[float] = None
     token_count_disclaimer: str = ""
 
 
@@ -179,11 +181,11 @@ def _generate_candidate_reasoning(
 
     # 4. Token provenance note
     if c.token_count_method == "exact":
-        reasons.append("Exact local BPE token count")
+        reasons.append("Exact local BPE token count (tiktoken)")
     elif c.token_count_method == "approximate":
-        reasons.append("Calibrated offline token estimate")
+        reasons.append("Approximate offline token estimate (unvalidated locally)")
     else:
-        reasons.append("Heuristic token estimate")
+        reasons.append("Unsupported char-ratio token fallback")
 
     # 5. Lifecycle warning if not active
     if c.lifecycle_status == "deprecated":
@@ -223,8 +225,14 @@ def rank_models_weighted_sum(
             benchmark_status="unavailable (offline platform does not fabricate third-party benchmark scores)",
             reasoning=reason,
             lifecycle_status=c.lifecycle_status,
+            score_basis="heuristic_mcdm_wsm",
+            score_breakdown={
+                "norm_suitability": 1.0,
+                "norm_cost": 1.0 if (c.pricing_status == "known" and c.total_cost_usd is not None) else 0.0,
+                "norm_context": 1.0,
+            },
             token_count_method=c.token_count_method,
-            token_count_confidence=getattr(c, "token_count_confidence", 1.0),
+            token_count_confidence=getattr(c, "token_count_confidence", None),
             token_count_disclaimer=getattr(c, "token_count_disclaimer", "")
         )]
 
@@ -237,16 +245,28 @@ def rank_models_weighted_sum(
     suitability_vals = [c.suitability_score for c in candidates]
     min_suit, max_suit = min(suitability_vals), max(suitability_vals)
 
-    # Context values (log scale)
-    ctx_vals = [math.log10(c.context_window_tokens) for c in candidates]
+    # Context values (log scale, guard <=0)
+    ctx_vals = [math.log10(max(1, c.context_window_tokens)) for c in candidates]
     min_ctx, max_ctx = min(ctx_vals), max(ctx_vals)
 
-    # Cost values (log scale for valid prices)
-    known_costs = [c.total_cost_usd for c in candidates if c.total_cost_usd is not None and c.total_cost_usd > 0]
+    # Cost values (log scale for known non-negative prices, including exact $0.0 free tiers)
+    known_costs = [
+        c.total_cost_usd
+        for c in candidates
+        if c.total_cost_usd is not None and c.total_cost_usd >= 0 and c.pricing_status == "known"
+    ]
+    has_unknown_cost = any(
+        c.total_cost_usd is None or c.total_cost_usd < 0 or c.pricing_status == "unknown"
+        for c in candidates
+    )
     if known_costs:
         min_cost, max_cost = min(known_costs), max(known_costs)
         min_log_cost = math.log10(max(1e-9, min_cost))
-        max_log_cost = math.log10(max(1e-9, max_cost))
+        if has_unknown_cost:
+            penalty_cost = max(100.0, max_cost * 100.0)
+            max_log_cost = math.log10(penalty_cost)
+        else:
+            max_log_cost = math.log10(max(1e-9, max_cost))
     else:
         min_log_cost = max_log_cost = 0.0
 
@@ -256,30 +276,29 @@ def rank_models_weighted_sum(
         if max_suit == min_suit:
             norm_suit = 1.0
         else:
-            norm_suit = (c.suitability_score - min_suit) / (max_suit - min_suit)
+            norm_suit = max(0.0, min(1.0, (c.suitability_score - min_suit) / (max_suit - min_suit)))
 
         # Cost criterion: Cost (lower is better -> inverted, log-scale)
-        if c.total_cost_usd is None or c.pricing_status == "unknown":
-            norm_cost = 0.0  # Unknown pricing cannot be assumed cheap
+        if c.total_cost_usd is None or c.total_cost_usd < 0 or c.pricing_status == "unknown":
+            norm_cost = 0.0  # Unknown/invalid pricing receives zero cost benefit
         elif max_log_cost == min_log_cost:
             norm_cost = 1.0
         else:
             log_c = math.log10(max(1e-9, c.total_cost_usd))
-            norm_cost = (max_log_cost - log_c) / (max_log_cost - min_log_cost)
+            norm_cost = max(0.0, min(1.0, (max_log_cost - log_c) / (max_log_cost - min_log_cost)))
 
         # Benefit criterion: Context window (higher is better, log scale)
-        log_ctx = math.log10(c.context_window_tokens)
+        log_ctx = math.log10(max(1, c.context_window_tokens))
         if max_ctx == min_ctx:
             norm_ctx = 1.0
         else:
-            norm_ctx = (log_ctx - min_ctx) / (max_ctx - min_ctx)
+            norm_ctx = max(0.0, min(1.0, (log_ctx - min_ctx) / (max_ctx - min_ctx)))
 
-        # Cost-optimized preset: apply suitability floor penalty if model is completely unsuitable
-        if preset == RankingPreset.COST_OPTIMIZED and c.suitability_score < 0.50:
-            norm_suit *= 0.5
+        # Cost-optimized preset: apply suitability floor penalty if model is unsuitable
+        effective_norm_suit = norm_suit * 0.5 if (preset == RankingPreset.COST_OPTIMIZED and c.suitability_score < 0.50) else norm_suit
 
-        composite_score = (w_suit * norm_suit) + (w_cost * norm_cost) + (w_ctx * norm_ctx)
-        reason_str = _generate_candidate_reasoning(c, norm_suit, norm_cost, norm_ctx, preset)
+        composite_score = max(0.0, min(1.0, (w_suit * effective_norm_suit) + (w_cost * norm_cost) + (w_ctx * norm_ctx)))
+        reason_str = _generate_candidate_reasoning(c, effective_norm_suit, norm_cost, norm_ctx, preset)
 
         ranked.append(RankedModel(
             rank=0,
@@ -295,8 +314,17 @@ def rank_models_weighted_sum(
             benchmark_status="unavailable (offline platform does not fabricate third-party benchmark scores)",
             reasoning=reason_str,
             lifecycle_status=c.lifecycle_status,
+            score_basis="heuristic_mcdm_wsm",
+            score_breakdown={
+                "norm_suitability": round(effective_norm_suit, 4),
+                "norm_cost": round(norm_cost, 4),
+                "norm_context": round(norm_ctx, 4),
+                "weight_suitability": w_suit,
+                "weight_cost": w_cost,
+                "weight_context": w_ctx,
+            },
             token_count_method=c.token_count_method,
-            token_count_confidence=getattr(c, "token_count_confidence", 1.0),
+            token_count_confidence=getattr(c, "token_count_confidence", None),
             token_count_disclaimer=getattr(c, "token_count_disclaimer", "")
         ))
 
@@ -345,8 +373,14 @@ def rank_models_topsis(
             benchmark_status="unavailable (offline platform does not fabricate third-party benchmark scores)",
             reasoning=reason,
             lifecycle_status=c.lifecycle_status,
+            score_basis="heuristic_mcdm_topsis",
+            score_breakdown={
+                "norm_suitability": 1.0,
+                "norm_cost": 1.0 if (c.pricing_status == "known" and c.total_cost_usd is not None) else 0.0,
+                "norm_context": 1.0,
+            },
             token_count_method=c.token_count_method,
-            token_count_confidence=getattr(c, "token_count_confidence", 1.0),
+            token_count_confidence=getattr(c, "token_count_confidence", None),
             token_count_disclaimer=getattr(c, "token_count_disclaimer", "")
         )]
 
@@ -359,15 +393,20 @@ def rank_models_topsis(
     suit_vals = [c.suitability_score for c in candidates]
 
     # Context (Benefit, log scale)
-    ctx_vals = [math.log10(c.context_window_tokens) for c in candidates]
+    ctx_vals = [math.log10(max(1, c.context_window_tokens)) for c in candidates]
 
-    # Cost (Cost, log scale shifted positive; missing or unknown pricing penalized with maximum cost)
-    known_costs = [c.total_cost_usd for c in candidates if c.total_cost_usd is not None and c.total_cost_usd > 0 and c.pricing_status == "known"]
+    # Cost (Cost, log scale shifted positive; known $0.00 included as lowest cost; missing/unknown penalized heavily)
+    known_costs = [
+        c.total_cost_usd
+        for c in candidates
+        if c.total_cost_usd is not None and c.total_cost_usd >= 0 and c.pricing_status == "known"
+    ]
     max_known_cost = max(known_costs) if known_costs else 1.0
     penalty_cost = max(100.0, max_known_cost * 100.0)
 
     raw_costs = [
-        math.log10(max(1e-9, c.total_cost_usd)) if (c.total_cost_usd is not None and c.total_cost_usd > 0 and c.pricing_status == "known")
+        math.log10(max(1e-9, c.total_cost_usd))
+        if (c.total_cost_usd is not None and c.total_cost_usd >= 0 and c.pricing_status == "known")
         else math.log10(penalty_cost)
         for c in candidates
     ]
@@ -385,11 +424,8 @@ def rank_models_topsis(
     v_ctx = [(v / denom_ctx) * w_ctx for v in ctx_vals]
 
     # Ideal (A+) and Anti-Ideal (A-)
-    # Benefit criteria: max is ideal, min is anti-ideal
     a_plus_suit, a_minus_suit = max(v_suit), min(v_suit)
     a_plus_ctx, a_minus_ctx = max(v_ctx), min(v_ctx)
-
-    # Cost criterion: min is ideal, max is anti-ideal
     a_plus_cost, a_minus_cost = min(v_cost), max(v_cost)
 
     ranked = []
@@ -406,14 +442,20 @@ def rank_models_topsis(
         )
 
         total_d = d_plus + d_minus
-        if total_d == 0:
-            closeness = 0.5  # Degenerate case where all options are identical
-        else:
-            closeness = d_minus / total_d
+        closeness = 0.5 if total_d == 0 else max(0.0, min(1.0, d_minus / total_d))
 
-        norm_s = (c.suitability_score - min(suit_vals)) / max(1e-9, (max(suit_vals) - min(suit_vals)))
-        norm_c = (max(cost_vals) - cost_vals[i]) / max(1e-9, (max(cost_vals) - min(cost_vals)))
-        norm_x = (ctx_vals[i] - min(ctx_vals)) / max(1e-9, (max(ctx_vals) - min(ctx_vals)))
+        suit_range = max(suit_vals) - min(suit_vals)
+        norm_s = 1.0 if suit_range == 0 else (c.suitability_score - min(suit_vals)) / suit_range
+        cost_range = max(cost_vals) - min(cost_vals)
+        if c.total_cost_usd is None or c.pricing_status == "unknown":
+            norm_c = 0.0
+        elif cost_range == 0:
+            norm_c = 1.0
+        else:
+            norm_c = (max(cost_vals) - cost_vals[i]) / cost_range
+        ctx_range = max(ctx_vals) - min(ctx_vals)
+        norm_x = 1.0 if ctx_range == 0 else (ctx_vals[i] - min(ctx_vals)) / ctx_range
+
         reason_str = _generate_candidate_reasoning(c, norm_s, norm_c, norm_x, preset)
 
         ranked.append(RankedModel(
@@ -430,8 +472,18 @@ def rank_models_topsis(
             benchmark_status="unavailable (offline platform does not fabricate third-party benchmark scores)",
             reasoning=reason_str,
             lifecycle_status=c.lifecycle_status,
+            score_basis="heuristic_mcdm_topsis",
+            score_breakdown={
+                "norm_suitability": round(norm_s, 4),
+                "norm_cost": round(norm_c, 4),
+                "norm_context": round(norm_x, 4),
+                "topsis_closeness": round(closeness, 4),
+                "weight_suitability": w_suit,
+                "weight_cost": w_cost,
+                "weight_context": w_ctx,
+            },
             token_count_method=c.token_count_method,
-            token_count_confidence=getattr(c, "token_count_confidence", 1.0),
+            token_count_confidence=getattr(c, "token_count_confidence", None),
             token_count_disclaimer=getattr(c, "token_count_disclaimer", "")
         ))
 
@@ -488,8 +540,10 @@ class RankedProduct:
     source_url: str
     verification_date: str
     score_type: str = "heuristic_recommendation_score"
+    score_basis: str = "manual_rubric_heuristic_evaluation"
+    score_breakdown: Dict[str, float] = field(default_factory=dict)
     score_disclaimer: str = (
-        "Relative multi-criteria heuristic recommendation score [0.0, 1.0]. "
+        "Relative multi-criteria heuristic recommendation score [0.0, 1.0] from manual rubric criteria. "
         "Not a measured benchmark, productivity score, or guarantee of success."
     )
 
@@ -686,7 +740,9 @@ def rank_products(
                 reasoning=reason,
                 supported_models_or_stacks=getattr(p, "supported_models", getattr(p, "primary_stacks", [])),
                 source_url=getattr(p, "source_url", ""),
-                verification_date=getattr(p, "verification_date", "")
+                verification_date=getattr(p, "verification_date", ""),
+                score_basis=getattr(p, "score_basis", "manual_rubric_heuristic_evaluation"),
+                score_breakdown=dict(getattr(p, "criteria_scores", {})),
             ))
     else:
         # Weighted Sum Model
@@ -709,7 +765,9 @@ def rank_products(
                 reasoning=reason,
                 supported_models_or_stacks=getattr(p, "supported_models", getattr(p, "primary_stacks", [])),
                 source_url=getattr(p, "source_url", ""),
-                verification_date=getattr(p, "verification_date", "")
+                verification_date=getattr(p, "verification_date", ""),
+                score_basis=getattr(p, "score_basis", "manual_rubric_heuristic_evaluation"),
+                score_breakdown=dict(c_scores),
             ))
 
     # Sort descending by relative recommendation score
@@ -742,8 +800,8 @@ def _generate_product_reasoning(
         elif pid == "cursor":
             return (
                 f"{dname} by {vendor} ranks with heuristic recommendation score {score:.3f}. "
-                "Features Composer for multi-file agentic code generation, local codebase vector indexing, "
-                "and flexible frontier model selection (Claude Sonnet 5.5, GPT-6 Sol). "
+                "Features Composer, Cloud Agents, Bugbot reviews, local codebase indexing, "
+                "and multi-provider frontier model selection (Claude Fable 5.2 / Opus 5.5, GPT-6.2 Sol). "
                 f"Pricing: {pricing}."
             )
         elif pid == "windsurf":
