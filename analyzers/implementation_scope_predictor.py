@@ -66,9 +66,13 @@ class ScopePredictionResult:
 
 class ImplementationScopePredictor:
     """
-    Offline inference engine for PromptShield Implementation Scope Predictor v1.
+    Offline inference engine for PromptShield Implementation Scope Predictor.
+    Defaults to production baseline v1 while preserving explicit version selection (e.g. v2)
+    with strictly isolated feature pipelines and model suites per version.
     Caches model artifacts in memory after initial load.
     """
+
+    SUPPORTED_VERSIONS = ("v1", "v2")
 
     REQUIREMENT_KEYS = [
         "frontend_required",
@@ -85,16 +89,21 @@ class ImplementationScopePredictor:
         "task_intent",
     ]
 
-    def __init__(self, models_dir: Optional[Path] = None):
+    def __init__(self, models_dir: Optional[Path] = None, version: str = "v1"):
+        base_dir = Path(__file__).resolve().parent.parent / "models" / "implementation_scope"
         if models_dir is not None:
             self.models_dir = Path(models_dir)
+            inferred = self.models_dir.name if self.models_dir.name in self.SUPPORTED_VERSIONS else (version or "custom")
+            self.version = inferred
         else:
-            base_dir = Path(__file__).resolve().parent.parent / "models" / "implementation_scope"
-            v2_dir = base_dir / "v2"
-            if v2_dir.exists() and (v2_dir / "primary_scope_model.joblib").exists():
-                self.models_dir = v2_dir
-            else:
-                self.models_dir = base_dir / "v1"
+            normalized = (version or "v1").strip().lower()
+            if normalized not in self.SUPPORTED_VERSIONS:
+                raise ValueError(
+                    f"Unsupported scope predictor version '{version}'. "
+                    f"Supported versions: {', '.join(self.SUPPORTED_VERSIONS)}"
+                )
+            self.version = normalized
+            self.models_dir = base_dir / normalized
         self.is_loaded = False
         self.load_error: Optional[str] = None
         self._feature_pipeline = None
@@ -102,6 +111,11 @@ class ImplementationScopePredictor:
         self._requirement_models = None
         self._secondary_models = None
         self._metadata: Dict[str, Any] = {}
+
+    def _default_model_version_label(self) -> str:
+        if isinstance(self._metadata, dict) and self._metadata.get("model_version"):
+            return str(self._metadata["model_version"])
+        return "v2.0-guardvane" if self.version == "v2" else "v1.0-baseline"
 
     def load_models(self) -> bool:
         """
@@ -155,9 +169,10 @@ class ImplementationScopePredictor:
         Runs complete Scope Predictor inference on a prompt.
         """
         disclaimer = (
-            "Statistical classification based on synthetic requirements training distribution (v1). "
+            f"Statistical classification based on synthetic requirements training distribution ({self.version}). "
             "Predictions indicate architectural signals and required subsystems, not hard guarantees."
         )
+        default_version_label = self._default_model_version_label()
 
         if not self.is_loaded:
             success = self.load_models()
@@ -177,10 +192,12 @@ class ImplementationScopePredictor:
                     task_intent="unknown",
                     task_intent_confidence=0.0,
                     task_intent_probabilities={},
+                    model_version=default_version_label,
                     error=self.load_error,
                     disclaimer=disclaimer
                 )
 
+        default_version_label = self._default_model_version_label()
         clean_prompt = prompt.strip() if isinstance(prompt, str) else ""
         if not clean_prompt:
             return ScopePredictionResult(
@@ -198,6 +215,7 @@ class ImplementationScopePredictor:
                 task_intent="unknown",
                 task_intent_confidence=0.0,
                 task_intent_probabilities={},
+                model_version=default_version_label,
                 error="Prompt cannot be empty or contain only whitespace.",
                 disclaimer=disclaimer
             )
@@ -263,7 +281,7 @@ class ImplementationScopePredictor:
             design_pred, design_conf, design_probas = secondary_results.get("design_emphasis", ("unknown", 0.0, {}))
             intent_pred, intent_conf, intent_probas = secondary_results.get("task_intent", ("unknown", 0.0, {}))
 
-            version = self._metadata.get("model_version", "v1.0-baseline")
+            version = self._default_model_version_label()
 
             return ScopePredictionResult(
                 status="success",
@@ -300,11 +318,95 @@ class ImplementationScopePredictor:
                 task_intent="unknown",
                 task_intent_confidence=0.0,
                 task_intent_probabilities={},
+                model_version=default_version_label,
                 error=f"Implementation Scope inference error: {str(e)}",
                 disclaimer=disclaimer
             )
 
 
-# Global singleton instance for shared offline inference
-scope_predictor = ImplementationScopePredictor()
+# Global singleton instance for default v1 production offline inference
+scope_predictor = ImplementationScopePredictor(version="v1")
+_SCOPE_PREDICTOR_CACHE: Dict[str, ImplementationScopePredictor] = {"v1": scope_predictor}
+
+
+def get_scope_predictor(version: Optional[str] = None) -> ImplementationScopePredictor:
+    """
+    Returns an isolated ImplementationScopePredictor instance for the requested version.
+    Defaults to production baseline 'v1'. Never mixes v1 and v2 feature spaces or sub-models.
+    """
+    normalized = (version or "v1").strip().lower()
+    if normalized not in ImplementationScopePredictor.SUPPORTED_VERSIONS:
+        raise ValueError(
+            f"Unsupported scope predictor version '{version}'. "
+            f"Supported versions: {', '.join(ImplementationScopePredictor.SUPPORTED_VERSIONS)}"
+        )
+    if normalized == "v1":
+        return scope_predictor
+    if normalized not in _SCOPE_PREDICTOR_CACHE:
+        _SCOPE_PREDICTOR_CACHE[normalized] = ImplementationScopePredictor(version=normalized)
+    return _SCOPE_PREDICTOR_CACHE[normalized]
+
+
+def normalize_scope_context(scope_context: Any) -> Dict[str, Any]:
+    """
+    Normalizes either a ScopePredictionResult dataclass or plain scope dictionary into
+    a consistent structure for downstream comparison and prompt optimization stages.
+    """
+    if scope_context is None:
+        return {"available": False, "requirements": {}, "active_requirements": []}
+
+    if isinstance(scope_context, dict):
+        status = scope_context.get("status", "success")
+        if status not in ("success", None):
+            return {"available": False, "status": status, "requirements": {}, "active_requirements": []}
+        primary_scope = str(scope_context.get("primary_scope", "unknown"))
+        complexity = str(scope_context.get("complexity", "unknown"))
+        design_emphasis = str(scope_context.get("design_emphasis", "unknown"))
+        task_intent = str(scope_context.get("task_intent", "unknown"))
+        raw_reqs = scope_context.get("requirements") or {}
+        reqs: Dict[str, bool] = {}
+        for key in ImplementationScopePredictor.REQUIREMENT_KEYS:
+            val = raw_reqs.get(key)
+            if isinstance(val, RequirementPrediction):
+                reqs[key] = bool(val.is_required)
+            elif isinstance(val, dict):
+                reqs[key] = bool(val.get("is_required", val.get("predicted_flag", False)))
+            elif isinstance(val, (bool, int)):
+                reqs[key] = bool(val)
+        return {
+            "available": primary_scope != "unknown" or bool(reqs),
+            "status": status,
+            "model_version": scope_context.get("model_version", "unknown"),
+            "primary_scope": primary_scope,
+            "requirements": reqs,
+            "active_requirements": [k for k, v in reqs.items() if v],
+            "complexity": complexity,
+            "design_emphasis": design_emphasis,
+            "task_intent": task_intent,
+        }
+
+    status = getattr(scope_context, "status", None)
+    if status != "success":
+        return {"available": False, "status": status or "unavailable", "requirements": {}, "active_requirements": []}
+
+    raw_reqs = getattr(scope_context, "requirements", {}) or {}
+    reqs = {}
+    for key in ImplementationScopePredictor.REQUIREMENT_KEYS:
+        val = raw_reqs.get(key)
+        if val is not None:
+            reqs[key] = bool(
+                getattr(val, "is_required", val.get("is_required", False) if isinstance(val, dict) else val)
+            )
+
+    return {
+        "available": True,
+        "status": "success",
+        "model_version": getattr(scope_context, "model_version", "unknown"),
+        "primary_scope": str(getattr(scope_context, "primary_scope", "unknown")),
+        "requirements": reqs,
+        "active_requirements": [k for k, v in reqs.items() if v],
+        "complexity": str(getattr(scope_context, "complexity", "unknown")),
+        "design_emphasis": str(getattr(scope_context, "design_emphasis", "unknown")),
+        "task_intent": str(getattr(scope_context, "task_intent", "unknown")),
+    }
 
