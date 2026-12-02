@@ -432,6 +432,7 @@ def compare_models_endpoint(req: ModelComparisonRequest):
             for rp in report.ranked_products
         ]
 
+<<<<<<< Updated upstream
     return {
         "status": "success",
         "category": report.category,
@@ -469,3 +470,57 @@ def compare_models_endpoint(req: ModelComparisonRequest):
         "product_details": product_details_dict,
         "provenance_declarations": report.provenance_declarations
     }
+=======
+    try:
+        opts = WorkflowOptions(
+            analysis_mode=mode,
+            selected_scope_id=req.selected_scope_id,
+            selected_scope_display=(
+                req.selected_scope_id.replace("_", " ").title() if req.selected_scope_id else None
+            ),
+            scope_version=req.scope_version or "v1",
+            task_version=req.task_version or "v1",
+            user_clarification=req.user_clarification,
+            ranking_method=method,
+            ranking_preset=req.preset or "balanced",
+            custom_weights=req.custom_weights,
+            model_ids=req.models,
+            ide_ids=req.ide_ids,
+            app_builder_ids=req.app_builder_ids,
+            expected_output_tokens=req.expected_output_tokens,
+            include_deprecated=bool(req.include_deprecated),
+            include_preview=bool(req.include_preview),
+            include_foundation_models=True if req.include_foundation_models is None else bool(req.include_foundation_models),
+            include_ide_comparison=req.include_ide_comparison,
+            include_app_builder_comparison=req.include_app_builder_comparison,
+            selected_model_id=req.selected_model_id,
+        )
+        result = execute_unified_workflow(prompt=req.prompt, options=opts)
+        return result.to_dict()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/optimize", response_model=OptimizeResponse)
+def optimize_prompt_endpoint(req: OptimizeRequest):
+    """
+    Runs security analysis, implementation scope prediction, deterministic prompt optimization,
+    post-optimization re-analysis, and active-model token/cost deltas through the shared orchestrator.
+    """
+    if req.selected_model_id and registry.get_foundation_model(req.selected_model_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Selected model '{req.selected_model_id}' not found in foundation model registry.",
+        )
+    try:
+        return run_optimize_operation(
+            prompt=req.prompt,
+            scope_version=req.scope_version or "v1",
+            task_version=req.task_version or "v1",
+            task_category=req.task_category,
+            user_clarification=req.user_clarification,
+            selected_model_id=req.selected_model_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+>>>>>>> Stashed changes

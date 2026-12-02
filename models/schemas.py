@@ -284,4 +284,121 @@ class ModelMetadataSchema(BaseModel):
     last_audit_date: Optional[str] = "2026-12-02"
     unverified_fields: List[str] = []
     is_stale_pricing: Optional[bool] = False
+<<<<<<< Updated upstream
     pricing_verification_date: Optional[str] = None
+=======
+    pricing_verification_date: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Unified Workflow & Optimization Schemas
+# ---------------------------------------------------------------------------
+
+class WorkflowRequest(BaseModel):
+    prompt: str = Field(..., description="The prompt text to run through the unified Guardvane workflow")
+    analysis_mode: Optional[AnalysisMode] = Field(default=AnalysisMode.BOTH)
+    scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default) or 'v2'")
+    task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default) or 'v4' candidate")
+    selected_scope_id: Optional[str] = Field(default=None, description="Optional user-confirmed scope ID (frontend, backend, full_stack)")
+    user_clarification: Optional[str] = Field(default=None, description="Optional objective clarification for prompt optimization")
+    method: Optional[RankingMethodEnum] = Field(default=RankingMethodEnum.WEIGHTED_SUM)
+    preset: Optional[str] = Field(default="balanced")
+    custom_weights: Optional[Dict[str, float]] = Field(default=None)
+    models: Optional[List[str]] = Field(default=None, description="Optional foundation model IDs")
+    ide_ids: Optional[List[str]] = Field(default=None, description="Optional IDE product IDs")
+    app_builder_ids: Optional[List[str]] = Field(default=None, description="Optional AI app builder product IDs")
+    expected_output_tokens: Optional[int] = Field(default=None, ge=1)
+    include_deprecated: Optional[bool] = Field(default=False)
+    include_preview: Optional[bool] = Field(default=False)
+    include_foundation_models: Optional[bool] = Field(default=True)
+    include_ide_comparison: Optional[bool] = Field(default=None, description="Null uses relevance detection; true/false forces inclusion/exclusion")
+    include_app_builder_comparison: Optional[bool] = Field(default=None, description="Null uses relevance detection; true/false forces inclusion/exclusion")
+    selected_model_id: Optional[str] = Field(default=None, description="Optional selected foundation model ID passed into optimizer budget checks")
+
+    @field_validator("prompt")
+    @classmethod
+    def check_prompt(cls, v: str) -> str:
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("Prompt cannot be empty or contain only whitespace.")
+        return v
+
+    @field_validator("scope_version")
+    @classmethod
+    def check_scope_version(cls, v: Optional[str]) -> str:
+        norm = (v or "v1").strip().lower()
+        if norm not in {"v1", "v2"}:
+            raise ValueError(f"Unsupported scope_version '{v}'. Supported values: 'v1', 'v2'.")
+        return norm
+
+    @field_validator("task_version")
+    @classmethod
+    def check_task_version(cls, v: Optional[str]) -> str:
+        norm = (v or "v1").strip().lower()
+        if norm not in {"v1", "v4"}:
+            raise ValueError(f"Unsupported task_version '{v}'. Supported values: 'v1', 'v4'.")
+        return norm
+
+
+class OptimizeRequest(BaseModel):
+    prompt: str = Field(..., description="The prompt text to analyze and deterministically optimize")
+    scope_version: Optional[str] = Field(default="v1")
+    task_category: Optional[str] = Field(default=None)
+    user_clarification: Optional[str] = Field(default=None)
+    selected_model_id: Optional[str] = Field(default=None)
+
+    @field_validator("prompt")
+    @classmethod
+    def check_prompt(cls, v: str) -> str:
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("Prompt cannot be empty or contain only whitespace.")
+        return v
+
+    @field_validator("scope_version")
+    @classmethod
+    def check_scope_version(cls, v: Optional[str]) -> str:
+        norm = (v or "v1").strip().lower()
+        if norm not in {"v1", "v2"}:
+            raise ValueError(f"Unsupported scope_version '{v}'. Supported values: 'v1', 'v2'.")
+        return norm
+
+    @field_validator("task_version")
+    @classmethod
+    def check_task_version(cls, v: Optional[str]) -> str:
+        norm = (v or "v1").strip().lower()
+        if norm not in {"v1", "v4"}:
+            raise ValueError(f"Unsupported task_version '{v}'. Supported values: 'v1', 'v4'.")
+        return norm
+
+
+class WorkflowResponse(BaseModel):
+    status: str = "success"
+    prompt: str
+    masked_prompt: str
+    sensitive_data_scan: Dict[str, Any]
+    security_analysis: Dict[str, Any]
+    task_classification: Dict[str, Any]
+    implementation_scope: Dict[str, Any]
+    scope_alignment: Optional[Dict[str, Any]] = None
+    complexity_and_requirements: Dict[str, Any]
+    recommendations: List[Dict[str, str]]
+    comparisons: Dict[str, Any]
+    token_and_cost_estimates: Dict[str, Any]
+    optimization: Dict[str, Any]
+    post_optimization_analysis: Dict[str, Any]
+    before_after_comparison: Dict[str, Any]
+    warnings_or_errors: List[str] = []
+    provenance: Dict[str, Any]
+
+
+class OptimizeResponse(BaseModel):
+    status: str = "success"
+    masked_prompt: str
+    implementation_scope: Dict[str, Any]
+    task_classification: Dict[str, Any]
+    original_security_analysis: Dict[str, Any]
+    optimization: Dict[str, Any]
+    post_optimization_analysis: Dict[str, Any]
+    token_and_cost_estimates: Dict[str, Any]
+    before_after_comparison: Dict[str, Any]
+    provenance: Dict[str, Any]
+>>>>>>> Stashed changes

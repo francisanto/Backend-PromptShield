@@ -104,6 +104,9 @@ def evaluate_benchmark_suite(repo_root: Path) -> Dict[str, Any]:
     passed_security = 0
     passed_ranking = 0
 
+    from analyzers.model_comparison.registry import ProductCategory, registry
+    expected_active = len(registry.list_active_models())
+
     for c in cases:
         prompt = c["prompt"]
         # Security test
@@ -115,7 +118,7 @@ def evaluate_benchmark_suite(repo_root: Path) -> Dict[str, Any]:
 
         # Model comparison test
         comp_res = comparison_engine.compare_prompt(prompt=prompt, category=ProductCategory.FOUNDATION_MODEL)
-        if len(comp_res.ranked_models) == 21:
+        if len(comp_res.ranked_models) == expected_active:
             passed_ranking += 1
 
     return {

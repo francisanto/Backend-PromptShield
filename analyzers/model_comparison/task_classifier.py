@@ -21,6 +21,7 @@ with engine.py, suitability.py, and cli.py.
 """
 
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 import re
 from typing import Dict, List, Optional, Set, Tuple
@@ -65,6 +66,8 @@ class TaskClassificationResult:
     detected_domains: List[str] = field(default_factory=list)
     domain_confidences: Dict[str, float] = field(default_factory=dict)
     is_mixed_task: bool = False
+    model_version: str = "v1"
+    ml_predicted_category: Optional[str] = None
 
 
 # Lightweight, robust domain feature regexes
@@ -123,27 +126,50 @@ class LocalTaskClassifier:
     domain rules to recognize both broad and granular software engineering tasks.
     """
 
+    SUPPORTED_VERSIONS = ("v1", "v4")
     LOW_CONFIDENCE_THRESHOLD: float = 0.35
     MARGINAL_CONFIDENCE_THRESHOLD: float = 0.50
 
-    def __init__(self, model_path: Optional[Path] = None):
-        if model_path is None:
-            repo_root = Path(__file__).resolve().parent.parent.parent
-            primary = repo_root / "models" / "task_classification" / "model.pkl"
-            if primary.exists():
-                self.model_path = primary
-            else:
-                self.model_path = repo_root / "models" / "task_classifier_model.pkl"
+    def __init__(self, model_path: Optional[Path] = None, version: Optional[str] = None):
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        v1_primary = repo_root / "models" / "task_classification" / "model.pkl"
+        self._v1_fallback_path = v1_primary if v1_primary.exists() else (repo_root / "models" / "task_classifier_model.pkl")
+
+        if model_path is not None:
+            self.model_path = Path(model_path)
+            self.version = version or ("v4" if "v4" in str(self.model_path) else "custom")
         else:
-            self.model_path = model_path
+            raw_ver = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", "v1")
+            normalized = (raw_ver or "v1").strip().lower()
+            if normalized not in self.SUPPORTED_VERSIONS:
+                raise ValueError(
+                    f"Unsupported task classifier version '{raw_ver}'. "
+                    f"Supported versions: {', '.join(self.SUPPORTED_VERSIONS)}"
+                )
+            self.version = normalized
+            if normalized == "v4":
+                self.model_path = repo_root / "experiments" / "task_classifier" / "v4_cv_tuned" / "model.pkl"
+            else:
+                self.model_path = self._v1_fallback_path
+
+        self.active_version = self.version
         self._artifact = None
 
     def _load_model(self):
-        if self._artifact is None and self.model_path.exists():
-            try:
-                self._artifact = joblib.load(self.model_path)
-            except Exception:
-                self._artifact = None
+        if self._artifact is None:
+            if self.model_path.exists():
+                try:
+                    self._artifact = joblib.load(self.model_path)
+                    self.active_version = self.version
+                except Exception:
+                    self._artifact = None
+            # Safe rollback to V1 production baseline if V4 artifact is unavailable
+            if self._artifact is None and self.version != "v1" and self._v1_fallback_path.exists():
+                try:
+                    self._artifact = joblib.load(self._v1_fallback_path)
+                    self.active_version = "v1"
+                except Exception:
+                    self._artifact = None
         return self._artifact
 
     def classify_task(self, prompt: str) -> TaskClassificationResult:
@@ -164,7 +190,9 @@ class LocalTaskClassifier:
                 primary_domain="unknown",
                 detected_domains=[],
                 domain_confidences={},
-                is_mixed_task=False
+                is_mixed_task=False,
+                model_version=self.active_version,
+                ml_predicted_category=None,
             )
 
         text = prompt.strip()
@@ -254,8 +282,8 @@ class LocalTaskClassifier:
                 primary_domain = top_dom
                 confidence = top_score
         elif ml_probs:
-            # Fallback on ML model categories
-            if ml_predicted == "code_generation":
+            # Fallback on ML model categories when no regex domain matched
+            if ml_predicted == "code_generation" and ml_conf >= 0.30:
                 primary_domain = "backend_development"
             elif ml_predicted in TARGET_DOMAINS:
                 primary_domain = ml_predicted
@@ -313,9 +341,31 @@ class LocalTaskClassifier:
             primary_domain=primary_domain,
             detected_domains=detected_domains,
             domain_confidences=domain_confidences,
-            is_mixed_task=is_mixed
+            is_mixed_task=is_mixed,
+            model_version=self.active_version,
+            ml_predicted_category=ml_predicted if ml_probs else None,
         )
 
 
-# Singleton instance
-task_classifier = LocalTaskClassifier()
+# Singleton instance (V1 default baseline) and cached version factory
+task_classifier = LocalTaskClassifier(version="v1")
+_TASK_CLASSIFIER_CACHE: Dict[str, LocalTaskClassifier] = {"v1": task_classifier}
+
+
+def get_task_classifier(version: Optional[str] = None) -> LocalTaskClassifier:
+    """
+    Returns a LocalTaskClassifier for the requested version ('v1' default or 'v4' candidate).
+    Falls back cleanly to V1 if V4 artifact is missing on disk.
+    """
+    raw = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", "v1")
+    normalized = (raw or "v1").strip().lower()
+    if normalized not in LocalTaskClassifier.SUPPORTED_VERSIONS:
+        raise ValueError(
+            f"Unsupported task classifier version '{raw}'. "
+            f"Supported versions: {', '.join(LocalTaskClassifier.SUPPORTED_VERSIONS)}"
+        )
+    if normalized == "v1":
+        return task_classifier
+    if normalized not in _TASK_CLASSIFIER_CACHE:
+        _TASK_CLASSIFIER_CACHE[normalized] = LocalTaskClassifier(version=normalized)
+    return _TASK_CLASSIFIER_CACHE[normalized]
