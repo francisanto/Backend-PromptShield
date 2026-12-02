@@ -26,7 +26,11 @@ from analyzers.model_comparison.registry import (
 )
 from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
 from analyzers.model_comparison.feature_extractor import PromptFeatures, feature_extractor
-from analyzers.model_comparison.task_classifier import TaskClassificationResult, task_classifier
+from analyzers.model_comparison.task_classifier import (
+    TaskClassificationResult,
+    get_task_classifier,
+    task_classifier,
+)
 from analyzers.model_comparison.cost_calculator import CostBreakdown, calculate_model_cost
 from analyzers.model_comparison.suitability import calculate_suitability
 from analyzers.model_comparison.ranker import (
@@ -129,7 +133,13 @@ class ModelComparisonEngine:
         model_ids: Optional[List[str]] = None,
         output_tokens_override: Optional[int] = None,
         include_deprecated: bool = False,
+<<<<<<< Updated upstream
         include_preview: bool = False
+=======
+        include_preview: bool = False,
+        scope_context: Optional[Any] = None,
+        task_version: Optional[str] = None,
+>>>>>>> Stashed changes
     ) -> ModelComparisonReport:
         """
         Runs local prompt analysis, feature extraction, and multi-criteria ranking
@@ -145,7 +155,8 @@ class ModelComparisonEngine:
             output_token_source = "heuristic_rule_estimate"
 
         # 2. Local Task Classification (runs locally for all requests)
-        task_res = self.task_classifier.classify_task(prompt)
+        clf = get_task_classifier(task_version) if task_version is not None else self.task_classifier
+        task_res = clf.classify_task(prompt)
 
         preset_str = preset.value if hasattr(preset, "value") else str(preset)
 

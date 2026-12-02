@@ -80,68 +80,63 @@ def client():
 def test_model_registry_coverage_and_lifecycle():
     # 1. Default recommendation pool excludes deprecated, retired, preview, and unverified models
     active_models = registry.list_models(include_deprecated=False)
-    assert len(active_models) == 21, f"Expected exactly 21 active models, found {len(active_models)}"
+    assert len(active_models) == 24, f"Expected exactly 24 active models, found {len(active_models)}"
     assert all(m.lifecycle_status == LifecycleStatus.ACTIVE for m in active_models)
     assert all(registry.is_model_eligible(m.model_id) for m in active_models)
 
-    # Verify modern active models across 5 providers
+    # Verify modern active models across 5 providers (audited 2026-12-02)
     active_ids = {m.model_id for m in active_models}
 
-    # OpenAI (7 modern verified models)
-    assert "gpt-5.5" in active_ids
-    assert "gpt-5.5-pro" in active_ids
-    assert "gpt-5" in active_ids
-    assert "gpt-5-mini" in active_ids
+    # OpenAI (6 verified active models)
+    assert "gpt-6.2-astra" in active_ids
+    assert "gpt-6.2-sol" in active_ids
     assert "gpt-6-astra" in active_ids
     assert "gpt-6-sol" in active_ids
     assert "gpt-6-luna" in active_ids
+    assert "gpt-4.1" in active_ids
 
-    # Google (6 modern verified models)
+    # Google (8 verified active models)
+    assert "gemini-4-carbon" in active_ids
     assert "gemini-4-argon" in active_ids
+    assert "gemini-4-neon" in active_ids
+    assert "gemini-4-hydrogen" in active_ids
     assert "gemini-3.8-flash" in active_ids
     assert "gemini-3.7-flash" in active_ids
     assert "gemini-3.6-flash" in active_ids
-    assert "gemini-3.5-flash" in active_ids
     assert "gemini-3.5-flash-lite" in active_ids
 
-    # Anthropic (4 modern verified models)
-    assert "claude-fable-5-1" in active_ids
+    # Anthropic (4 verified active models)
+    assert "claude-fable-5-2" in active_ids
     assert "claude-opus-5-5" in active_ids
     assert "claude-sonnet-5-5" in active_ids
     assert "claude-haiku-5-5" in active_ids
 
-    # xAI (2 modern verified models)
+    # xAI (4 verified active models)
     assert "grok-4.7" in active_ids
+    assert "grok-4.6" in active_ids
     assert "grok-4.3" in active_ids
+    assert "grok-4.20" in active_ids
 
-    # DeepSeek (2 modern verified models)
+    # DeepSeek (2 verified active models)
     assert "deepseek-v4-pro" in active_ids
     assert "deepseek-flash" in active_ids
 
-    # Crucial negative tests: Gemini 1.x models MUST NOT be active
-    assert "gemini-1.0-pro" not in active_ids
-    assert "gemini-1.5-pro" not in active_ids
-    assert "gemini-1.5-flash" not in active_ids
-
-    # Retired legacy models MUST NOT be active
-    assert "deepseek-reasoner" not in active_ids
-    assert "deepseek-chat" not in active_ids
-    assert "gpt-4o" not in active_ids
-    assert "gpt-4o-mini" not in active_ids
-    assert "o1" not in active_ids
-    assert "claude-3-7-sonnet" not in active_ids
-    assert "gemini-2.0-flash" not in active_ids
+    # Deprecated/retired models MUST NOT be active
+    for excluded_id in [
+        "gemini-1.0-pro", "gemini-1.5-pro", "gemini-1.5-flash",
+        "gemini-2.0-flash", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.5-flash",
+        "gpt-4o", "gpt-4o-mini", "o1", "gpt-5", "gpt-5-mini", "gpt-5.5", "gpt-5.5-pro",
+        "claude-3-7-sonnet", "claude-fable-5-1", "grok-3", "grok-3-mini",
+        "deepseek-reasoner", "deepseek-chat",
+    ]:
+        assert excluded_id not in active_ids
 
     # 2. Including deprecated/retired/preview exposes full historical catalogue
     all_models = registry.list_models(include_deprecated=True)
-    assert len(all_models) >= 40, f"Expected at least 40 total models, found {len(all_models)}"
+    assert len(all_models) >= 50, f"Expected at least 50 total models, found {len(all_models)}"
 
     providers = {m.provider for m in all_models}
-    assert "openai" in providers
-    assert "google" in providers
-    assert "anthropic" in providers
-    assert "xai" in providers
-    assert "deepseek" in providers
+    assert {"openai", "google", "anthropic", "xai", "deepseek"}.issubset(providers)
 
 
 # ---------------------------------------------------------------------------
@@ -150,29 +145,31 @@ def test_model_registry_coverage_and_lifecycle():
 
 def test_audit_target_models_lifecycle_and_provenance():
     """
-    Validates lifecycle status, exact IDs, and eligibility for all key audit targets.
+    Validates lifecycle status, exact IDs, verified pricing (as of 2026-12-02), and eligibility.
     """
-    # Active GA targets (verified in official docs)
     ga_targets = [
-        ("gpt-5.5", 1_050_000, 5.00, 30.00),
-        ("gpt-5.5-pro", 1_050_000, 30.00, 180.00),
-        ("gpt-5", 400_000, 1.25, 10.00),
-        ("gpt-5-mini", 400_000, 0.25, 2.00),
+        ("gpt-6.2-astra", 1_050_000, 8.00, 40.00),
+        ("gpt-6.2-sol", 1_050_000, 2.00, 10.00),
         ("gpt-6-astra", 1_050_000, 10.00, 50.00),
         ("gpt-6-sol", 1_050_000, 2.00, 10.00),
         ("gpt-6-luna", 1_050_000, 0.10, 0.50),
-        ("gemini-4-argon", 1_048_576, 2.00, 10.00),
+        ("gpt-4.1", 1_047_576, 2.00, 8.00),
+        ("gemini-4-carbon", 1_048_576, 4.00, 20.00),
+        ("gemini-4-argon", 1_048_576, 4.00, 20.00),
+        ("gemini-4-neon", 1_048_576, 3.00, 15.00),
+        ("gemini-4-hydrogen", 1_048_576, 1.50, 7.50),
         ("gemini-3.8-flash", 1_048_576, 0.75, 3.75),
         ("gemini-3.7-flash", 1_048_576, 0.75, 3.75),
         ("gemini-3.6-flash", 1_048_576, 0.75, 3.75),
-        ("gemini-3.5-flash", 1_048_576, 1.50, 9.00),
         ("gemini-3.5-flash-lite", 1_048_576, 0.30, 2.50),
-        ("claude-fable-5-1", 1_000_000, 10.00, 50.00),
+        ("claude-fable-5-2", 1_000_000, 8.00, 40.00),
         ("claude-opus-5-5", 1_000_000, 4.00, 20.00),
         ("claude-sonnet-5-5", 1_000_000, 2.00, 10.00),
         ("claude-haiku-5-5", 1_000_000, 0.10, 0.50),
         ("grok-4.7", 500_000, 2.00, 6.00),
+        ("grok-4.6", 500_000, 2.00, 6.00),
         ("grok-4.3", 1_000_000, 1.25, 2.50),
+        ("grok-4.20", 1_000_000, 1.25, 2.50),
         ("deepseek-v4-pro", 1_000_000, 0.66, 1.98),
         ("deepseek-flash", 1_000_000, 0.15, 0.60),
     ]
@@ -182,19 +179,27 @@ def test_audit_target_models_lifecycle_and_provenance():
         assert m is not None, f"Model '{model_id}' must exist in catalogue"
         assert m.lifecycle_status == LifecycleStatus.ACTIVE, f"Model '{model_id}' must be ACTIVE"
         assert registry.is_model_eligible(model_id) is True, f"Model '{model_id}' must be eligible"
+        assert m.api_model_id == model_id
+        assert m.last_verified_at == "2026-12-02"
         assert m.context_window_tokens == expected_ctx
         assert m.pricing.input_cost_per_m == exp_in_cost
         assert m.pricing.output_cost_per_m == exp_out_cost
         assert m.pricing.is_known is True
         assert m.pricing.is_stale is False
 
-    # Excluded targets: unverified, preview, or deprecated/retired
+    # Excluded targets: preview, deprecated, or retired
     excluded_targets = [
         ("gemini-3.1-pro-preview", LifecycleStatus.PREVIEW),
-        ("gemini-2.5-pro", LifecycleStatus.UNVERIFIED),
-        ("gemini-2.5-flash", LifecycleStatus.UNVERIFIED),
-        ("grok-3", LifecycleStatus.PREVIEW),
-        ("grok-3-mini", LifecycleStatus.PREVIEW),
+        ("gemini-2.5-pro", LifecycleStatus.RETIRED),
+        ("gemini-2.5-flash", LifecycleStatus.RETIRED),
+        ("gemini-3.5-flash", LifecycleStatus.DEPRECATED),
+        ("gpt-5.5", LifecycleStatus.DEPRECATED),
+        ("gpt-5.5-pro", LifecycleStatus.DEPRECATED),
+        ("gpt-5", LifecycleStatus.DEPRECATED),
+        ("gpt-5-mini", LifecycleStatus.DEPRECATED),
+        ("claude-fable-5-1", LifecycleStatus.DEPRECATED),
+        ("grok-3", LifecycleStatus.RETIRED),
+        ("grok-3-mini", LifecycleStatus.RETIRED),
         ("deepseek-chat", LifecycleStatus.RETIRED),
         ("deepseek-reasoner", LifecycleStatus.RETIRED),
         ("gemini-1.5-pro", LifecycleStatus.RETIRED),
@@ -255,16 +260,17 @@ def test_preview_opt_in_behavior():
 
 
 def test_exact_model_ids_and_pricing_freshness():
-    """Regression test: All 21 active GA models have exact IDs, non-zero pricing, and valid audit dates."""
+    """Regression test: All 24 active GA models have exact IDs, non-zero pricing, and 2026-12-02 audit dates."""
     active_models = registry.list_active_models()
-    assert len(active_models) == 21
+    assert len(active_models) == 24
     for m in active_models:
         assert m.pricing.is_known is True
         assert m.pricing.input_cost_per_m is not None and m.pricing.input_cost_per_m > 0
         assert m.pricing.output_cost_per_m is not None and m.pricing.output_cost_per_m > 0
         assert m.pricing.is_stale is False
         assert m.context_window_tokens >= 64000
-        assert m.last_audit_date in ["2026-10-26", "2026-10-27", "2026-10-28"]
+        assert m.last_audit_date == "2026-12-02"
+        assert m.last_verified_at == "2026-12-02"
         assert m.source_url.startswith("https://")
 
 
@@ -280,8 +286,8 @@ def test_both_model_comparison_stages_and_deltas():
     orig_report = comparison_engine.compare_prompt(orig_prompt, category=ProductCategory.FOUNDATION_MODEL)
     opt_report = comparison_engine.compare_prompt(opt_prompt, category=ProductCategory.FOUNDATION_MODEL)
 
-    assert len(orig_report.ranked_models) == 21
-    assert len(opt_report.ranked_models) == 21
+    assert len(orig_report.ranked_models) == 24
+    assert len(opt_report.ranked_models) == 24
 
     orig_top = orig_report.ranked_models[0]
     opt_top = opt_report.ranked_models[0]
@@ -366,7 +372,10 @@ def test_category_separation_and_catalogues():
     assert "google-antigravity" in ide_ids
     assert all(i.category == ProductCategory.IDE_ASSISTANT for i in ides)
     assert all(i.availability == ProductAvailability.GENERALLY_AVAILABLE for i in ides)
-    assert all(i.last_audit_date == "2026-10-26" for i in ides)
+    assert all(i.last_audit_date == "2026-12-02" for i in ides)
+    assert all(i.score_basis == "manual_rubric_heuristic_evaluation" for i in ides)
+    assert all(len(i.documented_capabilities) > 0 for i in ides)
+    assert all(len(i.criteria_rationales) > 0 for i in ides)
 
     # 3. App Builder catalogue contains verified platforms
     builders = registry.list_app_builders()
@@ -378,7 +387,8 @@ def test_category_separation_and_catalogues():
     assert "replit-agent" in builder_ids
     assert all(b.category == ProductCategory.APP_BUILDER for b in builders)
     assert all(b.availability == ProductAvailability.GENERALLY_AVAILABLE for b in builders)
-    assert all(b.last_audit_date == "2026-10-26" for b in builders)
+    assert all(b.last_audit_date == "2026-12-02" for b in builders)
+    assert all(b.score_basis == "manual_rubric_heuristic_evaluation" for b in builders)
 
     # 4. Product eligibility checks
     assert registry.is_model_eligible("cursor", category=ProductCategory.IDE_ASSISTANT) is True
@@ -397,7 +407,7 @@ def test_tokenizer_adapters_accuracy_and_provenance():
         "and explain its asymptotic time complexity."
     )
 
-    openai_tok = get_tokenizer_adapter("gpt-5.5")
+    openai_tok = get_tokenizer_adapter("gpt-6.2-astra")
     gemini_tok = get_tokenizer_adapter("gemini-3.8-flash")
     claude_tok = get_tokenizer_adapter("claude-sonnet-5-5")
     grok_tok = get_tokenizer_adapter("grok-4.7")
@@ -408,44 +418,50 @@ def test_tokenizer_adapters_accuracy_and_provenance():
     assert res_openai.is_exact is True
     assert res_openai.token_count_method == "exact"
     assert res_openai.token_count_confidence == 1.0
+    assert res_openai.fallback_used is False
+    assert res_openai.error_message is None
     assert res_openai.tokenizer_name == "o200k_base"
     assert res_openai.token_count > 0
     assert res_openai.token_count_disclaimer != ""
 
-    # Google Gemini approximate count
+    # Google Gemini approximate offline count (confidence=None because unvalidated offline)
     res_gemini = gemini_tok.count_tokens(test_prompt)
     assert res_gemini.is_exact is False
     assert res_gemini.token_count_method == "approximate"
-    assert res_gemini.token_count_confidence == 0.90
-    assert "gemini" in res_gemini.tokenizer_name
+    assert res_gemini.token_count_confidence is None
+    assert "countTokens" in res_gemini.official_api_method
     assert "approximate" in res_gemini.token_count_disclaimer.lower()
 
     # Anthropic Claude approximate count
     res_claude = claude_tok.count_tokens(test_prompt)
     assert res_claude.is_exact is False
     assert res_claude.token_count_method == "approximate"
-    assert res_claude.token_count_confidence == 0.90
-    assert "claude" in res_claude.tokenizer_name
+    assert res_claude.token_count_confidence is None
+    assert "count_tokens" in res_claude.official_api_method
     assert "approximate" in res_claude.token_count_disclaimer.lower()
 
     # xAI Grok approximate count
     res_grok = grok_tok.count_tokens(test_prompt)
     assert res_grok.is_exact is False
     assert res_grok.token_count_method == "approximate"
-    assert res_grok.token_count_confidence == 0.90
+    assert res_grok.token_count_confidence is None
+    assert "tokenize-text" in res_grok.official_api_method
 
     # DeepSeek approximate count
     res_ds = deepseek_tok.count_tokens(test_prompt)
     assert res_ds.is_exact is False
     assert res_ds.token_count_method == "approximate"
-    assert res_ds.token_count_confidence == 0.90
+    assert res_ds.token_count_confidence is None
+    assert "AutoTokenizer" in res_ds.official_api_method
 
     # Unsupported adapter fallback
     unsupported = get_tokenizer_adapter("unknown-custom-architecture-99")
     assert isinstance(unsupported, UnsupportedTokenizerAdapter)
     res_unsup = unsupported.count_tokens(test_prompt)
     assert res_unsup.token_count_method == "unsupported"
-    assert res_unsup.token_count_confidence == 0.50
+    assert res_unsup.token_count_confidence is None
+    assert res_unsup.fallback_used is True
+    assert res_unsup.error_message is not None
 
 
 # ---------------------------------------------------------------------------
@@ -453,16 +469,20 @@ def test_tokenizer_adapters_accuracy_and_provenance():
 # ---------------------------------------------------------------------------
 
 def test_cost_calculation_freshness_and_explicit_status():
-    m = registry.get_foundation_model("gpt-5.5")
+    m = registry.get_foundation_model("gpt-6.2-sol")
     assert m is not None
 
     cost = calculate_model_cost(model=m, input_tokens=1000, estimated_output_tokens=500)
     assert cost.pricing_status == "known"
+    assert cost.is_estimate is True
     assert cost.input_cost_usd is not None
     assert cost.output_cost_usd is not None
     assert cost.total_estimated_cost_usd is not None
     assert cost.total_estimated_cost_usd > 0
-    assert cost.pricing_effective_date == "2026-04-23"
+    assert cost.pricing_effective_date == "2026-11-17"
+    assert cost.pricing_source_url.startswith("https://")
+    assert len(cost.assumptions) >= 1
+    assert len(cost.limitations) >= 1
 
     # Unpriced model handling
     unpriced = ModelMetadata(
@@ -478,6 +498,7 @@ def test_cost_calculation_freshness_and_explicit_status():
     cost_unpriced = calculate_model_cost(model=unpriced, input_tokens=1000, estimated_output_tokens=500)
     assert cost_unpriced.pricing_status == "unknown"
     assert cost_unpriced.total_estimated_cost_usd is None
+    assert cost_unpriced.is_estimate is True
 
 
 # ---------------------------------------------------------------------------
@@ -497,13 +518,13 @@ def test_foundation_model_ranking_wsm_and_topsis():
 
     assert report_wsm.category == "foundation_model"
     assert report_wsm.ranking_method == "weighted_sum"
-    assert len(report_wsm.ranked_models) == 21
+    assert len(report_wsm.ranked_models) == 24
     assert all(r.lifecycle_status == "active" for r in report_wsm.ranked_models)
     assert all(r.score_type == "heuristic_recommendation_score" for r in report_wsm.ranked_models)
 
     # Strictly monotonic sequential ranks
     ranks_wsm = [r.rank for r in report_wsm.ranked_models]
-    assert ranks_wsm == list(range(1, 22))
+    assert ranks_wsm == list(range(1, 25))
 
     # Descending scores
     scores_wsm = [r.score for r in report_wsm.ranked_models]
@@ -520,7 +541,7 @@ def test_foundation_model_ranking_wsm_and_topsis():
 
     assert report_topsis.ranking_method == "topsis"
     ranks_topsis = [r.rank for r in report_topsis.ranked_models]
-    assert ranks_topsis == list(range(1, 22))
+    assert ranks_topsis == list(range(1, 25))
 
     # 3. Cost-optimized preset favors affordable models
     report_cost = comparison_engine.compare_prompt(
@@ -529,7 +550,7 @@ def test_foundation_model_ranking_wsm_and_topsis():
         preset=RankingPreset.COST_OPTIMIZED
     )
     top_cost_model = report_cost.ranked_models[0].model_id
-    assert top_cost_model in ["gpt-6-luna", "claude-haiku-5-5", "deepseek-flash", "gemini-3.5-flash-lite", "gpt-5-mini", "gemini-3.8-flash"]
+    assert top_cost_model in ["gpt-6-luna", "claude-haiku-5-5", "deepseek-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
     # 4. Quality-optimized preset favors frontier models
     report_quality = comparison_engine.compare_prompt(
@@ -538,7 +559,11 @@ def test_foundation_model_ranking_wsm_and_topsis():
         preset=RankingPreset.QUALITY_OPTIMIZED
     )
     top_quality_model = report_quality.ranked_models[0].model_id
-    assert top_quality_model in ["deepseek-v4-pro", "gpt-6-astra", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-5.5-pro", "gemini-4-argon", "gpt-5.5"]
+    assert top_quality_model in [
+        "deepseek-v4-pro", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra",
+        "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5",
+        "gemini-4-carbon", "gemini-4-argon", "grok-4.7"
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -689,16 +714,16 @@ def test_app_builder_ranking():
 # ---------------------------------------------------------------------------
 
 def test_retired_models_excluded_from_ranking():
-    # If user requests retired or unverified models in default mode (include_deprecated=False),
+    # If user requests retired or deprecated models in default mode (include_deprecated=False),
     # they must be filtered out by shared eligibility policy
     report_default = comparison_engine.compare_prompt(
         prompt="Write a quicksort in C++",
         category=ProductCategory.FOUNDATION_MODEL,
-        model_ids=["gpt-4-turbo", "gemini-2.5-pro", "grok-3", "gpt-5.5", "gemini-1.5-pro"],
+        model_ids=["gpt-4-turbo", "gemini-2.5-pro", "grok-3", "gpt-6.2-sol", "gemini-1.5-pro"],
         include_deprecated=False
     )
     ranked_ids = [r.model_id for r in report_default.ranked_models]
-    assert "gpt-5.5" in ranked_ids
+    assert "gpt-6.2-sol" in ranked_ids
     assert "gpt-4-turbo" not in ranked_ids
     assert "gemini-2.5-pro" not in ranked_ids
     assert "grok-3" not in ranked_ids
@@ -709,11 +734,11 @@ def test_retired_models_excluded_from_ranking():
     report_historical = comparison_engine.compare_prompt(
         prompt="Write a quicksort in C++",
         category=ProductCategory.FOUNDATION_MODEL,
-        model_ids=["gpt-4-turbo", "gemini-2.5-pro", "grok-3", "gpt-5.5", "gemini-1.5-pro"],
+        model_ids=["gpt-4-turbo", "gemini-2.5-pro", "grok-3", "gpt-6.2-sol", "gemini-1.5-pro"],
         include_deprecated=True
     )
     hist_ranked_ids = [r.model_id for r in report_historical.ranked_models]
-    assert "gpt-5.5" in hist_ranked_ids
+    assert "gpt-6.2-sol" in hist_ranked_ids
     assert "gpt-4-turbo" in hist_ranked_ids
     assert "gemini-2.5-pro" in hist_ranked_ids
     assert "grok-3" in hist_ranked_ids
@@ -783,9 +808,9 @@ def test_strict_offline_zero_network_calls():
             method=RankingMethod.WEIGHTED_SUM,
             preset=RankingPreset.BALANCED
         )
-        assert len(report.ranked_models) == 21
+        assert len(report.ranked_models) == 24
         assert report.ranked_models[0].score > 0
-        assert report.model_details["gpt-5.5"].token_count > 0
+        assert report.model_details["gpt-6.2-sol"].token_count > 0
 
 
 # ---------------------------------------------------------------------------
@@ -797,10 +822,11 @@ def test_fastapi_models_endpoint_categories(client):
     res = client.get("/models")
     assert res.status_code == 200
     data = res.json()
-    assert len(data) == 21
+    assert len(data) == 24
     assert all(m["category"] == "foundation_model" for m in data)
     assert all(m["lifecycle_status"] == "active" for m in data)
-    assert all(m["last_audit_date"] in ["2026-10-26", "2026-10-27", "2026-10-28"] for m in data)
+    assert all(m["last_audit_date"] == "2026-12-02" for m in data)
+    assert all(m["last_verified_at"] == "2026-12-02" for m in data)
 
     # 2. GET /models?category=ide_assistant returns 4 IDEs
     res_ide = client.get("/models?category=ide_assistant")
@@ -823,18 +849,36 @@ def test_fastapi_models_endpoint_categories(client):
 
 def test_fastapi_get_specific_items(client):
     # Active foundation models
-    res_fm = client.get("/models/gpt-5.5")
+    res_fm = client.get("/models/gpt-6.2-astra")
     assert res_fm.status_code == 200
-    assert res_fm.json()["model_id"] == "gpt-5.5"
+    assert res_fm.json()["model_id"] == "gpt-6.2-astra"
+    assert res_fm.json()["api_model_id"] == "gpt-6.2-astra"
     assert res_fm.json()["lifecycle_status"] == "active"
-    assert res_fm.json()["last_audit_date"] in ["2026-10-26", "2026-10-27", "2026-10-28"]
+    assert res_fm.json()["last_audit_date"] == "2026-12-02"
+
+    # Gemini 4 Carbon & Argon (post-intro $4/$20 standard pricing effective 2026-12-01)
+    res_carb = client.get("/models/gemini-4-carbon")
+    assert res_carb.status_code == 200
+    assert res_carb.json()["lifecycle_status"] == "active"
+    assert res_carb.json()["input_cost_per_m"] == 4.00
+    assert res_carb.json()["output_cost_per_m"] == 20.00
+
+    res_arg = client.get("/models/gemini-4-argon")
+    assert res_arg.status_code == 200
+    assert res_arg.json()["input_cost_per_m"] == 4.00
+    assert res_arg.json()["output_cost_per_m"] == 20.00
 
     # Gemini 3.8 Flash
     res_gem = client.get("/models/gemini-3.8-flash")
     assert res_gem.status_code == 200
     assert res_gem.json()["lifecycle_status"] == "active"
 
-    # Claude Sonnet 5.5
+    # Claude Fable 5.2 & Sonnet 5.5
+    res_fable52 = client.get("/models/claude-fable-5-2")
+    assert res_fable52.status_code == 200
+    assert res_fable52.json()["input_cost_per_m"] == 8.00
+    assert res_fable52.json()["output_cost_per_m"] == 40.00
+
     res_claude = client.get("/models/claude-sonnet-5-5")
     assert res_claude.status_code == 200
     assert res_claude.json()["lifecycle_status"] == "active"
@@ -865,16 +909,22 @@ def test_fastapi_get_specific_items(client):
     assert res_ret.status_code == 200
     assert res_ret.json()["lifecycle_status"] == "retired"
 
-    # Unverified foundation model
-    res_unv = client.get("/models/gemini-2.5-pro")
-    assert res_unv.status_code == 200
-    assert res_unv.json()["lifecycle_status"] == "unverified"
-    assert "model_id" in res_unv.json()["unverified_fields"]
+    # Retired Gemini 2.5 Pro (auto-routed effective 2026-12-01)
+    res_ret_25 = client.get("/models/gemini-2.5-pro")
+    assert res_ret_25.status_code == 200
+    assert res_ret_25.json()["lifecycle_status"] == "retired"
+    assert res_ret_25.json()["replacement_model_id"] == "gemini-3.8-flash"
 
-    # Deprecated model
+    # Deprecated models
     res_dep = client.get("/models/gpt-4-turbo")
     assert res_dep.status_code == 200
     assert res_dep.json()["lifecycle_status"] == "deprecated"
+
+    res_gpt5 = client.get("/models/gpt-5")
+    assert res_gpt5.status_code == 200
+    assert res_gpt5.json()["lifecycle_status"] == "deprecated"
+    assert res_gpt5.json()["retirement_date"] == "2026-12-11"
+    assert res_gpt5.json()["replacement_model_id"] == "gpt-6.2-sol"
 
     # IDE item
     res_ide = client.get("/models/cursor")
@@ -903,9 +953,10 @@ def test_fastapi_compare_models_endpoint_all_categories(client):
     assert res_fm.status_code == 200
     data_fm = res_fm.json()
     assert data_fm["category"] == "foundation_model"
-    assert len(data_fm["ranked_models"]) == 21
+    assert len(data_fm["ranked_models"]) == 24
     assert data_fm["ranked_products"] is None
     assert all(r["score_type"] == "heuristic_recommendation_score" for r in data_fm["ranked_models"])
+    assert "score_breakdown" in data_fm["ranked_models"][0]
     assert "token_count_method" in data_fm["ranked_models"][0]
     assert "token_count_confidence" in data_fm["ranked_models"][0]
 
@@ -946,66 +997,61 @@ def test_fastapi_compare_models_endpoint_all_categories(client):
 
 
 # ---------------------------------------------------------------------------
-# 16. Phase 8 Catalogue Integrity & Canonical Aliases Tests
+# 16. Catalogue Integrity, Aliases & Dec 2026 Verification Tests
 # ---------------------------------------------------------------------------
 
 def test_phase8_model_catalogue_integrity_and_aliases():
     """
-    Phase 8 Catalogue Audit & Integrity:
-    1. Verifies exact canonical public identifiers from official docs (e.g. grok-4.7, grok-4.3).
-    2. Verifies alias resolution for hyphenated legacy IDs (grok-4-7 -> grok-4.7).
-    3. Verifies canonical preview identifier (gemini-3.1-pro-preview) and alias resolution (gemini-3.1-pro).
-    4. Verifies duplicate gemini-3.1-pro is removed from PREVIEW_MODELS dictionary keys.
-    5. Verifies verified Claude Sonnet 5.5 pricing at $2.00/$10.00.
-    6. Verifies verified Claude Fable 5.1 presence in active GA pool.
-    7. Verifies official retirement of deepseek-chat and deepseek-reasoner on 2026-07-24.
-    8. Verifies maximum output token limits (128k Claude, 384k DeepSeek).
-    9. Verifies zero unverified fields in the default active recommendation pool.
+    Catalogue Audit & Integrity (2026-12-02):
+    1. Canonical IDs and alias resolution (grok-4-7, DeepSeek-V4-Pro-0813, gpt-6.2-astra-2026-11-17).
+    2. Post-intro Gemini 4 pricing ($4.00/$20.00) and Gemini 2.5 retirement routing.
+    3. Claude Fable 5.2 flagship and Fable 5.1 deprecation.
+    4. DeepSeek retired models and V4 output limits.
+    5. Default pool strictly 24 verified active models with zero unverified fields.
     """
-    # 1. Canonical xAI IDs
     active_models = registry.list_active_models()
     active_ids = {m.model_id for m in active_models}
     assert "grok-4.7" in active_ids
     assert "grok-4.3" in active_ids
+    assert "grok-4.20" in active_ids
     assert "grok-4-7" not in active_ids
-    assert "grok-4-3" not in active_ids
 
-    # 2. Alias resolution
-    m_grok = registry.get_foundation_model("grok-4-7")
-    assert m_grok is not None
-    assert m_grok.model_id == "grok-4.7"
+    # Alias resolution across providers
+    assert registry.get_foundation_model("grok-4-7").model_id == "grok-4.7"
+    assert registry.get_foundation_model("grok-4-3").model_id == "grok-4.3"
+    assert registry.get_foundation_model("grok-4.20-reasoning").model_id == "grok-4.20"
+    assert registry.get_foundation_model("DeepSeek-V4-Pro-0813").model_id == "deepseek-v4-pro"
+    assert registry.get_foundation_model("DeepSeek-V4.1-Flash-1017").model_id == "deepseek-flash"
+    assert registry.get_foundation_model("gpt-6.2-astra-2026-11-17").model_id == "gpt-6.2-astra"
 
-    m_grok_43 = registry.get_foundation_model("grok-4-3")
-    assert m_grok_43 is not None
-    assert m_grok_43.model_id == "grok-4.3"
-
-    # 3. Preview canonical ID and alias resolution
+    # Preview canonical ID and alias resolution
     m_gemini_prev = registry.get_foundation_model("gemini-3.1-pro")
     assert m_gemini_prev is not None
     assert m_gemini_prev.model_id == "gemini-3.1-pro-preview"
     assert m_gemini_prev.lifecycle_status == LifecycleStatus.PREVIEW
 
-    # 4. Duplicate removal from PREVIEW_MODELS
     from analyzers.model_comparison.registry import PREVIEW_MODELS
     assert "gemini-3.1-pro-preview" in PREVIEW_MODELS
     assert "gemini-3.1-pro" not in PREVIEW_MODELS
 
-    # 5. Claude Sonnet 5.5 verified pricing
+    # Claude Fable 5.2 & Sonnet 5.5
     sonnet = registry.get_foundation_model("claude-sonnet-5-5")
     assert sonnet.pricing.input_cost_per_m == 2.00
     assert sonnet.pricing.output_cost_per_m == 10.00
     assert sonnet.max_output_tokens == 128_000
 
-    # 6. Claude Fable 5.1 verified active model
-    fable = registry.get_foundation_model("claude-fable-5-1")
-    assert fable is not None
-    assert fable.lifecycle_status == LifecycleStatus.ACTIVE
-    assert fable.pricing.input_cost_per_m == 10.00
-    assert fable.pricing.output_cost_per_m == 50.00
-    assert fable.context_window_tokens == 1_000_000
-    assert fable.max_output_tokens == 128_000
+    fable52 = registry.get_foundation_model("claude-fable-5-2")
+    assert fable52 is not None
+    assert fable52.lifecycle_status == LifecycleStatus.ACTIVE
+    assert fable52.pricing.input_cost_per_m == 8.00
+    assert fable52.pricing.output_cost_per_m == 40.00
+    assert fable52.pricing.cached_input_cost_per_m == 0.20
 
-    # 7. DeepSeek retired models
+    fable51 = registry.get_foundation_model("claude-fable-5-1")
+    assert fable51.lifecycle_status == LifecycleStatus.DEPRECATED
+    assert fable51.replacement_model_id == "claude-fable-5-2"
+
+    # DeepSeek retired models
     ds_chat = registry.get_foundation_model("deepseek-chat")
     assert ds_chat.lifecycle_status == LifecycleStatus.RETIRED
     assert ds_chat.retirement_date == "2026-07-24"
@@ -1018,15 +1064,15 @@ def test_phase8_model_catalogue_integrity_and_aliases():
     assert ds_r1.replacement_model_id == "deepseek-v4-pro"
     assert registry.is_model_eligible("deepseek-reasoner") is False
 
-    # 8. Output token limits
+    # Output token limits
     opus = registry.get_foundation_model("claude-opus-5-5")
     assert opus.max_output_tokens == 128_000
     dsv4 = registry.get_foundation_model("deepseek-v4-pro")
     assert dsv4.max_output_tokens == 384_000
 
-    # 9. Default recommendation pool integrity: strictly 21 active models, 0 unverified critical fields
+    # Default recommendation pool integrity: 24 active models, 0 unverified critical fields
     default_pool = registry.list_models(include_deprecated=False, include_preview=False)
-    assert len(default_pool) == 21
+    assert len(default_pool) == 24
     for m in default_pool:
         assert m.lifecycle_status == LifecycleStatus.ACTIVE
         assert not m.unverified_fields, f"Active model {m.model_id} has unverified fields: {m.unverified_fields}"
@@ -1034,3 +1080,216 @@ def test_phase8_model_catalogue_integrity_and_aliases():
         assert m.pricing.is_stale is False
         assert m.pricing.input_cost_per_m is not None and m.pricing.input_cost_per_m > 0
         assert m.pricing.output_cost_per_m is not None and m.pricing.output_cost_per_m > 0
+
+
+# ---------------------------------------------------------------------------
+# 17. Empirical Tokenizer Mappings, Multilingual Inputs & Fallback Tests
+# ---------------------------------------------------------------------------
+
+def test_openai_tiktoken_mapping_and_empirical_inputs():
+    """Verifies o200k_base vs cl100k_base mappings and exact agreement across diverse text types."""
+    import tiktoken
+
+    o200k_models = [
+        "gpt-4.1", "gpt-4.5-preview", "o4-mini", "gpt-4o", "o1", "o3-mini", "gpt-6.2-astra", "gpt-6.2-sol"
+    ]
+    for mid in o200k_models:
+        adapter = get_tokenizer_adapter(mid)
+        assert isinstance(adapter, OpenAITokenizerAdapter)
+        assert adapter.tokenizer_name == "o200k_base", f"{mid} must map to o200k_base"
+
+    legacy_adapter = get_tokenizer_adapter("gpt-4-turbo")
+    assert isinstance(legacy_adapter, OpenAITokenizerAdapter)
+    assert legacy_adapter.tokenizer_name == "cl100k_base"
+
+    samples = [
+        "Explain ACID transactions in PostgreSQL in plain English.",
+        "def quicksort(arr):\n    if len(arr) <= 1: return arr\n    p = arr[0]\n    return quicksort([x for x in arr[1:] if x < p]) + [p] + quicksort([x for x in arr[1:] if x >= p])",
+        '{"user_id": 42, "roles": ["admin", "auditor"], "active": true}',
+        "こんにちは世界 🚀🔥 Testing Unicode accents café résumé & math ∑(x²)",
+    ]
+    enc = tiktoken.get_encoding("o200k_base")
+    adapter = get_tokenizer_adapter("gpt-4.1")
+    for s in samples:
+        res = adapter.count_tokens(s)
+        assert res.token_count == len(enc.encode(s, disallowed_special=()))
+        assert res.is_exact is True
+        assert res.token_count_confidence == 1.0
+        assert res.fallback_used is False
+
+
+def test_tokenizer_error_fallback_and_provider_api_contract():
+    """Ensures tiktoken failures trigger explicit fallback status and never claim exactness."""
+    adapter = OpenAITokenizerAdapter(model_id="gpt-6.2-sol", encoding_name="nonexistent-encoding-xyz")
+    res = adapter.count_tokens("Hello fallback test")
+    assert res.fallback_used is True
+    assert res.is_exact is False
+    assert res.token_count_method == "approximate"
+    assert res.token_count_confidence is None
+    assert res.error_message is not None and "unavailable" in res.error_message
+
+    with patch.object(OpenAITokenizerAdapter, "_get_encoding", side_effect=RuntimeError("mock failure")):
+        broken = OpenAITokenizerAdapter(model_id="gpt-6.2-sol", encoding_name="o200k_base")
+        err_res = broken.count_tokens("Trigger total encoding exception")
+        assert err_res.fallback_used is True
+        assert err_res.is_exact is False
+        assert err_res.token_count_confidence is None
+        assert "mock failure" in (err_res.error_message or "")
+
+    # Verify CJK non-zero estimation on offline non-OpenAI adapters
+    cjk_sample = "请帮我设计一个高并发分布式系统的架构方案"
+    for mid in ["gemini-4-carbon", "claude-fable-5-2", "grok-4.7", "deepseek-v4-pro"]:
+        r = get_tokenizer_adapter(mid).count_tokens(cjk_sample)
+        assert r.token_count >= 10
+        assert r.is_exact is False
+        assert r.token_count_confidence is None
+
+
+# ---------------------------------------------------------------------------
+# 18. Cost Calculator Tiering: Cached, Long-Context, Peak/Off-Peak & Caveats
+# ---------------------------------------------------------------------------
+
+def test_cost_calculator_cached_long_context_peak_and_thinking():
+    # 1. Cached input discount (GPT-6.2 Astra: $8 in / $0.40 cached / $40 out)
+    astra = registry.get_foundation_model("gpt-6.2-astra")
+    std = calculate_model_cost(astra, input_tokens=100_000, estimated_output_tokens=1_000, cached_input_ratio=0.0)
+    cached = calculate_model_cost(astra, input_tokens=100_000, estimated_output_tokens=1_000, cached_input_ratio=0.8)
+    assert cached.cached_input_tokens == 80_000
+    assert cached.cached_input_cost_per_m == 0.40
+    assert cached.total_estimated_cost_usd < std.total_estimated_cost_usd
+    assert cached.is_estimate is True
+    assert any("thinking" in lim.lower() for lim in cached.limitations)
+
+    # 2. Long-context multiplier triggers
+    haiku = registry.get_foundation_model("claude-haiku-5-5")
+    haiku_long = calculate_model_cost(haiku, input_tokens=150_000, estimated_output_tokens=1_000)
+    assert haiku_long.long_context_applied is True
+    assert haiku_long.input_cost_per_m == 0.50
+    assert haiku_long.output_cost_per_m == 2.50
+
+    grok47 = registry.get_foundation_model("grok-4.7")
+    grok_long = calculate_model_cost(grok47, input_tokens=200_000, estimated_output_tokens=1_000)
+    assert grok_long.long_context_applied is True
+    assert grok_long.input_cost_per_m == 4.00
+    assert grok_long.output_cost_per_m == 12.00
+
+    # 3. DeepSeek Peak vs Off-Peak rates
+    dsv4 = registry.get_foundation_model("deepseek-v4-pro")
+    ds_off = calculate_model_cost(dsv4, input_tokens=1_000_000, estimated_output_tokens=1_000_000, pricing_tier_mode="off_peak")
+    ds_peak = calculate_model_cost(dsv4, input_tokens=1_000_000, estimated_output_tokens=1_000_000, pricing_tier_mode="peak")
+    assert ds_off.active_rate_tier == "off_peak"
+    assert ds_peak.active_rate_tier == "peak"
+    assert ds_peak.total_estimated_cost_usd == pytest.approx(ds_off.total_estimated_cost_usd * 2.0, rel=1e-5)
+
+
+# ---------------------------------------------------------------------------
+# 19. Output Token Estimation & Override Provenance Tests
+# ---------------------------------------------------------------------------
+
+def test_output_token_estimation_override_and_assumptions():
+    concise_feat = feature_extractor.extract_features("Give me a concise 3-word answer.")
+    extensive_feat = feature_extractor.extract_features("Provide a comprehensive full code implementation step-by-step.")
+    assert extensive_feat.estimated_output_tokens > concise_feat.estimated_output_tokens
+    assert extensive_feat.output_token_estimation_method == "heuristic_rule_estimate"
+    assert len(extensive_feat.output_token_assumptions) >= 1
+    assert len(extensive_feat.output_token_limitations) >= 1
+
+    # Compare override vs default provenance tracking
+    report_auto = comparison_engine.compare_prompt(
+        prompt="Summarize HTTP status codes briefly.",
+        model_ids=["gpt-6.2-sol"]
+    )
+    report_override = comparison_engine.compare_prompt(
+        prompt="Summarize HTTP status codes briefly.",
+        model_ids=["gpt-6.2-sol"],
+        output_tokens_override=1200
+    )
+    assert report_auto.model_details["gpt-6.2-sol"].output_token_source == "heuristic_rule_estimate"
+    assert report_override.model_details["gpt-6.2-sol"].output_token_source == "user_override"
+    assert report_override.model_details["gpt-6.2-sol"].estimated_output_tokens == 1200
+
+
+# ---------------------------------------------------------------------------
+# 20. Ranking Edge Cases: Zero-Cost ($0.0), Equal Values, Extreme & Unknown Costs
+# ---------------------------------------------------------------------------
+
+def test_ranking_zero_free_equal_extreme_values_and_score_breakdown():
+    candidates = [
+        CandidateEvaluation(
+            model_id="known-free",
+            display_name="Known Free Tier",
+            provider="custom",
+            token_count=100,
+            token_count_method="exact",
+            suitability_score=0.80,
+            total_cost_usd=0.0,
+            input_cost_usd=0.0,
+            output_cost_usd=0.0,
+            context_window_tokens=128_000,
+            pricing_status="known",
+            token_count_confidence=1.0,
+        ),
+        CandidateEvaluation(
+            model_id="known-paid",
+            display_name="Known Paid",
+            provider="openai",
+            token_count=100,
+            token_count_method="exact",
+            suitability_score=0.80,
+            total_cost_usd=0.05,
+            input_cost_usd=0.01,
+            output_cost_usd=0.04,
+            context_window_tokens=128_000,
+            pricing_status="known",
+            token_count_confidence=1.0,
+        ),
+        CandidateEvaluation(
+            model_id="unknown-cost",
+            display_name="Unknown Cost",
+            provider="custom",
+            token_count=100,
+            token_count_method="approximate",
+            suitability_score=0.80,
+            total_cost_usd=None,
+            input_cost_usd=None,
+            output_cost_usd=None,
+            context_window_tokens=128_000,
+            pricing_status="unknown",
+            token_count_confidence=None,
+        ),
+    ]
+
+    wsm = rank_models_weighted_sum(candidates, weights={"suitability": 0.2, "cost": 0.7, "context": 0.1})
+    topsis = rank_models_topsis(candidates, weights={"suitability": 0.2, "cost": 0.7, "context": 0.1})
+
+    for algo_res in (wsm, topsis):
+        assert all(0.0 <= r.score <= 1.0 for r in algo_res), "Scores must always stay within [0.0, 1.0]"
+        free_r = next(r for r in algo_res if r.model_id == "known-free")
+        paid_r = next(r for r in algo_res if r.model_id == "known-paid")
+        unk_r = next(r for r in algo_res if r.model_id == "unknown-cost")
+        assert free_r.score > paid_r.score > unk_r.score
+        assert free_r.score_breakdown["norm_cost"] == 1.0
+        assert unk_r.score_breakdown["norm_cost"] == 0.0
+
+    # Equal-value degenerate guard
+    equal_candidates = [
+        CandidateEvaluation(
+            model_id=f"eq-{i}",
+            display_name=f"Equal {i}",
+            provider="openai",
+            token_count=50,
+            token_count_method="exact",
+            suitability_score=0.85,
+            total_cost_usd=0.002,
+            input_cost_usd=0.001,
+            output_cost_usd=0.001,
+            context_window_tokens=1_000_000,
+            pricing_status="known",
+            token_count_confidence=1.0,
+        )
+        for i in range(3)
+    ]
+    eq_wsm = rank_models_weighted_sum(equal_candidates, weights={"suitability": 0.5, "cost": 0.3, "context": 0.2})
+    eq_top = rank_models_topsis(equal_candidates, weights={"suitability": 0.5, "cost": 0.3, "context": 0.2})
+    assert all(r.score == 1.0 for r in eq_wsm)
+    assert all(r.score == 0.5 for r in eq_top)
