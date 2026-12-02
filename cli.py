@@ -45,6 +45,13 @@ from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
 from analyzers.prompt_optimizer import prompt_optimizer, OptimizationResult
 
 
+def _fmt_tok_conf(method: str, confidence: Optional[float], compact: bool = False) -> str:
+    """Formats token counting method and optional confidence without failing on None."""
+    if confidence is None:
+        return f"{method} (unval)" if compact else f"{method}, confidence unvalidated locally"
+    return f"{method} ({confidence:.2f})" if compact else f"{method}, confidence {confidence:.2f}"
+
+
 
 # ANSI Colors with automatic TTY / NO_COLOR detection
 class Colors:
@@ -942,7 +949,7 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
                 tok_out = det.estimated_output_tokens if det else 350
                 tok_str = f"{tok_in} / {tok_out}"
                 ctx_str = f"{det.context_window_tokens // 1000}K" if (det and det.context_window_tokens < 1_000_000) else f"{det.context_window_tokens // 1_000_000}M" if det else "N/A"
-                conf_str = f"{rm.token_count_method} ({rm.token_count_confidence:.2f})"
+                conf_str = _fmt_tok_conf(rm.token_count_method, rm.token_count_confidence, compact=True)
                 life_str = "active" if rm.lifecycle_status == "active" else rm.lifecycle_status
                 print(f" #{rm.rank:<4} {rm.model_id:<22} {rm.suitability_score:<6.2f} {tok_str:<17} {cost_str:<11} {ctx_str:<8} {conf_str:<10} {life_str}")
             print("-" * 88)
@@ -962,7 +969,7 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
                     print(f"  Recommendation Label:   Best estimated fit based on local heuristics (not measured benchmark quality)")
 
                 print(f"  Task Suitability:       {orig_top.suitability_score:.2f} / 1.00 (Task: {orig_report.task_classification.predicted_category})")
-                print(f"  Estimated Token Usage:  {orig_top.token_count} prompt tokens ({orig_top.token_count_method}, confidence {orig_top.token_count_confidence:.2f})")
+                print(f"  Estimated Token Usage:  {orig_top.token_count} prompt tokens ({_fmt_tok_conf(orig_top.token_count_method, orig_top.token_count_confidence)})")
                 print(f"  Estimated Cost:         {top_cost_str}")
                 print(f"  Context Fit:            {orig_det.context_window_tokens:,} tokens capacity" if orig_det else "Standard context")
                 print(f"  Recommendation Rationale: {orig_top.reasoning}")
@@ -1466,7 +1473,7 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
         print("-" * 80)
         for rm in report.ranked_models:
             cost_str = f"${rm.estimated_cost_usd:.5f}" if rm.estimated_cost_usd is not None else "N/A"
-            conf_str = f"{rm.token_count_method} ({rm.token_count_confidence:.2f})"
+            conf_str = _fmt_tok_conf(rm.token_count_method, rm.token_count_confidence, compact=True)
             print(f" #{rm.rank:<4} {rm.model_id:<22} {rm.provider:<10} {rm.score:<8.4f} {rm.suitability_score:<12.2f} {cost_str:<11} {conf_str}")
         print("-" * 80)
 
@@ -1481,7 +1488,7 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
                 cb = details.cost_breakdown
                 print(f"     Estimated Cost:       ${cb.total_estimated_cost_usd:.5f} (Input: ${cb.input_cost_usd:.5f}, Output: ${cb.output_cost_usd:.5f})")
                 print(f"     Pricing Rates:        ${cb.input_cost_per_m:.2f} in / ${cb.output_cost_per_m:.2f} out per 1M tokens")
-            print(f"     Token Count:          {rm.token_count} prompt tokens ({rm.token_count_method}, confidence {rm.token_count_confidence:.2f})")
+            print(f"     Token Count:          {rm.token_count} prompt tokens ({_fmt_tok_conf(rm.token_count_method, rm.token_count_confidence)})")
             if rm.token_count_disclaimer:
                 print(f"     Token Disclaimer:     {colors.DIM}{rm.token_count_disclaimer}{colors.RESET}")
             print(f"     Evaluation Rationale: {rm.reasoning}")
@@ -1489,13 +1496,13 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
         # 9. Excluded Models Explanation
         print("\n" + "-" * 80)
         print(f"{colors.BOLD}EXCLUDED MODELS & MISSING DATA POLICY:{colors.RESET}")
-        print("  • Gemini 1.x models (1.0-pro, 1.5-pro, 1.5-flash): RETIRED legacy models (removed from active pool).")
+        print("  • gemini-1.5-pro, gemini-2.5-pro, gemini-2.5-flash: RETIRED (2.5 auto-routes to 3.8-flash / 3.5-flash-lite effective 2026-12-01).")
         print("  • gemini-3.1-pro-preview:                           PREVIEW status (excluded by default unless preview enabled).")
-        print("  • gemini-2.5-pro, gemini-2.5-flash:                UNVERIFIED future releases (missing public pricing, ID, context).")
-        print("  • grok-3, grok-3-mini:                             PREVIEW status (missing production API endpoint, public pricing).")
-        print("  • gpt-4o, gpt-4o-mini, o1, claude-3-7-sonnet:      HISTORICAL legacy models (superseded by modern GPT-5.x/6 and Claude 5.5).")
-        print("  • gpt-4-turbo, gpt-3.5-turbo:                      RETIRED legacy models.")
-        print("  Policy: Default rankings strictly exclude unverified, preview, and retired models.")
+        print("  • gemini-3.5-flash, claude-fable-5-1:               DEPRECATED (superseded by 3.8-flash / claude-fable-5-2).")
+        print("  • gpt-5, gpt-5-mini, gpt-5.5, gpt-5.5-pro:         DEPRECATED (superseded by GPT-6.2 Sol/Astra; GPT-5 shutdown 2026-12-11).")
+        print("  • grok-3, grok-3-mini:                             RETIRED legacy models (grok-3 auto-routes to grok-4.3).")
+        print("  • gpt-4o, o1, o3-mini, claude-3.7, deepseek-chat:  RETIRED legacy models.")
+        print("  Policy: Default rankings strictly exclude unverified, preview, deprecated, and retired models.")
         print("          Missing prices receive maximum cost penalty and are never treated as free.")
         print("=" * 80)
 
@@ -1678,10 +1685,13 @@ def cli_inspect_catalogue(colors: Colors) -> None:
         print(f"{colors.BOLD}{colors.CYAN}6. INSPECT MODEL & PRODUCT CATALOGUE{colors.RESET}")
         print("=" * 80)
 
+        n_active = len(registry.list_active_models())
+        n_preview = len(registry.list_preview_models())
+        n_hist = len(registry.list_historical_models())
         print("Select category to inspect:")
-        print("  [1] Foundation Models (21 active GA, 5 preview/unverified, 20 historical/retired)")
-        print("  [2] IDE Coding Assistants (4 verified products)")
-        print("  [3] AI App Builders (4 verified platforms)")
+        print(f"  [1] Foundation Models ({n_active} active GA, {n_preview} preview, {n_hist} historical/deprecated/retired)")
+        print(f"  [2] IDE Coding Assistants ({len(registry.list_ides())} verified products)")
+        print(f"  [3] AI App Builders ({len(registry.list_app_builders())} verified platforms)")
         print("  [0] Back to Main Menu")
 
         try:
@@ -1792,7 +1802,8 @@ def cli_inspect_catalogue(colors: Colors) -> None:
                 print(f"  Local Tokenizer Adapter:  {target_model.tokenizer_name}")
                 adapter = get_tokenizer_adapter(target_model.model_id)
                 tok_info = adapter.count_tokens("Test")
-                print(f"  Token Count Method:       {tok_info.token_count_method} (Confidence: {tok_info.token_count_confidence:.2f})")
+                conf_disp = f"{tok_info.token_count_confidence:.2f}" if tok_info.token_count_confidence is not None else "Unvalidated offline estimate"
+                print(f"  Token Count Method:       {tok_info.token_count_method} (Confidence: {conf_disp})")
                 print(f"  Token Count Disclaimer:   {tok_info.token_count_disclaimer}")
                 print(f"  Capabilities:             {', '.join(target_model.capabilities)}")
                 print(f"  Key Strengths:            {'; '.join(target_model.strengths)}")
