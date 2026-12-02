@@ -9,9 +9,21 @@ Extracts quantitative and structural features from raw user prompts:
 - Expected response length estimation (based on prompt intent and constraints)
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from typing import Dict, List, Optional
+
+
+DEFAULT_OUTPUT_ESTIMATION_ASSUMPTIONS = [
+    "Deterministic rule-based heuristic combining keyword intent (concise=120, default=350, code-heavy=550, extensive=900) plus 0.5x word_count bounded to [80, 4096].",
+    "Assumes single-turn completion without iterative tool-call loops."
+]
+
+DEFAULT_OUTPUT_ESTIMATION_LIMITATIONS = [
+    "Not an empirically trained completion-length predictor.",
+    "Reasoning/thinking models may consume substantial hidden chain-of-thought output tokens not predictable from surface prompt keywords.",
+    "Actual generation length depends on system prompt instructions, max_tokens caps, and temperature."
+]
 
 
 @dataclass
@@ -26,6 +38,9 @@ class PromptFeatures:
     security_sensitivity: float
     estimated_output_tokens: int
     detected_indicators: List[str]
+    output_token_estimation_method: str = "heuristic_rule_estimate"
+    output_token_assumptions: List[str] = field(default_factory=lambda: list(DEFAULT_OUTPUT_ESTIMATION_ASSUMPTIONS))
+    output_token_limitations: List[str] = field(default_factory=lambda: list(DEFAULT_OUTPUT_ESTIMATION_LIMITATIONS))
 
 
 class PromptFeatureExtractor:
@@ -184,7 +199,10 @@ class PromptFeatureExtractor:
             technical_keyword_density=technical_density,
             security_sensitivity=security_sensitivity,
             estimated_output_tokens=estimated_output_tokens,
-            detected_indicators=indicators
+            detected_indicators=indicators,
+            output_token_estimation_method="heuristic_rule_estimate",
+            output_token_assumptions=list(DEFAULT_OUTPUT_ESTIMATION_ASSUMPTIONS),
+            output_token_limitations=list(DEFAULT_OUTPUT_ESTIMATION_LIMITATIONS),
         )
 
 
