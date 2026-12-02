@@ -1,13 +1,13 @@
 {
   "pipeline_name": "PromptShield MCDM Ranker Calibration",
-  "timestamp": "2026-10-30T04:53:50.105265+00:00",
+  "timestamp": "2026-12-02T11:41:26.124838+00:00",
   "algorithms": [
     "Weighted Sum Model (WSM)",
     "TOPSIS (Euclidean Ideal Distance)"
   ],
   "categories": {
     "foundation_models": {
-      "active_models_count": 21,
+      "active_models_count": 24,
       "presets": {
         "balanced": {
           "preset": "balanced",
@@ -20,20 +20,20 @@
             {
               "task": "code_generation",
               "top_model": "deepseek-flash",
-              "top_score": 0.9789,
-              "models_evaluated": 21
+              "top_score": 0.9642,
+              "models_evaluated": 24
             },
             {
               "task": "security_analysis",
-              "top_model": "deepseek-v4-pro",
-              "top_score": 0.9075,
-              "models_evaluated": 21
+              "top_model": "deepseek-flash",
+              "top_score": 0.9134,
+              "models_evaluated": 24
             },
             {
               "task": "data_analysis",
               "top_model": "gpt-6-luna",
               "top_score": 1.0,
-              "models_evaluated": 21
+              "models_evaluated": 24
             }
           ]
         },
@@ -47,21 +47,21 @@
           "evaluations": [
             {
               "task": "code_generation",
-              "top_model": "deepseek-flash",
-              "top_score": 0.973,
-              "models_evaluated": 21
+              "top_model": "claude-haiku-5-5",
+              "top_score": 0.9675,
+              "models_evaluated": 24
             },
             {
               "task": "security_analysis",
-              "top_model": "deepseek-flash",
-              "top_score": 0.9053,
-              "models_evaluated": 21
+              "top_model": "claude-haiku-5-5",
+              "top_score": 0.9489,
+              "models_evaluated": 24
             },
             {
               "task": "data_analysis",
               "top_model": "gpt-6-luna",
               "top_score": 1.0,
-              "models_evaluated": 21
+              "models_evaluated": 24
             }
           ]
         },
@@ -75,21 +75,21 @@
           "evaluations": [
             {
               "task": "code_generation",
-              "top_model": "deepseek-flash",
-              "top_score": 0.9909,
-              "models_evaluated": 21
+              "top_model": "gemini-3.8-flash",
+              "top_score": 0.9778,
+              "models_evaluated": 24
             },
             {
               "task": "security_analysis",
               "top_model": "deepseek-v4-pro",
-              "top_score": 0.9806,
-              "models_evaluated": 21
+              "top_score": 0.9634,
+              "models_evaluated": 24
             },
             {
               "task": "data_analysis",
               "top_model": "gpt-6-luna",
               "top_score": 1.0,
-              "models_evaluated": 21
+              "models_evaluated": 24
             }
           ]
         },
@@ -104,20 +104,20 @@
             {
               "task": "code_generation",
               "top_model": "deepseek-flash",
-              "top_score": 0.9669,
-              "models_evaluated": 21
+              "top_score": 0.9522,
+              "models_evaluated": 24
             },
             {
               "task": "security_analysis",
-              "top_model": "deepseek-v4-pro",
-              "top_score": 0.9159,
-              "models_evaluated": 21
+              "top_model": "deepseek-flash",
+              "top_score": 0.9241,
+              "models_evaluated": 24
             },
             {
               "task": "data_analysis",
               "top_model": "gpt-6-luna",
               "top_score": 1.0,
-              "models_evaluated": 21
+              "models_evaluated": 24
             }
           ]
         }
