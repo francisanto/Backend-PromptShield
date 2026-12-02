@@ -11,10 +11,11 @@ Note on provenance:
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from analyzers.model_comparison.registry import ModelMetadata
 from analyzers.model_comparison.feature_extractor import PromptFeatures
 from analyzers.model_comparison.task_classifier import TaskClassificationResult
+from analyzers.implementation_scope_predictor import normalize_scope_context
 
 
 # Default transparent weights for suitability sub-factors
@@ -111,13 +112,21 @@ def get_suitability_breakdown(
     predicted_task: str,
     task_confidence: float,
     task_result: Optional[TaskClassificationResult] = None,
-    weights: Optional[Dict[str, float]] = None
+    weights: Optional[Dict[str, float]] = None,
+    scope_context: Optional[Any] = None,
 ) -> SuitabilityBreakdown:
     """
     Computes component sub-scores and returns a detailed SuitabilityBreakdown.
+    Optionally integrates predicted implementation scope, requirements, and task intent.
     """
     capabilities = set(model.capabilities)
     w = dict(weights or DEFAULT_SUITABILITY_WEIGHTS)
+    scope_info = normalize_scope_context(scope_context)
+    scope_reqs = scope_info.get("requirements", {})
+    active_reqs = scope_info.get("active_requirements", [])
+    primary_scope = scope_info.get("primary_scope", "unknown")
+    scope_complexity = scope_info.get("complexity", "unknown")
+    task_intent = scope_info.get("task_intent", "unknown")
 
     # 1. Base Task Alignment Score (0.0 to 1.0)
     # Check if top predicted class aligns with model capabilities
@@ -133,6 +142,13 @@ def get_suitability_breakdown(
             "frontend_functionality", "backend_development", "api_development",
             "database_development", "full_stack_development"
         } for d in getattr(task_result, "detected_domains", [])))
+        or (
+            scope_info.get("available") and (
+                primary_scope in {"backend", "frontend", "full_stack", "design_only"}
+                or task_intent in {"create", "modify", "debug", "optimize"}
+                or any(scope_reqs.get(k, False) for k in ("frontend_required", "backend_required", "database_required", "api_required"))
+            )
+        )
     )
 
     if predicted_task in capabilities or (is_coding_domain and "code_generation" in capabilities):
@@ -144,6 +160,12 @@ def get_suitability_breakdown(
         task_score = 0.70
     else:
         task_score = 0.55
+
+    if scope_info.get("available"):
+        if (task_intent in {"audit", "debug"} or primary_scope == "security_only" or scope_reqs.get("authentication_required")) and (
+            "complex_reasoning" in capabilities or "deep_thinking" in capabilities or "hybrid_reasoning" in capabilities
+        ):
+            task_score = min(1.0, task_score + 0.03)
 
     tier_entry = HEURISTIC_CAPABILITY_TIERS.get(model.model_id)
 
@@ -164,7 +186,7 @@ def get_suitability_breakdown(
     else:
         code_score = 0.80
 
-    # 3. Complexity Matching Score
+    # 3. Complexity Matching Score (combines structural heuristic with scope complexity & subsystems)
     tier_role = tier_entry[1] if tier_entry is not None else "standard"
     is_flagship = (
         tier_role == "flagship"
@@ -178,9 +200,20 @@ def get_suitability_breakdown(
         or "high_speed" in capabilities
     )
 
-    if features.complexity_score >= 0.40:
+    multi_subsystem = len(active_reqs) >= 3 or primary_scope == "full_stack"
+    is_high_complexity = (
+        features.complexity_score >= 0.40
+        or (scope_info.get("available") and (scope_complexity == "high" or multi_subsystem))
+    )
+    is_low_complexity = (
+        features.complexity_score <= 0.25
+        and not multi_subsystem
+        and (not scope_info.get("available") or scope_complexity in {"low", "unknown"})
+    )
+
+    if is_high_complexity:
         complexity_fit = 0.96 if is_flagship else 0.74
-    elif features.complexity_score <= 0.25:
+    elif is_low_complexity:
         complexity_fit = 0.95 if is_lightweight else 0.80
     else:
         complexity_fit = 0.90 if is_flagship else 0.85
@@ -211,6 +244,8 @@ def get_suitability_breakdown(
     final_score = round(float(min(1.0, max(0.1, final_suitability))), 3)
 
     rationale = tier_entry[2] if tier_entry is not None else "Fallback capability tag alignment."
+    if scope_info.get("available"):
+        rationale = f"{rationale} [Scope signals: {primary_scope}, complexity={scope_complexity}, intent={task_intent}]"
     return SuitabilityBreakdown(
         task_alignment_score=round(task_score, 3),
         code_aptitude_score=round(code_score, 3),
@@ -229,7 +264,8 @@ def calculate_suitability(
     predicted_task: str,
     task_confidence: float,
     task_result: Optional[TaskClassificationResult] = None,
-    weights: Optional[Dict[str, float]] = None
+    weights: Optional[Dict[str, float]] = None,
+    scope_context: Optional[Any] = None,
 ) -> float:
     """
     Computes a multi-factor suitability score in [0.0, 1.0].
@@ -241,6 +277,7 @@ def calculate_suitability(
         predicted_task=predicted_task,
         task_confidence=task_confidence,
         task_result=task_result,
-        weights=weights
+        weights=weights,
+        scope_context=scope_context,
     )
     return breakdown.final_suitability_score
