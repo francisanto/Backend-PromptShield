@@ -216,24 +216,34 @@ def test_implementation_scope_predictor_inference():
 
 
 def test_token_estimation_exact_vs_calibrated():
-    """Verifies that token estimation distinguishes exact tiktoken counts from calibrated estimates."""
+    """Verifies that token estimation uses active registry models and distinguishes exact tiktoken counts from offline estimates."""
     orig = "Create a login API using email and password."
     opt = "Create a secure authentication endpoint using email and password with Argon2id hashing and rate limiting."
 
     token_data = estimate_tokens_comparison(orig, opt)
     assert token_data["status"] == "success"
+    assert token_data["source"] == "active_model_registry"
     comps = token_data["comparisons"]
-    assert len(comps) == 3
+    assert len(comps) >= 3
 
-    gpt_comp = next(c for c in comps if "GPT-4o" in c["label"])
-    assert gpt_comp["is_exact"] is True
-    assert "Exact" in gpt_comp["method"]
-    assert gpt_comp["orig_tokens"] > 0
-    assert gpt_comp["opt_tokens"] > gpt_comp["orig_tokens"]
+    # Retired gpt-4o / claude-3-5 / gemini-1.5 must no longer be hardcoded
+    model_ids = {c["model_id"] for c in comps}
+    assert "gpt-4o" not in model_ids
+    assert "claude-3-5-sonnet-20241022" not in model_ids
+    assert "gemini-1.5-pro" not in model_ids
 
-    claude_comp = next(c for c in comps if "Claude" in c["label"])
+    openai_comp = next(c for c in comps if c["provider"] == "openai")
+    assert openai_comp["is_exact"] is True
+    assert "Exact" in openai_comp["method"]
+    assert openai_comp["token_count_confidence"] == 1.0
+    assert openai_comp["orig_tokens"] > 0
+    assert openai_comp["opt_tokens"] > openai_comp["orig_tokens"]
+    assert openai_comp["orig_cost_usd"] is not None
+
+    claude_comp = next(c for c in comps if c["provider"] == "anthropic")
     assert claude_comp["is_exact"] is False
-    assert "Calibrated" in claude_comp["method"]
+    assert "Estimate" in claude_comp["method"] or "Approximate" in claude_comp["method"]
+    assert claude_comp["token_count_confidence"] is None
 
 
 def test_sensitive_data_masking_in_report():
