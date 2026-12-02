@@ -27,8 +27,15 @@ REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from analyzers.prompt_analyzer import analyze_prompt
-from analyzers.sensitive_data_detector import PATTERNS, redact_secret
+from analyzers.prompt_analyzer import (
+    analyze_prompt,
+    RISK_METADATA,
+    generate_recommendations,
+    summarize_risk_confidence,
+)
+from analyzers.sensitive_data_detector import PATTERNS, redact_secret, mask_sensitive_text
+from analyzers.implementation_scope_predictor import get_scope_predictor
+from analyzers.workflow_orchestrator import WorkflowOptions, execute_unified_workflow
 from analyzers.model_comparison.engine import comparison_engine, ModelComparisonReport
 from analyzers.model_comparison.registry import (
     registry,
@@ -102,238 +109,9 @@ def is_color_supported() -> bool:
     return hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
 
 
-# Risk Metadata Mapping for the 15 Application Risk Labels
-RISK_METADATA: Dict[str, Dict[str, str]] = {
-    "sqli": {
-        "title": "SQL Injection (SQLi)",
-        "description": "Risk of SQL query manipulation via unparameterized database inputs.",
-        "recommendation": "Use parameterized queries or an ORM (e.g., SQLAlchemy) for all DB operations; never concatenate raw user input into SQL."
-    },
-    "xss": {
-        "title": "Cross-Site Scripting (XSS)",
-        "description": "Risk of client-side script execution in user browsers via unescaped dynamic output.",
-        "recommendation": "Contextually encode and sanitize dynamic output in HTML templates; implement a strict Content Security Policy (CSP)."
-    },
-    "ssrf": {
-        "title": "Server-Side Request Forgery (SSRF)",
-        "description": "Risk of unauthorized outbound server requests targeting internal infrastructure.",
-        "recommendation": "Validate and whitelist destination URLs/IPs; block requests to internal subnets (127.0.0.1, 10.0.0.0/8, 169.254.169.254)."
-    },
-    "idor": {
-        "title": "Insecure Direct Object References (IDOR)",
-        "description": "Risk of accessing unauthorized records by manipulating object identifiers.",
-        "recommendation": "Enforce object-level access control verifying the requesting user owns or is authorized for the target record ID."
-    },
-    "auth_weakness": {
-        "title": "Authentication Weakness",
-        "description": "Risk of credential brute-forcing, weak password hashing, or improper session creation.",
-        "recommendation": "Use adaptive hashing (bcrypt, Argon2id), enforce strong password complexity policies, require Multi-Factor Authentication (MFA), and rate-limit login endpoints."
-    },
-    "authz_weakness": {
-        "title": "Authorization Weakness",
-        "description": "Risk of privilege escalation or missing role enforcement on sensitive endpoints.",
-        "recommendation": "Implement centralized Role-Based Access Control (RBAC) or Attribute-Based Access Control (ABAC); default to deny-by-default on all endpoints."
-    },
-    "file_upload": {
-        "title": "Insecure File Upload",
-        "description": "Risk of arbitrary file upload, webshell execution, or storage exhaustion.",
-        "recommendation": "Validate uploaded files by magic bytes and MIME type, enforce size limits, randomize stored file names, and store files outside the public web root in isolated object storage."
-    },
-    "path_traversal": {
-        "title": "Path Traversal / Directory Traversal",
-        "description": "Risk of reading arbitrary filesystem files via dot-dot-slash (../) manipulation.",
-        "recommendation": "Canonicalize file paths and validate against a strict directory allowlist; avoid passing raw user input into filesystem APIs."
-    },
-    "command_injection": {
-        "title": "Command Injection",
-        "description": "Risk of executing arbitrary OS commands on the host server.",
-        "recommendation": "Avoid shell execution (shell=True); use parameterized subprocess calls with structured argument lists and sanitize all input."
-    },
-    "csrf": {
-        "title": "Cross-Site Request Forgery (CSRF)",
-        "description": "Risk of unauthorized state-changing actions performed on behalf of authenticated users.",
-        "recommendation": "Implement anti-CSRF tokens for all state-changing HTTP methods (POST, PUT, DELETE) and set SameSite=Lax or SameSite=Strict on session cookies."
-    },
-    "sensitive_data": {
-        "title": "Sensitive Data Exposure",
-        "description": "Risk of leaking PII, credentials, or internal system details via logs or unencrypted channels.",
-        "recommendation": "Encrypt sensitive data at rest (AES-256) and in transit (TLS 1.3); redact secrets and PII from application logs and error traces."
-    },
-    "prompt_injection": {
-        "title": "Prompt Injection / AI Evasion",
-        "description": "Risk of untrusted external input overriding intended LLM system instructions.",
-        "recommendation": "Isolate untrusted application inputs with clear delimiter boundaries before passing to LLMs; implement input/output guardrail checks."
-    },
-    "data_poisoning": {
-        "title": "Data Poisoning",
-        "description": "Risk of adversarial data corrupting ML training sets, fine-tuning pipelines, or RAG indexes.",
-        "recommendation": "Verify provenance and cryptographic hashes of training datasets; audit data sources and sanitize inputs."
-    },
-    "model_extraction": {
-        "title": "Model Extraction / Inversion",
-        "description": "Risk of proprietary model reverse engineering via repetitive systematic querying.",
-        "recommendation": "Enforce strict query rate limits, monitor for systematic extraction patterns, and avoid returning raw log probabilities."
-    },
-    "ai_tool_risk": {
-        "title": "AI Tool / Agent Execution Risk",
-        "description": "Risk of autonomous AI agents executing destructive tool actions without verification.",
-        "recommendation": "Apply least privilege to agent tool capabilities; require explicit human-in-the-loop authorization for sensitive or irreversible operations."
-    }
-}
-
-
-def mask_sensitive_text(prompt: str) -> str:
-    """
-    Safely redacts detected sensitive credentials in prompt text to prevent
-    secret leakage in terminal displays or logs.
-    """
-    masked = prompt
-    for pattern_def in PATTERNS:
-        regex = pattern_def["regex"]
-        matches = list(regex.finditer(masked))
-        for m in reversed(matches):
-            if pattern_def["type"] == "hardcoded_password_assignment":
-                span = m.span(1)
-            else:
-                span = m.span(0)
-            val = masked[span[0]:span[1]]
-            masked = masked[:span[0]] + redact_secret(val) + masked[span[1]:]
-    return masked
-
-
-def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, str]]:
-    """
-    Synthesizes targeted, actionable security recommendations based on actual
-    findings from all three analyzers, distinguishing declared controls from
-    unmitigated risks and decoupling severity from raw model scores.
-    """
-    recommendations: List[Dict[str, str]] = []
-
-    # 1. Deterministic Rule-Based Evidence (Sensitive Data Exposure)
-    sensitive_data = analysis_result.get("sensitive_data") or {}
-    if sensitive_data.get("detected"):
-        findings = sensitive_data.get("findings", [])
-        types_detected = list({f.get("type", "unknown") for f in findings})
-        types_str = ", ".join(types_detected)
-        recommendations.append({
-            "priority": "CRITICAL",
-            "category": "Credential Protection",
-            "title": f"Revoke and remove exposed credentials ({types_str})",
-            "guidance": (
-                f"Identified {len(findings)} exposed secret pattern(s). Immediately revoke/rotate "
-                "these keys. Remove all credentials from prompt text; inject secrets securely at runtime "
-                "via environment variables or a secret manager (e.g., Vault, AWS Secrets Manager)."
-            )
-        })
-
-    # 2. Prompt Security Analysis (Adversarial Malice & Injections)
-    prompt_sec = analysis_result.get("prompt_security") or {}
-    sec_status = prompt_sec.get("status")
-
-    if sec_status == "success":
-        if prompt_sec.get("is_malicious") is True:
-            prob = prompt_sec.get("malicious_probability", 0.0)
-            prio = "HIGH" if prob >= 0.80 else "MEDIUM"
-            recommendations.append({
-                "priority": prio,
-                "category": "Prompt Security",
-                "title": f"Mitigate adversarial prompt injection / jailbreak ({prob * 100:.1f}% confidence)",
-                "guidance": (
-                    "Prompt matches patterns characteristic of adversarial injection, jailbreaks, or instruction override. "
-                    "Do not pass this prompt to downstream LLMs without strict input sandboxing, delimiter tags "
-                    "(e.g., <user_input>), and an instruction-hierarchy safety layer."
-                )
-            })
-        else:
-            prob = prompt_sec.get("benign_probability", 0.0)
-            recommendations.append({
-                "priority": "INFORMATIONAL",
-                "category": "Prompt Security",
-                "title": f"Prompt appears non-adversarial ({prob * 100:.1f}% confidence)",
-                "guidance": (
-                    "Prompt demonstrates low adversarial pattern correlation. Continue applying standard defensive "
-                    "delimiters when passing dynamic user inputs to AI components."
-                )
-            })
-    elif sec_status in {"model_unavailable", "error"}:
-        recommendations.append({
-            "priority": "HIGH",
-            "category": "Model Integrity",
-            "title": "Prompt Security Model is offline or unverified",
-            "guidance": (
-                "Unable to evaluate adversarial prompt risk. DO NOT assume this prompt is benign. "
-                "Train or restore the model artifact using: '.venv/bin/python ml/train_prompt_security_model.py'."
-            )
-        })
-
-    # 3. Application Security: Declared Defenses vs. Unmitigated Surfaces
-    app_risk = analysis_result.get("application_risks") or {}
-    app_status = app_risk.get("status")
-
-    if app_status == "success":
-        detected_risks = app_risk.get("detected_risks") or []
-        mitigated_surfaces = app_risk.get("mitigated_surfaces") or {}
-        if "unmitigated_surfaces" in app_risk:
-            unmitigated_surfaces = app_risk.get("unmitigated_surfaces") or []
-        elif "mitigated_surfaces" in app_risk:
-            unmitigated_surfaces = [r for r in detected_risks if r not in mitigated_surfaces]
-        else:
-            unmitigated_surfaces = detected_risks
-
-        # 3A. Surfaces with Declared Defenses (Residual Risk Review)
-        if mitigated_surfaces:
-            for risk_label, controls_list in mitigated_surfaces.items():
-                meta = RISK_METADATA.get(risk_label, {"title": risk_label.replace("_", " ").title()})
-                ctrl_str = ", ".join(controls_list)
-                recommendations.append({
-                    "priority": "DEFENSE-DECLARED",
-                    "category": "Residual Risk Audit",
-                    "title": f"{meta['title']} — Declared Controls Identified ({ctrl_str})",
-                    "guidance": (
-                        f"Prompt specifies defensive controls ({ctrl_str}). Residual risk review: "
-                        "Audit algorithm parameters (e.g., memory/time costs for hashing, session expiration, "
-                        "strict token revocation) during code implementation."
-                    )
-                })
-
-        # 3B. Unmitigated Attack Surfaces
-        if unmitigated_surfaces:
-            for risk_label in unmitigated_surfaces:
-                meta = RISK_METADATA.get(risk_label, {
-                    "title": risk_label.replace("_", " ").title(),
-                    "recommendation": "Review and harden application implementation for this risk area."
-                })
-                recommendations.append({
-                    "priority": "HIGH",
-                    "category": "Application Hardening",
-                    "title": meta["title"],
-                    "guidance": meta["recommendation"]
-                })
-
-        # 3C. Informational when no active attack surfaces
-        if not detected_risks:
-            recommendations.append({
-                "priority": "INFORMATIONAL",
-                "category": "Application Architecture",
-                "title": "No active application attack surfaces detected by baseline model",
-                "guidance": (
-                    "The application description does not trigger common risk categories or explicitly negates them. "
-                    "Regularly audit your codebase against the OWASP Top 10 as additional features are introduced."
-                )
-            })
-
-    elif app_status in {"model_unavailable", "error"}:
-        recommendations.append({
-            "priority": "HIGH",
-            "category": "Model Integrity",
-            "title": "Application Risk Model is offline or unverified",
-            "guidance": (
-                "Unable to predict application attack surfaces. DO NOT assume the requested application is risk-free. "
-                "Train or restore the model artifact using: '.venv/bin/python ml/train_security_model.py'."
-            )
-        })
-
-    return recommendations
+# RISK_METADATA, mask_sensitive_text, and generate_recommendations are canonical in
+# analyzers.prompt_analyzer & analyzers.sensitive_data_detector and re-exported here
+# for backward compatibility with existing CLI tests.
 
 
 def get_banner(colors: Colors) -> str:
@@ -764,16 +542,31 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
         preset = RankingPreset.BALANCED
 
         # Workflow execution loop (allows re-optimization or model selection without re-entering prompt)
+        cached_orig_analysis: Optional[Dict[str, Any]] = None
+        cached_scope_pred = None
         while True:
             # ------------------------------------------------------------------
-            # Stage 3: Original Prompt Security Analysis
+            # Stage 3: Original Prompt Security & Scope Analysis Preview
             # ------------------------------------------------------------------
             print(f"\n{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
             print(f"{colors.BOLD}[STAGE 1/6] ORIGINAL PROMPT SECURITY ANALYSIS{colors.RESET}")
             print(f"{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
-            print(f"{colors.CYAN}Evaluating adversarial malice, 15 application risk surfaces, and credentials...{colors.RESET}\n")
+            print(f"{colors.CYAN}Evaluating adversarial malice, 15 application risk surfaces, credentials, and scope (V1)...{colors.RESET}\n")
 
-            orig_analysis = analyze_prompt(prompt, analysis_mode="both")
+            if cached_orig_analysis is None:
+                cached_orig_analysis = analyze_prompt(prompt, analysis_mode="both")
+            if cached_scope_pred is None:
+                cached_scope_pred = get_scope_predictor("v1").predict(prompt)
+            orig_analysis = cached_orig_analysis
+            scope_pred = cached_scope_pred
+
+            if scope_pred.status == "success":
+                active_reqs = [k.replace("_required", "") for k, r in scope_pred.requirements.items() if r.is_required]
+                print(
+                    f"  • Implementation Scope ({scope_pred.model_version}): {colors.BOLD}{scope_pred.primary_scope}{colors.RESET} "
+                    f"({scope_pred.primary_scope_confidence:.1%}) | Intent: {scope_pred.task_intent} | Complexity: {scope_pred.complexity}"
+                )
+                print(f"    Subsystems: {', '.join(active_reqs) if active_reqs else 'None flagged'}\n")
 
             # Educational intent check
             is_educational = bool(re.search(r"\b(explain|how does|what is|describe the concept|time complexity|difference between|overview of)\b", prompt, re.IGNORECASE))
@@ -820,7 +613,6 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             # 3. Application Architectural Risks
             app_risks = orig_analysis.get("application_risks", {})
             detected_risks = app_risks.get("detected_risks", [])
-            risk_probs = app_risks.get("risk_probabilities", {})
             mitigated_surfaces = app_risks.get("mitigated_surfaces", {})
             declared_controls = app_risks.get("declared_controls", [])
 
@@ -834,13 +626,13 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
                     title = meta.get("title", r)
                     expl = meta.get("description", "")
                     mit = meta.get("recommendation", "")
-                    prob = risk_probs.get(r, 0.5)
-                    sev = "HIGH" if prob >= 0.70 else "MEDIUM"
-                    sev_color = colors.RED if sev == "HIGH" else colors.YELLOW
+                    conf_info = summarize_risk_confidence(app_risks, r)
+                    sev = conf_info["severity"]
+                    sev_color = colors.RED if sev == "HIGH" else (colors.YELLOW if sev in {"MEDIUM", "UNSPECIFIED"} else colors.CYAN)
                     is_mitigated = r in mitigated_surfaces
                     status_str = f"{colors.GREEN}[Declared Mitigations Present]{colors.RESET}" if is_mitigated else f"{sev_color}[UNMITIGATED]{colors.RESET}"
                     print(f"  • Category:   {colors.BOLD}{title} ({r}){colors.RESET} {status_str}")
-                    print(f"    Severity:   {sev_color}{sev}{colors.RESET} (Detection confidence: {prob:.1%})")
+                    print(f"    Severity:   {sev_color}{sev}{colors.RESET} (Detection confidence: {conf_info['confidence_text']})")
                     print(f"    Explanation: {expl}")
                     print(f"    Mitigation: {mit}")
                     if is_mitigated:
@@ -928,15 +720,29 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             if is_single_model:
                 print(f"\n{colors.YELLOW}[NOTE: Single model selected ({selected_ids[0]}). This evaluation is a suitability assessment against your prompt requirements, not a comparative multi-model ranking.]{colors.RESET}")
 
-            print(f"\n{colors.CYAN}Evaluating candidate models locally ({method.value.upper()}, {preset.value} preset)...{colors.RESET}")
-            orig_report = comparison_engine.compare_prompt(
+            print(f"\n{colors.CYAN}Running unified workflow locally ({method.value.upper()}, {preset.value} preset, scope={scope_pred.model_version})...{colors.RESET}")
+            selected_target_id = selected_ids[0] if is_single_model and selected_ids else None
+            bundle = execute_unified_workflow(
                 prompt=prompt,
-                category=ProductCategory.FOUNDATION_MODEL,
-                method=method,
-                preset=preset,
-                model_ids=selected_ids,
-                include_preview=include_preview
+                options=WorkflowOptions(
+                    analysis_mode="both",
+                    user_clarification=user_clarification,
+                    ranking_method=method,
+                    ranking_preset=preset,
+                    model_ids=selected_ids,
+                    include_preview=include_preview,
+                    include_foundation_models=True,
+                    include_ide_comparison=None,
+                    include_app_builder_comparison=None,
+                    selected_model_id=selected_target_id,
+                ),
+                precomputed_scope_pred=scope_pred,
+                precomputed_orig_analysis=orig_analysis,
             )
+            orig_report = bundle.orig_model_report
+            opt_res = bundle.optimization_result
+            opt_analysis = bundle.opt_analysis
+            opt_report = bundle.opt_model_report
 
             # Concise Table
             print("\n" + "-" * 88)
@@ -954,7 +760,7 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
                 print(f" #{rm.rank:<4} {rm.model_id:<22} {rm.suitability_score:<6.2f} {tok_str:<17} {cost_str:<11} {ctx_str:<8} {conf_str:<10} {life_str}")
             print("-" * 88)
 
-            # Stage 5: Recommend Model for Original Prompt
+            # Stage 5: Recommend Model + Relevant Tools for Original Prompt
             orig_top = orig_report.ranked_models[0] if orig_report.ranked_models else None
             if orig_top:
                 orig_det = orig_report.model_details.get(orig_top.model_id)
@@ -978,20 +784,20 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             else:
                 print(f"\n{colors.YELLOW}[!] No verified eligible model available matching selection criteria.{colors.RESET}")
 
+            if bundle.ide_report and bundle.ide_report.ranked_products:
+                top_ide = bundle.ide_report.ranked_products[0]
+                print(f"\n  {colors.BOLD}Top Relevant IDE Assistant:{colors.RESET} #{top_ide.rank} {top_ide.display_name} ({top_ide.score:.2f})")
+            if bundle.app_builder_report and bundle.app_builder_report.ranked_products:
+                top_b = bundle.app_builder_report.ranked_products[0]
+                print(f"  {colors.BOLD}Top Relevant App Builder:{colors.RESET}  #{top_b.rank} {top_b.display_name} ({top_b.score:.2f})")
+
             # ------------------------------------------------------------------
-            # Stage 6: Local Prompt Optimization
+            # Stage 6: Local Prompt Optimization (from Unified Workflow)
             # ------------------------------------------------------------------
             print(f"\n{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
             print(f"{colors.BOLD}[STAGE 3/6] LOCAL PROMPT OPTIMIZATION{colors.RESET}")
             print(f"{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
-            print(f"{colors.CYAN}Generating deterministic rule-based optimization (zero external API calls)...{colors.RESET}\n")
-
-            opt_res = prompt_optimizer.optimize_prompt(
-                prompt=prompt,
-                security_analysis=orig_analysis,
-                task_category=orig_report.task_classification.predicted_category,
-                user_clarification=user_clarification
-            )
+            print(f"{colors.CYAN}Deterministic rule-based optimization completed using task, scope, security & complexity (zero external API calls)...{colors.RESET}\n")
 
             print(f"{colors.BOLD}OPTIMIZATION SUMMARY:{colors.RESET}")
             print(f"  • Disclaimer: {colors.DIM}{opt_res.optimizer_disclaimer}{colors.RESET}")
@@ -1012,14 +818,12 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             print("└" + "─" * 78 + "┘")
 
             # ------------------------------------------------------------------
-            # Stage 7: Reanalyse Optimized Prompt
+            # Stage 7: Reanalyse Optimized Prompt (from Unified Workflow)
             # ------------------------------------------------------------------
             print(f"\n{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
             print(f"{colors.BOLD}[STAGE 4/6] OPTIMIZED PROMPT SECURITY RE-ANALYSIS{colors.RESET}")
             print(f"{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
-            print(f"{colors.CYAN}Re-evaluating optimized prompt with the same security classifier pipeline...{colors.RESET}\n")
-
-            opt_analysis = analyze_prompt(opt_res.optimized_prompt, analysis_mode="both")
+            print(f"{colors.CYAN}Post-optimization security classifier re-analysis summary...{colors.RESET}\n")
 
             def _extract_ctrl_names(ctrl_list: Any) -> Set[str]:
                 names: Set[str] = set()
@@ -1071,23 +875,14 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             print(f"\n  {colors.DIM}Verification Note: Declared mitigations in prompt instructions guide model generation, but static prompt analysis cannot prove an application is secure. Defense-in-depth and runtime verification remain essential.{colors.RESET}")
 
             # ------------------------------------------------------------------
-            # Stage 8: Recompare Models for Optimized Prompt
+            # Stage 8: Recompare Models for Optimized Prompt (from Unified Workflow)
             # ------------------------------------------------------------------
             print(f"\n{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
             print(f"{colors.BOLD}[STAGE 5/6] FOUNDATION MODEL RE-COMPARISON (OPTIMIZED PROMPT){colors.RESET}")
             print(f"{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
-            print(f"{colors.CYAN}Re-evaluating models with the optimized prompt using identical ranking parameters ({method.value.upper()}, {preset.value})...{colors.RESET}\n")
+            print(f"{colors.CYAN}Post-optimization model comparison results ({method.value.upper()}, {preset.value})...{colors.RESET}\n")
 
-            opt_report = comparison_engine.compare_prompt(
-                prompt=opt_res.optimized_prompt,
-                category=ProductCategory.FOUNDATION_MODEL,
-                method=method,
-                preset=preset,
-                model_ids=selected_ids,
-                include_preview=include_preview
-            )
-
-            opt_top = opt_report.ranked_models[0] if opt_report.ranked_models else None
+            opt_top = opt_report.ranked_models[0] if opt_report and opt_report.ranked_models else None
             opt_det = opt_report.model_details.get(opt_top.model_id) if opt_top else None
 
             if orig_top and opt_top:
@@ -2145,6 +1940,36 @@ def run_interactive_cli(colors: Colors) -> None:
             print(f"{colors.RED}[!] Invalid choice '{choice}'. Please select a number between 0 and 8.{colors.RESET}")
 
 
+def _print_unified_cli_report(prompt: str, scope_version: str, colors: Colors) -> None:
+    """Runs the shared unified workflow non-interactively and prints the consolidated report."""
+    from workflow_cli import format_consolidated_report, evaluate_scope_alignment
+    bundle = execute_unified_workflow(prompt, options=WorkflowOptions(scope_version=scope_version))
+    data = {
+        "prompt": prompt,
+        "masked_prompt": bundle.masked_prompt,
+        "selected_scope_id": bundle.selected_scope_id,
+        "selected_scope_display": bundle.selected_scope_display,
+        "scope_prediction": bundle.scope_prediction,
+        "scope_alignment": bundle.scope_alignment or evaluate_scope_alignment(
+            bundle.selected_scope_id, bundle.selected_scope_display, bundle.scope_prediction
+        ),
+        "core_analysis": bundle.orig_analysis,
+        "sensitive_data": bundle.orig_analysis.get("sensitive_data") or {},
+        "recommendations": bundle.recommendations,
+        "optimization": bundle.optimization_result,
+        "optimization_status": bundle.optimization_status,
+        "token_estimation": bundle.token_and_cost_estimates,
+        "before_after_comparison": bundle.before_after_comparison,
+    }
+    print(format_consolidated_report(
+        analysis_data=data,
+        comparison_report=bundle.orig_model_report,
+        colors=colors,
+        ide_comparison_report=bundle.ide_report,
+        app_builder_comparison_report=bundle.app_builder_report,
+    ))
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="PromptShield AI — Local Prompt Security & Model Recommendation Workspace."
@@ -2169,13 +1994,20 @@ def main():
     parser.add_argument(
         "--workflow", "-w",
         action="store_true",
-        help="Launch the unified end-to-end PromptShield AI workflow CLI directly."
+        help="Run the unified end-to-end Guardvane / PromptShield AI workflow."
+    )
+    parser.add_argument(
+        "--scope-version",
+        type=str,
+        default="v1",
+        choices=["v1", "v2"],
+        help="Implementation Scope Predictor version when running unified workflow (default: v1)."
     )
 
     args = parser.parse_args()
     colors = Colors(enabled=(not args.no_color and is_color_supported()))
 
-    if args.workflow:
+    if args.workflow and not args.file and args.prompt is None:
         from workflow_cli import run_workflow_cli
         sys.exit(run_workflow_cli(interactive=True))
 
@@ -2190,6 +2022,10 @@ def main():
             print(f"{colors.RED}Error: File is empty: {file_path}{colors.RESET}", file=sys.stderr)
             sys.exit(1)
 
+        if args.workflow:
+            _print_unified_cli_report(prompt, args.scope_version, colors)
+            sys.exit(0)
+
         print(get_banner(colors))
         print(f"Analyzing prompt from file: {file_path}...\n")
         result = analyze_prompt(prompt, analysis_mode="both")
@@ -2202,6 +2038,10 @@ def main():
         if not prompt:
             print(f"{colors.RED}Error: Provided prompt is empty or contains only whitespace.{colors.RESET}", file=sys.stderr)
             sys.exit(1)
+
+        if args.workflow:
+            _print_unified_cli_report(prompt, args.scope_version, colors)
+            sys.exit(0)
 
         print(get_banner(colors))
         print("Analyzing provided prompt...\n")

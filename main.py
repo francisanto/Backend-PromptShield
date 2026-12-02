@@ -6,9 +6,18 @@ from models.schemas import (
     ModelComparisonRequest,
     ModelComparisonResponse,
     ModelMetadataSchema,
-    ProductCategoryEnum
+    ProductCategoryEnum,
+    WorkflowRequest,
+    WorkflowResponse,
+    OptimizeRequest,
+    OptimizeResponse,
 )
 from analyzers.prompt_analyzer import analyze_prompt
+from analyzers.workflow_orchestrator import (
+    WorkflowOptions,
+    execute_unified_workflow,
+    run_optimize_operation,
+)
 from analyzers.model_comparison import (
     comparison_engine,
     registry,
@@ -19,7 +28,8 @@ from analyzers.model_comparison import (
     ProductAvailability,
     ModelMetadata,
     IDEProductMetadata,
-    AppBuilderMetadata
+    AppBuilderMetadata,
+    serialize_comparison_report,
 )
 
 app = FastAPI(
@@ -300,172 +310,86 @@ def compare_models_endpoint(req: ModelComparisonRequest):
         include_deprecated=bool(req.include_deprecated),
         include_preview=bool(req.include_preview)
     )
+    return serialize_comparison_report(report)
 
-    # 1. Format foundation model details if applicable
-    model_details_dict = {}
-    if report.model_details:
-        for mid, d in report.model_details.items():
-            model_details_dict[mid] = {
-                "model_id": d.model_id,
-                "display_name": d.display_name,
-                "provider": d.provider,
-                "context_window_tokens": d.context_window_tokens,
-                "token_count": d.token_count,
-                "token_count_method": d.token_count_method,
-                "is_exact_token_count": d.is_exact_token_count,
-                "estimated_output_tokens": d.estimated_output_tokens,
-                "cost_breakdown": {
-                    "input_tokens": d.cost_breakdown.input_tokens,
-                    "estimated_output_tokens": d.cost_breakdown.estimated_output_tokens,
-                    "input_cost_usd": d.cost_breakdown.input_cost_usd,
-                    "output_cost_usd": d.cost_breakdown.output_cost_usd,
-                    "total_estimated_cost_usd": d.cost_breakdown.total_estimated_cost_usd,
-                    "input_cost_per_m": d.cost_breakdown.input_cost_per_m,
-                    "output_cost_per_m": d.cost_breakdown.output_cost_per_m,
-                    "pricing_effective_date": d.cost_breakdown.pricing_effective_date,
-                    "currency": d.cost_breakdown.currency,
-                    "pricing_status": d.cost_breakdown.pricing_status,
-                    "is_estimate": getattr(d.cost_breakdown, "is_estimate", True),
-                    "cached_input_tokens": getattr(d.cost_breakdown, "cached_input_tokens", 0),
-                    "cached_input_cost_per_m": getattr(d.cost_breakdown, "cached_input_cost_per_m", None),
-                    "cached_input_cost_usd": getattr(d.cost_breakdown, "cached_input_cost_usd", None),
-                    "long_context_applied": getattr(d.cost_breakdown, "long_context_applied", False),
-                    "long_context_threshold_tokens": getattr(d.cost_breakdown, "long_context_threshold_tokens", None),
-                    "active_rate_tier": getattr(d.cost_breakdown, "active_rate_tier", "standard"),
-                    "pricing_source_url": getattr(d.cost_breakdown, "pricing_source_url", ""),
-                    "thinking_tokens_note": getattr(d.cost_breakdown, "thinking_tokens_note", ""),
-                    "assumptions": getattr(d.cost_breakdown, "assumptions", []),
-                    "limitations": getattr(d.cost_breakdown, "limitations", []),
-                },
-                "suitability_score": d.suitability_score,
-                "capabilities": d.capabilities,
-                "strengths": d.strengths,
-                "provenance": d.provenance,
-                "lifecycle_status": d.lifecycle_status,
-                "source_url": d.source_url,
-                "verification_date": d.verification_date,
-                "last_audit_date": getattr(d, "last_audit_date", "2026-12-02"),
-                "unverified_fields": getattr(d, "unverified_fields", []),
-                "token_count_confidence": getattr(d, "token_count_confidence", None),
-                "token_count_disclaimer": getattr(d, "token_count_disclaimer", ""),
-                "token_fallback_used": getattr(d, "token_fallback_used", False),
-                "token_error_message": getattr(d, "token_error_message", None),
-                "official_api_method": getattr(d, "official_api_method", ""),
-                "output_token_source": getattr(d, "output_token_source", "heuristic_rule_estimate"),
-            }
 
-    ranked_models_list = []
-    if report.ranked_models:
-        for rm in report.ranked_models:
-            ranked_models_list.append({
-                "rank": rm.rank,
-                "model_id": rm.model_id,
-                "display_name": rm.display_name,
-                "provider": rm.provider,
-                "score": rm.score,
-                "suitability_score": rm.suitability_score,
-                "estimated_cost_usd": rm.estimated_cost_usd,
-                "token_count": rm.token_count,
-                "token_count_provenance": rm.token_count_provenance,
-                "latency_status": rm.latency_status,
-                "benchmark_status": rm.benchmark_status,
-                "reasoning": rm.reasoning,
-                "lifecycle_status": rm.lifecycle_status,
-                "score_type": getattr(rm, "score_type", "heuristic_recommendation_score"),
-                "score_basis": getattr(rm, "score_basis", "heuristic_mcdm_composite"),
-                "score_breakdown": getattr(rm, "score_breakdown", {}),
-                "score_disclaimer": getattr(rm, "score_disclaimer", None),
-                "token_count_method": getattr(rm, "token_count_method", "exact"),
-                "token_count_confidence": getattr(rm, "token_count_confidence", None),
-                "token_count_disclaimer": getattr(rm, "token_count_disclaimer", None)
-            })
+# ---------------------------------------------------------------------------
+# Unified Workflow & Optimization Endpoints (Reusing Shared Orchestrator)
+# ---------------------------------------------------------------------------
 
-    # 2. Format product details if applicable
-    product_details_dict = None
-    if report.product_details:
-        product_details_dict = {}
-        for pid, pd in report.product_details.items():
-            product_details_dict[pid] = {
-                "product_id": pd.product_id,
-                "display_name": pd.display_name,
-                "vendor": pd.vendor,
-                "category": pd.category,
-                "availability": pd.availability,
-                "pricing_tier_summary": pd.pricing_tier_summary,
-                "pricing_model": pd.pricing_model,
-                "free_tier": pd.free_tier,
-                "paid_tiers": pd.paid_tiers,
-                "key_capabilities": pd.key_capabilities,
-                "context_or_stack_details": pd.context_or_stack_details,
-                "privacy_or_limitations": pd.privacy_or_limitations,
-                "description": pd.description,
-                "source_url": pd.source_url,
-                "verification_date": pd.verification_date,
-                "last_audit_date": getattr(pd, "last_audit_date", "2026-12-02"),
-                "unverified_fields": getattr(pd, "unverified_fields", []),
-                "score_basis": getattr(pd, "score_basis", "manual_rubric_heuristic_evaluation"),
-                "provenance": pd.provenance
-            }
+@app.post("/workflow", response_model=WorkflowResponse)
+def unified_workflow_endpoint(req: WorkflowRequest):
+    """
+    Executes the complete offline Guardvane / PromptShield AI workflow through the
+    shared backend orchestrator:
+    sensitive-data scan, prompt security, application risks, task classification,
+    implementation scope (V1 default / selectable V2), complexity & requirements,
+    foundation model + relevant IDE/App Builder comparisons, deterministic optimization,
+    post-optimization re-analysis, and before/after delta reporting.
+    """
+    mode = req.analysis_mode.value if hasattr(req.analysis_mode, "value") else str(req.analysis_mode)
+    method_val = req.method.value if hasattr(req.method, "value") else str(req.method)
+    try:
+        method = RankingMethod(method_val)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported ranking method '{method_val}'. Valid: weighted_sum, topsis.",
+        )
 
-    ranked_products_list = None
-    if report.ranked_products:
-        ranked_products_list = [
-            {
-                "rank": rp.rank,
-                "product_id": rp.product_id,
-                "display_name": rp.display_name,
-                "vendor": rp.vendor,
-                "category": rp.category,
-                "score": rp.score,
-                "availability": rp.availability,
-                "pricing_summary": rp.pricing_summary,
-                "key_strengths": rp.key_strengths,
-                "reasoning": rp.reasoning,
-                "supported_models_or_stacks": rp.supported_models_or_stacks,
-                "source_url": rp.source_url,
-                "verification_date": rp.verification_date,
-                "score_type": getattr(rp, "score_type", "heuristic_recommendation_score"),
-                "score_basis": getattr(rp, "score_basis", "manual_rubric_heuristic_evaluation"),
-                "score_breakdown": getattr(rp, "score_breakdown", {}),
-                "score_disclaimer": getattr(rp, "score_disclaimer", None)
-            }
-            for rp in report.ranked_products
-        ]
+    if req.selected_model_id and registry.get_foundation_model(req.selected_model_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Selected model '{req.selected_model_id}' not found in foundation model registry.",
+        )
 
-    return {
-        "status": "success",
-        "category": report.category,
-        "prompt_text": report.prompt_text,
-        "prompt_features": {
-            "char_length": report.prompt_features.char_length,
-            "word_count": report.prompt_features.word_count,
-            "line_count": report.prompt_features.line_count,
-            "code_proportion": report.prompt_features.code_proportion,
-            "has_code_block": report.prompt_features.has_code_block,
-            "complexity_score": report.prompt_features.complexity_score,
-            "technical_keyword_density": report.prompt_features.technical_keyword_density,
-            "security_sensitivity": report.prompt_features.security_sensitivity,
-            "estimated_output_tokens": report.prompt_features.estimated_output_tokens,
-            "detected_indicators": report.prompt_features.detected_indicators,
-            "output_token_estimation_method": getattr(report.prompt_features, "output_token_estimation_method", "heuristic_rule_estimate"),
-            "output_token_assumptions": getattr(report.prompt_features, "output_token_assumptions", []),
-            "output_token_limitations": getattr(report.prompt_features, "output_token_limitations", []),
-        },
-        "task_classification": {
-            "predicted_category": report.task_classification.predicted_category,
-            "confidence": report.task_classification.confidence,
-            "category_probabilities": report.task_classification.category_probabilities,
-            "model_source": report.task_classification.model_source,
-            "is_low_confidence": report.task_classification.is_low_confidence,
-            "top_categories": report.task_classification.top_categories,
-            "confidence_status": report.task_classification.confidence_status
-        },
-        "ranking_method": report.ranking_method,
-        "ranking_preset": report.ranking_preset,
-        "applied_weights": report.applied_weights,
-        "ranked_models": ranked_models_list,
-        "model_details": model_details_dict,
-        "ranked_products": ranked_products_list,
-        "product_details": product_details_dict,
-        "provenance_declarations": report.provenance_declarations
-    }
+    try:
+        opts = WorkflowOptions(
+            analysis_mode=mode,
+            selected_scope_id=req.selected_scope_id,
+            selected_scope_display=(
+                req.selected_scope_id.replace("_", " ").title() if req.selected_scope_id else None
+            ),
+            scope_version=req.scope_version or "v1",
+            user_clarification=req.user_clarification,
+            ranking_method=method,
+            ranking_preset=req.preset or "balanced",
+            custom_weights=req.custom_weights,
+            model_ids=req.models,
+            ide_ids=req.ide_ids,
+            app_builder_ids=req.app_builder_ids,
+            expected_output_tokens=req.expected_output_tokens,
+            include_deprecated=bool(req.include_deprecated),
+            include_preview=bool(req.include_preview),
+            include_foundation_models=True if req.include_foundation_models is None else bool(req.include_foundation_models),
+            include_ide_comparison=req.include_ide_comparison,
+            include_app_builder_comparison=req.include_app_builder_comparison,
+            selected_model_id=req.selected_model_id,
+        )
+        result = execute_unified_workflow(prompt=req.prompt, options=opts)
+        return result.to_dict()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/optimize", response_model=OptimizeResponse)
+def optimize_prompt_endpoint(req: OptimizeRequest):
+    """
+    Runs security analysis, implementation scope prediction, deterministic prompt optimization,
+    post-optimization re-analysis, and active-model token/cost deltas through the shared orchestrator.
+    """
+    if req.selected_model_id and registry.get_foundation_model(req.selected_model_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Selected model '{req.selected_model_id}' not found in foundation model registry.",
+        )
+    try:
+        return run_optimize_operation(
+            prompt=req.prompt,
+            scope_version=req.scope_version or "v1",
+            task_category=req.task_category,
+            user_clarification=req.user_clarification,
+            selected_model_id=req.selected_model_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
