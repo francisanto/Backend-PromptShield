@@ -286,4 +286,3 @@ Every model section emitted by `training/evaluate_models.py` will include:
    - Retrain Application Risk model and verify `path_traversal` F1 > `0`, all end-to-end & UI tests passing.
 6. **Step 6 — Task Classifier Candidate Trial / Promotion Decision (After V5/Eval-180 Review):**
    - Benchmark V1 vs V4 vs (if approved) V5 on both frozen `48`-row test set and human-verified `180`-row independent eval set via `training/evaluate_models.py` before deciding production promotion.
-
