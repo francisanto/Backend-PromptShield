@@ -1,1 +1,0 @@
-manifests/security_labeling_policy.md
