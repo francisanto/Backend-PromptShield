@@ -27,6 +27,8 @@ import re
 from typing import Dict, List, Optional, Set, Tuple
 import joblib
 
+from analyzers.security_controls_extractor import NEGATION_CLAUSE_REGEX
+
 
 TARGET_DOMAINS: List[str] = [
     "frontend_ui_styling",
@@ -93,18 +95,18 @@ DOMAIN_PATTERNS: Dict[str, List[Tuple[str, float, re.Pattern]]] = {
         ("full_stack_terms", 0.55, re.compile(r"\b(full[\s-]?stack|fullstack|end-to-end web app)\b", re.IGNORECASE)),
     ],
     "api_development": [
-        ("api_endpoints", 0.45, re.compile(r"\b(api endpoint|endpoint|endpoints|rest api|restful|graphql|route|routes|router|controller)\b", re.IGNORECASE)),
+        ("api_endpoints", 0.45, re.compile(r"\b(api endpoints?|endpoints?|rest api|restful|graphql|routes?|router|controller|crud|\bapis\b|\bapi\b(?![\s_-]*(?:keys?|tokens?|secrets?|integrations?|clients?|calls?|requests?|docs?|documentation)))\b", re.IGNORECASE)),
         ("http_methods", 0.40, re.compile(r"\b(http get|http post|http put|http delete|crud endpoint|webhook|webhooks|json payload)\b", re.IGNORECASE)),
         ("api_frameworks", 0.40, re.compile(r"\b(fastapi|express(?:js)?|koa|nest(?:js)?|flask endpoint|django rest framework|drf)\b", re.IGNORECASE)),
     ],
     "backend_development": [
         ("backend_servers", 0.45, re.compile(r"\b(backend|server-side|server logic|on the server|microservice|microservices|service layer|background worker|celery|message queue|rabbitmq|kafka|worker|async)\b", re.IGNORECASE)),
         ("server_commands", 0.45, re.compile(r"\b(shell command|system command|bash script|server command|execute.*command|run.*command on server)\b", re.IGNORECASE)),
-        ("server_auth", 0.35, re.compile(r"\b(session management|jwt authentication|oauth2|server session|password hashing|bcrypt|argon2)\b", re.IGNORECASE)),
+        ("server_auth", 0.35, re.compile(r"\b(session management|jwt(?:\s+authentication)?|oauth2|server session|password hashing|bcrypt|argon2|authentication\s+(?:api|service|endpoint|system))\b", re.IGNORECASE)),
         ("backend_runtimes", 0.35, re.compile(r"\b(django|spring boot|ruby on rails|asp\.net|golang server|rust backend)\b", re.IGNORECASE)),
     ],
     "database_development": [
-        ("sql_engines", 0.45, re.compile(r"\b(sql|postgresql|postgres|mysql|sqlite|mariadb|oracle db|sql server)\b", re.IGNORECASE)),
+        ("sql_engines", 0.45, re.compile(r"\b(sql\b(?!\s*injection)|postgresql|postgres|mysql|sqlite|mariadb|oracle db|sql server)\b", re.IGNORECASE)),
         ("nosql_engines", 0.40, re.compile(r"\b(mongodb|redis|cassandra|dynamodb|firestore|couchdb)\b", re.IGNORECASE)),
         ("database_operations", 0.40, re.compile(r"\b(database integration|database schema|migration|migrations|table|queries|querying|orm|sqlalchemy|prisma|drizzle)\b", re.IGNORECASE)),
     ],
@@ -229,17 +231,43 @@ class LocalTaskClassifier:
             except Exception:
                 ml_probs = {}
 
-        # Step 2: Extract domain scores using lightweight patterns
+        # Step 2: Strip negated clauses so excluded features (e.g., "No backend or database")
+        # and defensive prevention phrases inside build specs do not hijack primary domain selection.
+        positive_text = NEGATION_CLAUSE_REGEX.sub(" ", text)
+        defensive_control_phrase_regex = re.compile(
+            r"\b(?:sql\s+injection|sqli|xss|cross[- ]site\s+scripting|csrf|ssrf|idor|command\s+injection|path\s+traversal)\s+(?:prevention|protection|mitigation|defense)\b",
+            re.IGNORECASE,
+        )
+        is_security_review = bool(
+            re.search(r"\b(audit|pentest|threat model|security review|check for vulnerabilities|find bugs|analyze security)\b", positive_text, re.IGNORECASE)
+        )
+        security_match_text = positive_text if is_security_review else defensive_control_phrase_regex.sub(" ", positive_text)
+
         domain_evidence: Dict[str, float] = {}
         for domain, patterns in DOMAIN_PATTERNS.items():
+            target_text = security_match_text if domain == "security_analysis" else positive_text
             score = 0.0
             for name, weight, pat in patterns:
-                if pat.search(text):
+                if pat.search(target_text):
                     score += weight
             if score > 0:
                 domain_evidence[domain] = min(0.95, round(score, 3))
 
-        # Check for mixed full-stack characteristics across distinct domains:
+        # Distinguish build-with-database from database-first architecture:
+        # e.g., "Build a FastAPI CRUD/Auth API with PostgreSQL using SQLAlchemy" has API as primary intent and DB as supporting layer.
+        is_explicit_api_build = bool(
+            re.search(r"^\s*(?:build|create|develop|design|implement|write)\s+(?:a|an)\s+(?:[a-z0-9_-]+\s+){0,4}?\b(?:rest\s+)?api\b", positive_text, re.IGNORECASE)
+            or re.search(r"\b(?:authentication|auth|upload|crud)\s+api\b", positive_text, re.IGNORECASE)
+        )
+        if is_explicit_api_build and "api_development" in domain_evidence:
+            api_score = domain_evidence["api_development"]
+            db_score = domain_evidence.get("database_development", 0.0)
+            if db_score >= api_score:
+                # Keep database_development as recognized secondary domain slightly below api_development
+                domain_evidence["api_development"] = min(0.95, round(max(api_score, db_score), 3))
+                domain_evidence["database_development"] = round(min(db_score, max(0.45, domain_evidence["api_development"] - 0.15)), 3)
+
+        # Check for mixed full-stack characteristics across distinct non-negated domains:
         frontend_subdomains = {"frontend_ui_styling", "frontend_component_modification", "frontend_functionality"}
         backend_subdomains = {"backend_development", "api_development", "database_development"}
 
@@ -254,17 +282,13 @@ class LocalTaskClassifier:
             )
             domain_evidence["full_stack_development"] = min(0.98, domain_evidence["full_stack_development"])
 
-        # Determine if prompt is primarily security audit/analysis
-        is_security_review = False
-        if re.search(r"\b(audit|pentest|threat model|security review|check for vulnerabilities|find bugs|analyze security)\b", text, re.IGNORECASE):
-            is_security_review = True
+        if is_security_review:
             domain_evidence["security_analysis"] = 0.92
 
-        # Step 3: Synthesize hybrid domain decision
+        # Step 3: Synthesize hybrid domain decision (prevent weak regex cues < 0.40 from bypassing strong ML signals)
         sorted_domains = sorted(domain_evidence.items(), key=lambda x: x[1], reverse=True)
         detected_domains = [d[0] for d in sorted_domains]
 
-        # A task is genuinely mixed if it crosses major domain boundaries (e.g. frontend + backend)
         is_mixed = (
             (has_frontend and has_backend)
             or ((has_frontend or has_backend) and (has_security or has_data))
@@ -274,27 +298,46 @@ class LocalTaskClassifier:
         primary_domain = "unknown"
         confidence = 0.50
 
+        ml_code_p = ml_probs.get("code_generation", 0.0)
+        ml_sec_p = ml_probs.get("security_analysis", 0.0)
+        ml_data_p = ml_probs.get("data_analysis", 0.0)
+
         if is_security_review:
             primary_domain = "security_analysis"
-            confidence = domain_evidence.get("security_analysis", 0.90)
+            confidence = max(domain_evidence.get("security_analysis", 0.90), round(ml_sec_p, 3))
         elif "full_stack_development" in domain_evidence:
             primary_domain = "full_stack_development"
             confidence = domain_evidence["full_stack_development"]
         elif sorted_domains:
-            # Check specific single-domain matches
             top_dom, top_score = sorted_domains[0]
-            if top_score >= 0.30:
-                primary_domain = top_dom
-                confidence = top_score
-            elif ml_probs.get("data_analysis", 0) > 0.45:
-                primary_domain = "data_analysis"
-                confidence = ml_probs["data_analysis"]
-            elif ml_probs.get("code_generation", 0) > 0.50:
-                primary_domain = "backend_development"
-                confidence = ml_probs["code_generation"]
+            # Weak single-cue match (< 0.40): allow strong ML prediction (>= 0.55) to win rather than bypassing ML
+            if top_score < 0.40 and ml_probs and tfidf_nnz >= 2:
+                if ml_data_p >= 0.55 and top_dom != "data_analysis":
+                    primary_domain = "data_analysis"
+                    confidence = round(ml_data_p, 3)
+                elif ml_sec_p >= 0.60 and top_dom != "security_analysis":
+                    primary_domain = "security_analysis"
+                    confidence = round(ml_sec_p, 3)
+                elif ml_code_p >= 0.65 and top_dom not in CODING_DOMAINS:
+                    primary_domain = "backend_development"
+                    confidence = round(ml_code_p, 3)
+                else:
+                    primary_domain = top_dom
+                    confidence = top_score
             else:
                 primary_domain = top_dom
-                confidence = top_score
+                # Calibrate domain score lightly with ML alignment when the ML classifier is loaded
+                if ml_probs:
+                    if top_dom in CODING_DOMAINS:
+                        confidence = round(min(0.98, max(top_score, 0.70 * top_score + 0.30 * max(ml_code_p, 0.30))), 3)
+                    elif top_dom == "security_analysis":
+                        confidence = round(min(0.98, max(top_score, 0.75 * top_score + 0.25 * ml_sec_p)), 3)
+                    elif top_dom == "data_analysis":
+                        confidence = round(min(0.98, max(top_score, 0.75 * top_score + 0.25 * ml_data_p)), 3)
+                    else:
+                        confidence = top_score
+                else:
+                    confidence = top_score
         elif ml_probs:
             # Fallback on ML model categories when no regex domain matched;
             # guard against near-OOV intercept predictions (tfidf_nnz < 2).
