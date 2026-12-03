@@ -12,6 +12,7 @@ import joblib
 from analyzers.prompt_security_analyzer import analyze_prompt_security
 from analyzers.sensitive_data_detector import detect_sensitive_data
 from analyzers.security_controls_extractor import (
+    NEGATION_CLAUSE_REGEX,
     extract_attack_surfaces,
     extract_declared_negations,
     extract_security_controls,
@@ -117,7 +118,11 @@ def _extract_label_probabilities(
     return probs_dict
 
 
-def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -> Dict[str, Any]:
+def analyze_application_risks(
+    prompt: str,
+    task_version: Optional[str] = None,
+    precomputed_task_res: Optional[Any] = None,
+) -> Dict[str, Any]:
     """
     Infers potential application security risks using the Application Risk Model,
     augmented with:
@@ -240,13 +245,27 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             raw_detected_set.add(r)
             rule_detected_set.add(r)
 
-        # C. Unparameterized SQL Database Queries
-        if re.search(r"\b(?:sql|query|queries|database|db|postgres(?:ql)?|mysql|sqlite|select\s+.*?\s+from|insert\s+into|update\s+.*?\s+set|delete\s+from)\b.*?\b(?:unparameteriz\w+|without parameteriz\w+|raw sql|concatenat\w+|string format\w*|f['\"])\b|\b(?:unparameteriz\w+|without parameteriz\w+|raw sql|concatenat\w+|string format\w*|f['\"])\b.*?\b(?:sql|query|queries|database|db|postgres(?:ql)?|mysql|select\s+.*?\s+from|insert\s+into)\b", prompt, re.IGNORECASE):
+        # C. Unparameterized SQL Database Queries (ignore negative/defensive prohibitions like "avoid string concatenation")
+        _SQLI_RULE_REGEX = re.compile(
+            r"\b(?:sql|query|queries|database|db|postgres(?:ql)?|mysql|sqlite|select\s+.*?\s+from|insert\s+into|update\s+.*?\s+set|delete\s+from)\b.*?\b(?:unparameteriz\w+|without parameteriz\w+|raw sql|concatenat\w+|string format\w*|f['\"])\b|"
+            r"\b(?:unparameteriz\w+|without parameteriz\w+|raw sql|concatenat\w+|string format\w*|f['\"])\b.*?\b(?:sql|query|queries|database|db|postgres(?:ql)?|mysql|select\s+.*?\s+from|insert\s+into)\b",
+            re.IGNORECASE,
+        )
+        _PROHIBITED_UNSAFE_REGEX = re.compile(
+            r"\b(?:avoid|strictly avoid|never|do not|don't|must not|prohibit\w*|prevent\w*|disallowed?|stop|instead\s+of|rather\s+than)\s+(?:using\s+|writing\s+|raw\s+)?(?:string concatenation|raw formatting|raw sql|unparameterized|sql concatenation)",
+            re.IGNORECASE,
+        )
+        sqli_rule_match = _SQLI_RULE_REGEX.search(prompt)
+        if sqli_rule_match and not _PROHIBITED_UNSAFE_REGEX.search(sqli_rule_match.group(0)):
             raw_detected_set.add("sqli")
             rule_detected_set.add("sqli")
 
         # D. Unprotected Login / User Authentication without declared controls
-        if re.search(r"\b(login(?:\s*(?:page|form|screen|view|component|endpoint))?|user authentication|authenticate users)\b", prompt, re.IGNORECASE):
+        if re.search(
+            r"\b(login(?:\s*(?:page|form|screen|view|component|endpoint|api))?|user authentication|authenticate users|authentication\s+(?:api|endpoint|service|system|backend|server|flow))\b",
+            prompt,
+            re.IGNORECASE,
+        ):
             is_login_negated = any(n.get("feature") == "login" for n in declared_negations)
             is_db_negated = any(n.get("feature") == "database" for n in declared_negations)
             if not is_login_negated:
@@ -254,7 +273,8 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
                 if not has_auth_controls:
                     raw_detected_set.add("auth_weakness")
                     rule_detected_set.add("auth_weakness")
-                if not is_db_negated and re.search(r"\b(sql|database|db|postgres|mysql)\b", prompt, re.IGNORECASE):
+                has_sqli_controls = any(c["id"] == "parameterized_queries" for c in declared_controls)
+                if not is_db_negated and not has_sqli_controls and re.search(r"\b(sql|database|db|postgres(?:ql)?|mysql|sqlite)\b", prompt, re.IGNORECASE):
                     raw_detected_set.add("sqli")
                     rule_detected_set.add("sqli")
 
@@ -274,7 +294,7 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             r"\b(?:accepts?|takes?|user[- ]supplied|arbitrary|user[- ]provided|any)\b.*?\b(?:target\s+)?urls?\b.*?\b(?:fetch\w*|curl|proxy|request\w*|download\w*)\b|"
             r"\b(?:fetch\w*|curl|proxy|request\w*|download\w*)\s+.*?\b(?:arbitrary|user[- ]supplied|user[- ]provided|any)\b.*?\b(?:target\s+)?urls?\b|"
             r"\b(?:http\s+(?:post|get)\s+requests?\s+to\s+arbitrary\s+urls?)\b|"
-            r"\b(?:without\s+(?:url\s+|domain\s+|destination\s+)?(?:validation|allowlist\w*|whitelist\w*|restriction\w*))\b",
+            r"\b(?:without\s+(?:url|domain|destination|egress|ip|host)\s+(?:validation|allowlist\w*|whitelist\w*|restriction\w*))\b",
             prompt, re.IGNORECASE
         ):
             raw_detected_set.add("ssrf")
@@ -312,14 +332,18 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
                 rule_detected_set.add("authz_weakness")
 
         # 4. Context-Aware Scoping for Pure Frontend Styling & Cosmetic Component Changes
-        clf = get_task_classifier(task_version) if task_version is not None else task_classifier
-        task_res = clf.classify_task(prompt)
+        if precomputed_task_res is not None:
+            task_res = precomputed_task_res
+        else:
+            clf = get_task_classifier(task_version)
+            task_res = clf.classify_task(prompt)
         primary_domain = task_res.primary_domain
 
         frontend_subdomains = {"frontend_ui_styling", "frontend_component_modification", "frontend_functionality"}
+        positive_prompt_text = NEGATION_CLAUSE_REGEX.sub(" ", prompt)
         has_backend_channels = bool(re.search(
             r"\b(sql|database|postgres(?:ql)?|mysql|mongodb|endpoint|fastapi|express|rest\s*api|server|worker|celery|shell|bash|exec|upload|download|disk|webhook|curl|fetch|http\s*request)\b",
-            prompt,
+            positive_prompt_text,
             re.IGNORECASE
         ))
         is_frontend_only = (
@@ -357,6 +381,14 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
         # Spurious model_extraction suppression on standard REST API prompts lacking any ML/AI models
         if "model_extraction" in raw_detected_set and not re.search(r"\b(model|ml|ai|llm|neural|inference|weights|classifier|distill|stealing)\b", prompt, re.IGNORECASE):
             raw_detected_set.discard("model_extraction")
+
+        # Spurious ai_tool_risk suppression on standard web/API prompts lacking AI agent or tool-execution cues
+        if "ai_tool_risk" in raw_detected_set and not re.search(
+            r"\b(agent|agents|tool\s*call\w*|function\s*call\w*|mcp|llm|ai\s+(?:assistant|agent|tool|workflow)|langchain|autogen|crewai|autonomous)\b",
+            prompt,
+            re.IGNORECASE,
+        ):
+            raw_detected_set.discard("ai_tool_risk")
 
         # Spurious SSRF suppression when prompt contains no outbound URL, webhook, or remote network request cues
         if "ssrf" in raw_detected_set:
@@ -484,7 +516,7 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
                 r"\b(?:accepts?|takes?|user[- ]supplied|arbitrary|user[- ]provided|any)\b.*?\b(?:target\s+)?urls?\b.*?\b(?:fetch\w*|curl|proxy|request\w*|download\w*)\b|"
                 r"\b(?:fetch\w*|curl|proxy|request\w*|download\w*)\s+.*?\b(?:arbitrary|user[- ]supplied|user[- ]provided|any)\b.*?\b(?:target\s+)?urls?\b|"
                 r"\b(?:http\s+(?:post|get)\s+requests?\s+to\s+arbitrary\s+urls?)\b|"
-                r"\b(?:without\s+(?:url\s+|domain\s+|destination\s+)?(?:validation|allowlist\w*|whitelist\w*|restriction\w*))\b",
+                r"\b(?:without\s+(?:url|domain|destination|egress|ip|host)\s+(?:validation|allowlist\w*|whitelist\w*|restriction\w*))\b",
                 prompt, re.IGNORECASE
             ):
                 risk_evidence[risk] = {
@@ -507,7 +539,7 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
                     "evidence_tier": "confirmed_vulnerability",
                     "description": "Explicit instruction to expose, log, hardcode, or disclose sensitive credentials/tokens."
                 }
-            elif risk == "auth_weakness" and re.search(r"\b(login(?:\s*(?:page|form|screen|view|component|endpoint|api))?|user authentication)\b", prompt, re.IGNORECASE) and not declared_controls:
+            elif risk == "auth_weakness" and re.search(r"\b(login(?:\s*(?:page|form|screen|view|component|endpoint|api))?|user authentication|authentication\s+(?:api|endpoint|service|system|backend|server|flow))\b", prompt, re.IGNORECASE) and not any(c["id"] in {"password_hashing", "mfa", "secure_sessions", "preserved_authentication"} for c in declared_controls):
                 risk_evidence[risk] = {
                     "evidence_tier": "potential_attack_surface",
                     "description": "Authentication endpoint requested without declared security controls. Insufficient information to confirm a vulnerability; MFA and specific hashing algorithms are not universally mandatory."
@@ -522,7 +554,14 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
         detected_risk_candidates = list(active_risks)
         confirmed_vulnerabilities = sorted([r for r, ev in risk_evidence.items() if ev.get("evidence_tier") == "confirmed_vulnerability"])
         potential_attack_surfaces = sorted([r for r, ev in risk_evidence.items() if ev.get("evidence_tier") == "potential_attack_surface"])
-        missing_security_controls = sorted([r for r, ev in risk_evidence.items() if ev.get("evidence_tier") == "missing_security_control"])
+        surface_missing_controls: List[str] = []
+        for s in attack_surfaces:
+            if s.get("status") == "active_surface":
+                for cid in s.get("missing_controls_in_spec", []):
+                    if cid not in surface_missing_controls:
+                        surface_missing_controls.append(cid)
+        evidence_missing = [r for r, ev in risk_evidence.items() if ev.get("evidence_tier") == "missing_security_control"]
+        missing_security_controls = list(dict.fromkeys(surface_missing_controls + evidence_missing))
         mitigated_risks = sorted(list(mitigated_surfaces.keys()))
         unmitigated_risks = [r for r in active_risks if r not in mitigated_surfaces]
         insufficient_information = sorted([
@@ -882,7 +921,17 @@ def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, 
                     "guidance": meta["recommendation"],
                 })
 
-        if not detected_risks:
+        active_attack_surfaces = [
+            s for s in (app_risk.get("attack_surfaces") or [])
+            if isinstance(s, dict) and s.get("status") == "active_surface"
+        ]
+        missing_surface_controls: List[str] = []
+        for s in active_attack_surfaces:
+            for cid in s.get("missing_controls_in_spec", []):
+                if cid not in missing_surface_controls:
+                    missing_surface_controls.append(cid)
+
+        if not detected_risks and not active_attack_surfaces:
             recommendations.append({
                 "priority": "INFORMATIONAL",
                 "category": "Application Architecture",
@@ -892,6 +941,29 @@ def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, 
                     "Regularly audit your codebase against the OWASP Top 10 as additional features are introduced."
                 ),
             })
+        elif not unmitigated_surfaces and active_attack_surfaces:
+            surface_names = ", ".join(s.get("name", s.get("id", "surface")) for s in active_attack_surfaces[:4])
+            if missing_surface_controls:
+                readable_missing = ", ".join(c.replace("_", " ") for c in missing_surface_controls[:6])
+                recommendations.append({
+                    "priority": "MEDIUM",
+                    "category": "Application Hardening",
+                    "title": f"Implement missing security controls for active attack surfaces ({len(active_attack_surfaces)} surface(s))",
+                    "guidance": (
+                        f"Active attack surfaces identified ({surface_names}), with controls absent from the specification: "
+                        f"{readable_missing}. Ensure each surface enforces appropriate server-side controls."
+                    ),
+                })
+            elif not mitigated_surfaces:
+                recommendations.append({
+                    "priority": "INFORMATIONAL",
+                    "category": "Residual Risk Audit",
+                    "title": f"Active application attack surfaces covered by declared controls ({len(active_attack_surfaces)} surface(s))",
+                    "guidance": (
+                        f"Active attack surfaces identified ({surface_names}) with corresponding security controls stated in the prompt. "
+                        "Verify control implementation, parameter strength, and edge cases during code review."
+                    ),
+                })
 
     elif app_status in {"model_unavailable", "error"}:
         recommendations.append({
@@ -911,6 +983,7 @@ def analyze_prompt(
     prompt: str,
     analysis_mode: str = "both",
     task_version: Optional[str] = None,
+    precomputed_task_res: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """
     Unified analysis endpoint handler.
@@ -926,8 +999,11 @@ def analyze_prompt(
     if mode not in {"prompt_security", "application_risk", "both"}:
         mode = "both"
 
-    clf = get_task_classifier(task_version) if task_version is not None else task_classifier
-    task_res = clf.classify_task(prompt)
+    if precomputed_task_res is not None:
+        task_res = precomputed_task_res
+    else:
+        clf = get_task_classifier(task_version)
+        task_res = clf.classify_task(prompt)
 
     result: Dict[str, Any] = {
         "prompt": prompt,
@@ -966,7 +1042,11 @@ def analyze_prompt(
 
     # 2. Application Risk Analysis
     if mode in {"application_risk", "both"}:
-        app_risk_result = analyze_application_risks(prompt, task_version=task_version)
+        app_risk_result = analyze_application_risks(
+            prompt,
+            task_version=task_version,
+            precomputed_task_res=task_res,
+        )
     else:
         app_risk_result = {
             "status": "skipped",
