@@ -18,12 +18,11 @@ A complete interactive terminal interface integrating:
 5. Consolidated Terminal Report with readable tables, severity indicators, and ANSI styling
 """
 
-import math
+import argparse
 import os
-import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple
 
 # Ensure repository root is on sys.path
 REPO_ROOT = Path(__file__).resolve().parent
@@ -31,31 +30,17 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 # Project Component Imports
-from analyzers.prompt_analyzer import (
-    analyze_prompt,
-    analyze_application_risks,
-    RISK_METADATA,
-    generate_recommendations,
-)
-from analyzers.prompt_security_analyzer import analyze_prompt_security
-from analyzers.sensitive_data_detector import (
-    detect_sensitive_data,
-    mask_sensitive_text,
-    PATTERNS,
-    redact_secret,
-)
-from analyzers.model_comparison.task_classifier import task_classifier
+from analyzers.prompt_analyzer import RISK_METADATA
+from analyzers.sensitive_data_detector import detect_sensitive_data
+from analyzers.model_comparison.task_classifier import get_task_classifier, task_classifier
 from analyzers.model_comparison.engine import comparison_engine, ModelComparisonReport
 from analyzers.model_comparison.registry import ProductCategory, registry
-from analyzers.ide_comparison.engine import ide_comparison_engine
-from analyzers.model_comparison.ranker import RankingMethod, RankingPreset
-from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
-from analyzers.prompt_optimizer import prompt_optimizer, OptimizationResult
+from analyzers.model_comparison.ranker import RankingPreset
+from analyzers.prompt_optimizer import OptimizationResult
 from analyzers.implementation_scope_predictor import (
     scope_predictor,
     get_scope_predictor,
     ScopePredictionResult,
-    RequirementPrediction,
 )
 from analyzers.workflow_orchestrator import (
     WorkflowOptions,
@@ -233,7 +218,15 @@ def display_scope_check_results(
 
     cat_str = getattr(task_category, "predicted_category", str(task_category))
     cat_disp = cat_str.replace("_", " ").title()
-    print(f"  • {colors.BOLD}Inferred Domain:{colors.RESET}        {cat_disp}")
+    tc_ver = getattr(task_category, "model_version", None)
+    tc_ml = getattr(task_category, "ml_predicted_category", None)
+    extra_parts = []
+    if tc_ver:
+        extra_parts.append(f"model={tc_ver}")
+    if tc_ml:
+        extra_parts.append(f"ml={tc_ml}")
+    extra_str = f" ({', '.join(extra_parts)})" if extra_parts else ""
+    print(f"  • {colors.BOLD}Inferred Domain:{colors.RESET}        {cat_disp}{extra_str}")
     print("-" * 80)
 
 
@@ -331,6 +324,7 @@ def run_complete_promptshield_analysis(
     include_ide_comparison: Optional[bool] = False,
     include_app_builder_comparison: Optional[bool] = False,
     scope_version: str = "v1",
+    task_version: str = "v1",
 ) -> Dict[str, Any]:
     """
     Executes the complete PromptShield AI analysis pipeline through the shared
@@ -344,6 +338,7 @@ def run_complete_promptshield_analysis(
             selected_scope_id=selected_scope_id,
             selected_scope_display=selected_scope_display,
             scope_version=scope_version,
+            task_version=task_version,
             include_foundation_models=include_foundation_models,
             include_ide_comparison=include_ide_comparison,
             include_app_builder_comparison=include_app_builder_comparison,
@@ -668,12 +663,16 @@ def format_consolidated_report(
     primary_domain = task_class.get("primary_domain", "unknown")
     task_conf = task_class.get("confidence", 0.0)
     conf_status = task_class.get("confidence_status", "UNKNOWN")
+    task_model_ver = task_class.get("model_version", "v1")
+    ml_raw_cat = task_class.get("ml_predicted_category")
 
     marginal_flag = f" {colors.YELLOW}[MARGINAL CONFIDENCE - MODEL ESTIMATE]{colors.RESET}" if task_conf < 0.60 else ""
     lines.append(
         f"  • Primary Domain:         {colors.BOLD}{primary_domain.replace('_', ' ').title()}{colors.RESET} "
         f"(Confidence: {task_conf*100:.1f}% [{conf_status}]){marginal_flag}"
     )
+    ml_suffix = f" | ML Base Category: {ml_raw_cat}" if ml_raw_cat else ""
+    lines.append(f"  • Classifier Version:     {task_model_ver}{ml_suffix}")
     detected_domains = task_class.get("detected_domains", [])
     if detected_domains:
         lines.append(f"  • Detected Domains:       {', '.join([d.replace('_', ' ') for d in detected_domains])}")
@@ -1033,7 +1032,11 @@ def format_consolidated_report(
 # MAIN CLI WORKFLOW DRIVER
 # ==============================================================================
 
-def run_workflow_cli(interactive: bool = True) -> int:
+def run_workflow_cli(
+    interactive: bool = True,
+    scope_version: str = "v1",
+    task_version: str = "v1",
+) -> int:
     """
     Drives the complete user-facing workflow:
     STEP 1: Enter prompt (multiline)
@@ -1070,8 +1073,10 @@ def run_workflow_cli(interactive: bool = True) -> int:
 
         # STEP 2: Model Scope Check & Architectural Requirements
         print(f"\n{colors.BOLD}{colors.CYAN}Evaluating implementation scope & architectural requirements...{colors.RESET}")
-        scope_pred = scope_predictor.predict(prompt)
-        task_cat = task_classifier.classify_task(prompt)
+        active_scope_predictor = scope_predictor if scope_version == "v1" else get_scope_predictor(scope_version)
+        active_task_classifier = task_classifier if task_version == "v1" else get_task_classifier(task_version)
+        scope_pred = active_scope_predictor.predict(prompt)
+        task_cat = active_task_classifier.classify_task(prompt)
         display_scope_check_results(colors=colors, scope_pred=scope_pred, task_category=task_cat)
 
         # Confirm or Select Development Scope
@@ -1107,6 +1112,8 @@ def run_workflow_cli(interactive: bool = True) -> int:
             include_foundation_models=(comp_choice in {"model", "both", "all"}),
             include_ide_comparison=(comp_choice in {"ide", "both", "all"}),
             include_app_builder_comparison=(comp_choice in {"app_builder", "all"}),
+            scope_version=scope_version,
+            task_version=task_version,
         )
         print(f"{colors.GREEN}✓ Core security analysis, scope-aware comparison & prompt optimization completed.{colors.RESET}")
 
@@ -1138,8 +1145,30 @@ def run_workflow_cli(interactive: bool = True) -> int:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="PromptShield AI — Unified Application Workflow CLI.")
+    parser.add_argument(
+        "--scope-version",
+        type=str,
+        default="v1",
+        choices=["v1", "v2"],
+        help="Implementation Scope Predictor version (default: v1).",
+    )
+    parser.add_argument(
+        "--task-version",
+        type=str,
+        default="v1",
+        choices=["v1", "v4"],
+        help="Task Classifier version (default: v1).",
+    )
+    cli_args = parser.parse_args()
     try:
-        sys.exit(run_workflow_cli(interactive=True))
+        sys.exit(
+            run_workflow_cli(
+                interactive=True,
+                scope_version=cli_args.scope_version,
+                task_version=cli_args.task_version,
+            )
+        )
     except KeyboardInterrupt:
         print("\nProcess interrupted by user. Exiting.")
         sys.exit(0)
