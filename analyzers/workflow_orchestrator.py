@@ -9,7 +9,7 @@ All execution occurs 100% offline with zero external API transmission.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
 
 from analyzers.implementation_scope_predictor import (
     ScopePredictionResult,
@@ -26,6 +26,7 @@ from analyzers.model_comparison import (
     calculate_model_cost,
     comparison_engine,
     feature_extractor,
+    get_task_classifier,
     get_tokenizer_adapter,
     registry,
     serialize_comparison_report,
@@ -39,7 +40,7 @@ from analyzers.prompt_analyzer import (
     summarize_risk_confidence,
 )
 from analyzers.prompt_optimizer import OptimizationResult, prompt_optimizer
-from analyzers.sensitive_data_detector import detect_sensitive_data, mask_sensitive_text
+from analyzers.sensitive_data_detector import mask_sensitive_text
 
 
 _PROVIDER_PRIORITY = ("openai", "anthropic", "google", "xai", "deepseek")
@@ -58,6 +59,7 @@ class WorkflowOptions:
     selected_scope_id: Optional[str] = None
     selected_scope_display: Optional[str] = None
     scope_version: str = "v1"
+    task_version: str = "v1"
     user_clarification: Optional[str] = None
     ranking_method: RankingMethod = RankingMethod.WEIGHTED_SUM
     ranking_preset: Union[RankingPreset, str] = RankingPreset.BALANCED
@@ -160,6 +162,7 @@ class WorkflowExecutionResult:
             "provenance": {
                 "offline_execution": "100% local execution; zero prompts sent to external model or cloud APIs.",
                 "scope_predictor_version": self.scope_prediction.model_version,
+                "task_classifier_version": self.task_classification.model_version,
                 "selected_model_in_optimizer": self.selected_model_applied,
                 "note": (
                     "Model suitability, tool scores, and token/cost figures outside OpenAI tiktoken "
@@ -195,6 +198,8 @@ def _serialize_task_classification(task_res: TaskClassificationResult) -> Dict[s
         "detected_domains": task_res.detected_domains,
         "is_mixed_task": task_res.is_mixed_task,
         "model_source": task_res.model_source,
+        "model_version": getattr(task_res, "model_version", "v1"),
+        "ml_predicted_category": getattr(task_res, "ml_predicted_category", None),
         "is_low_confidence": task_res.is_low_confidence,
         "top_categories": task_res.top_categories,
         "confidence_status": task_res.confidence_status,
@@ -753,11 +758,20 @@ def execute_unified_workflow(
     orig_analysis = (
         precomputed_orig_analysis
         if precomputed_orig_analysis is not None
-        else analyze_prompt(prompt, analysis_mode=opts.analysis_mode)
+        else analyze_prompt(
+            prompt,
+            analysis_mode=opts.analysis_mode,
+            task_version=opts.task_version,
+        )
     )
 
     # Step 5: Task classification
-    task_res = task_classifier.classify_task(prompt)
+    active_task_classifier = (
+        get_task_classifier(opts.task_version)
+        if opts.task_version is not None
+        else task_classifier
+    )
+    task_res = active_task_classifier.classify_task(prompt)
 
     # Step 6: Implementation-scope prediction (V1 baseline default; explicit V2 preserved)
     if precomputed_scope_pred is not None:
@@ -806,6 +820,7 @@ def execute_unified_workflow(
                 include_deprecated=opts.include_deprecated,
                 include_preview=opts.include_preview,
                 scope_context=scope_pred,
+                task_version=opts.task_version,
             )
         except Exception as e:
             errors.append(f"Foundation model comparison failed: {e}")
@@ -823,6 +838,7 @@ def execute_unified_workflow(
                 model_ids=opts.ide_ids,
                 include_deprecated=opts.include_deprecated,
                 scope_context=scope_pred,
+                task_version=opts.task_version,
             )
         except Exception as e:
             errors.append(f"IDE comparison failed: {e}")
@@ -840,6 +856,7 @@ def execute_unified_workflow(
                 model_ids=opts.app_builder_ids,
                 include_deprecated=opts.include_deprecated,
                 scope_context=scope_pred,
+                task_version=opts.task_version,
             )
         except Exception as e:
             errors.append(f"App builder comparison failed: {e}")
@@ -897,7 +914,11 @@ def execute_unified_workflow(
     )
 
     # Step 13: Re-analyze optimized prompt (security, features, foundation model comparison)
-    opt_analysis = analyze_prompt(opt_res.optimized_prompt, analysis_mode=opts.analysis_mode)
+    opt_analysis = analyze_prompt(
+        opt_res.optimized_prompt,
+        analysis_mode=opts.analysis_mode,
+        task_version=opts.task_version,
+    )
     opt_features = feature_extractor.extract_features(opt_res.optimized_prompt)
 
     opt_model_report: Optional[ModelComparisonReport] = None
@@ -914,6 +935,7 @@ def execute_unified_workflow(
                 include_deprecated=opts.include_deprecated,
                 include_preview=opts.include_preview,
                 scope_context=scope_pred,
+                task_version=opts.task_version,
             )
         except Exception as e:
             errors.append(f"Optimized foundation model re-comparison failed: {e}")
@@ -959,6 +981,7 @@ def execute_unified_workflow(
 def run_optimize_operation(
     prompt: str,
     scope_version: str = "v1",
+    task_version: str = "v1",
     task_category: Optional[str] = None,
     user_clarification: Optional[str] = None,
     selected_model_id: Optional[str] = None,
@@ -973,6 +996,7 @@ def run_optimize_operation(
             selected_scope_id=task_category if task_category in _SCOPE_TO_TASK_CATEGORY else None,
             task_category_override=task_category,
             scope_version=scope_version,
+            task_version=task_version,
             user_clarification=user_clarification,
             include_foundation_models=bool(selected_model_id),
             model_ids=[selected_model_id] if selected_model_id else None,
