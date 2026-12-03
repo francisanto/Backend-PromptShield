@@ -1,6 +1,15 @@
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field, field_validator
+
+
+def _validate_version_flag(value: Optional[str], field_name: str, supported: Tuple[str, ...]) -> str:
+    """Normalize and validate an optional model version selector."""
+    norm = (value or supported[0]).strip().lower()
+    if norm not in supported:
+        choices = ", ".join(f"'{v}'" for v in supported)
+        raise ValueError(f"Unsupported {field_name} '{value}'. Supported values: {choices}.")
+    return norm
 
 
 class AnalysisMode(str, Enum):
@@ -18,6 +27,10 @@ class PromptRequest(BaseModel):
         default=AnalysisMode.BOTH,
         description="Analysis mode: 'prompt_security', 'application_risk', or 'both'"
     )
+    task_version: Optional[str] = Field(
+        default="v1",
+        description="Task Classifier version: 'v1' (default) or 'v4' candidate"
+    )
 
     @field_validator("prompt")
     @classmethod
@@ -25,6 +38,11 @@ class PromptRequest(BaseModel):
         if not isinstance(v, str) or not v.strip():
             raise ValueError("Prompt cannot be empty or contain only whitespace.")
         return v
+
+    @field_validator("task_version")
+    @classmethod
+    def check_task_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "task_version", ("v1", "v4"))
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +104,10 @@ class ModelComparisonRequest(BaseModel):
         default=False,
         description="Whether to include preview models in comparison pool"
     )
+    task_version: Optional[str] = Field(
+        default="v1",
+        description="Task Classifier version: 'v1' (default) or 'v4' candidate"
+    )
 
     @field_validator("prompt")
     @classmethod
@@ -93,6 +115,11 @@ class ModelComparisonRequest(BaseModel):
         if not isinstance(v, str) or not v.strip():
             raise ValueError("Prompt cannot be empty or contain only whitespace.")
         return v
+
+    @field_validator("task_version")
+    @classmethod
+    def check_task_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "task_version", ("v1", "v4"))
 
 
 class CostBreakdownSchema(BaseModel):
@@ -232,6 +259,8 @@ class TaskClassificationSchema(BaseModel):
     confidence: float
     category_probabilities: Dict[str, float]
     model_source: str
+    model_version: Optional[str] = "v1"
+    ml_predicted_category: Optional[str] = None
     is_low_confidence: Optional[bool] = False
     top_categories: Optional[List[str]] = None
     confidence_status: Optional[str] = "confident"
@@ -284,12 +313,6 @@ class ModelMetadataSchema(BaseModel):
     last_audit_date: Optional[str] = "2026-12-02"
     unverified_fields: List[str] = []
     is_stale_pricing: Optional[bool] = False
-<<<<<<< HEAD
-=======
-<<<<<<< Updated upstream
-    pricing_verification_date: Optional[str] = None
-=======
->>>>>>> origin/dev
     pricing_verification_date: Optional[str] = None
 
 
@@ -301,10 +324,7 @@ class WorkflowRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to run through the unified Guardvane workflow")
     analysis_mode: Optional[AnalysisMode] = Field(default=AnalysisMode.BOTH)
     scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default) or 'v2'")
-<<<<<<< HEAD
-=======
     task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default) or 'v4' candidate")
->>>>>>> origin/dev
     selected_scope_id: Optional[str] = Field(default=None, description="Optional user-confirmed scope ID (frontend, backend, full_stack)")
     user_clarification: Optional[str] = Field(default=None, description="Optional objective clarification for prompt optimization")
     method: Optional[RankingMethodEnum] = Field(default=RankingMethodEnum.WEIGHTED_SUM)
@@ -331,26 +351,18 @@ class WorkflowRequest(BaseModel):
     @field_validator("scope_version")
     @classmethod
     def check_scope_version(cls, v: Optional[str]) -> str:
-        norm = (v or "v1").strip().lower()
-        if norm not in {"v1", "v2"}:
-            raise ValueError(f"Unsupported scope_version '{v}'. Supported values: 'v1', 'v2'.")
-        return norm
+        return _validate_version_flag(v, "scope_version", ("v1", "v2"))
 
-<<<<<<< HEAD
-=======
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
-        norm = (v or "v1").strip().lower()
-        if norm not in {"v1", "v4"}:
-            raise ValueError(f"Unsupported task_version '{v}'. Supported values: 'v1', 'v4'.")
-        return norm
+        return _validate_version_flag(v, "task_version", ("v1", "v4"))
 
->>>>>>> origin/dev
 
 class OptimizeRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to analyze and deterministically optimize")
     scope_version: Optional[str] = Field(default="v1")
+    task_version: Optional[str] = Field(default="v1")
     task_category: Optional[str] = Field(default=None)
     user_clarification: Optional[str] = Field(default=None)
     selected_model_id: Optional[str] = Field(default=None)
@@ -365,22 +377,12 @@ class OptimizeRequest(BaseModel):
     @field_validator("scope_version")
     @classmethod
     def check_scope_version(cls, v: Optional[str]) -> str:
-        norm = (v or "v1").strip().lower()
-        if norm not in {"v1", "v2"}:
-            raise ValueError(f"Unsupported scope_version '{v}'. Supported values: 'v1', 'v2'.")
-        return norm
+        return _validate_version_flag(v, "scope_version", ("v1", "v2"))
 
-<<<<<<< HEAD
-=======
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
-        norm = (v or "v1").strip().lower()
-        if norm not in {"v1", "v4"}:
-            raise ValueError(f"Unsupported task_version '{v}'. Supported values: 'v1', 'v4'.")
-        return norm
-
->>>>>>> origin/dev
+        return _validate_version_flag(v, "task_version", ("v1", "v4"))
 
 class WorkflowResponse(BaseModel):
     status: str = "success"
@@ -412,9 +414,4 @@ class OptimizeResponse(BaseModel):
     post_optimization_analysis: Dict[str, Any]
     token_and_cost_estimates: Dict[str, Any]
     before_after_comparison: Dict[str, Any]
-<<<<<<< HEAD
     provenance: Dict[str, Any]
-=======
-    provenance: Dict[str, Any]
->>>>>>> Stashed changes
->>>>>>> origin/dev
