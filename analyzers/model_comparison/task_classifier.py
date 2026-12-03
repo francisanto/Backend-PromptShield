@@ -120,13 +120,28 @@ DOMAIN_PATTERNS: Dict[str, List[Tuple[str, float, re.Pattern]]] = {
 }
 
 
+SUPPORTED_TASK_VERSIONS = ("v1", "v4")
+
+
+def _resolve_task_version(version: Optional[str]) -> str:
+    """Resolve and validate task classifier version without letting env override explicit values."""
+    raw = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", "v1")
+    normalized = (raw or "v1").strip().lower()
+    if normalized not in SUPPORTED_TASK_VERSIONS:
+        raise ValueError(
+            f"Unsupported task classifier version '{raw}'. "
+            f"Supported versions: {', '.join(SUPPORTED_TASK_VERSIONS)}"
+        )
+    return normalized
+
+
 class LocalTaskClassifier:
     """
     Hybrid task classifier combining local ML predictions with lightweight
     domain rules to recognize both broad and granular software engineering tasks.
     """
 
-    SUPPORTED_VERSIONS = ("v1", "v4")
+    SUPPORTED_VERSIONS = SUPPORTED_TASK_VERSIONS
     LOW_CONFIDENCE_THRESHOLD: float = 0.35
     MARGINAL_CONFIDENCE_THRESHOLD: float = 0.50
 
@@ -137,15 +152,9 @@ class LocalTaskClassifier:
 
         if model_path is not None:
             self.model_path = Path(model_path)
-            self.version = version or ("v4" if "v4" in str(self.model_path) else "custom")
+            self.version = _resolve_task_version(version) if version is not None else ("v4" if "v4" in str(self.model_path) else "custom")
         else:
-            raw_ver = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", "v1")
-            normalized = (raw_ver or "v1").strip().lower()
-            if normalized not in self.SUPPORTED_VERSIONS:
-                raise ValueError(
-                    f"Unsupported task classifier version '{raw_ver}'. "
-                    f"Supported versions: {', '.join(self.SUPPORTED_VERSIONS)}"
-                )
+            normalized = _resolve_task_version(version)
             self.version = normalized
             if normalized == "v4":
                 self.model_path = repo_root / "experiments" / "task_classifier" / "v4_cv_tuned" / "model.pkl"
@@ -170,6 +179,8 @@ class LocalTaskClassifier:
                     self.active_version = "v1"
                 except Exception:
                     self._artifact = None
+            if self._artifact is None:
+                self.active_version = "rule_fallback"
         return self._artifact
 
     def classify_task(self, prompt: str) -> TaskClassificationResult:
@@ -201,12 +212,15 @@ class LocalTaskClassifier:
         ml_probs: Dict[str, float] = {}
         ml_predicted: str = "general_instruction"
         ml_conf: float = 0.0
+        tfidf_nnz: int = 2
 
         artifact = self._load_model()
         if artifact and "pipeline" in artifact:
             try:
                 pipeline = artifact["pipeline"]
                 classes = artifact["classes"]
+                if hasattr(pipeline, "named_steps") and "tfidf" in pipeline.named_steps:
+                    tfidf_nnz = int(pipeline.named_steps["tfidf"].transform([text]).nnz)
                 raw_probas = pipeline.predict_proba([text])[0]
                 pred_idx = raw_probas.argmax()
                 ml_predicted = str(classes[pred_idx])
@@ -282,10 +296,11 @@ class LocalTaskClassifier:
                 primary_domain = top_dom
                 confidence = top_score
         elif ml_probs:
-            # Fallback on ML model categories when no regex domain matched
-            if ml_predicted == "code_generation" and ml_conf >= 0.30:
+            # Fallback on ML model categories when no regex domain matched;
+            # guard against near-OOV intercept predictions (tfidf_nnz < 2).
+            if ml_predicted == "code_generation" and tfidf_nnz >= 2:
                 primary_domain = "backend_development"
-            elif ml_predicted in TARGET_DOMAINS:
+            elif ml_predicted in TARGET_DOMAINS and tfidf_nnz >= 2:
                 primary_domain = ml_predicted
             else:
                 primary_domain = "unknown"
@@ -334,7 +349,7 @@ class LocalTaskClassifier:
             predicted_category=primary_domain,
             confidence=round(confidence, 3),
             category_probabilities=domain_confidences,
-            model_source="hybrid_ml_and_rules",
+            model_source="hybrid_ml_and_rules" if ml_probs else "rule_heuristic_fallback",
             is_low_confidence=is_low,
             top_categories=top_cats[:3],
             confidence_status=conf_status,
@@ -357,13 +372,7 @@ def get_task_classifier(version: Optional[str] = None) -> LocalTaskClassifier:
     Returns a LocalTaskClassifier for the requested version ('v1' default or 'v4' candidate).
     Falls back cleanly to V1 if V4 artifact is missing on disk.
     """
-    raw = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", "v1")
-    normalized = (raw or "v1").strip().lower()
-    if normalized not in LocalTaskClassifier.SUPPORTED_VERSIONS:
-        raise ValueError(
-            f"Unsupported task classifier version '{raw}'. "
-            f"Supported versions: {', '.join(LocalTaskClassifier.SUPPORTED_VERSIONS)}"
-        )
+    normalized = _resolve_task_version(version)
     if normalized == "v1":
         return task_classifier
     if normalized not in _TASK_CLASSIFIER_CACHE:

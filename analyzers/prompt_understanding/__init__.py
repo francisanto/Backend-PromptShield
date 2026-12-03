@@ -6,6 +6,7 @@ Combines Task Classification, Prompt Feature Extraction, and Intent Parsing.
 from analyzers.prompt_understanding.task_classifier import (
     TaskClassificationResult,
     LocalTaskClassifier,
+    get_task_classifier,
     task_classifier,
 )
 from analyzers.prompt_understanding.feature_extractor import (
@@ -28,6 +29,7 @@ from analyzers.prompt_understanding.segmentation import (
 __all__ = [
     "TaskClassificationResult",
     "LocalTaskClassifier",
+    "get_task_classifier",
     "task_classifier",
     "PromptFeatures",
     "PromptFeatureExtractor",
