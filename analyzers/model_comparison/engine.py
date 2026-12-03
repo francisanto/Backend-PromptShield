@@ -117,6 +117,13 @@ class ModelComparisonReport:
     scope_context_applied: Optional[Dict[str, Any]] = None
 
 
+def _format_task_classifier_provenance(task_res: TaskClassificationResult) -> str:
+    """Format Task Classifier provenance string consistently across comparison categories."""
+    ver = getattr(task_res, "model_version", "v1")
+    ml_cat = getattr(task_res, "ml_predicted_category", None)
+    return f"LocalTaskClassifier ({ver}, ml_predicted={ml_cat})"
+
+
 class ModelComparisonEngine:
     """Orchestrates multi-category comparison, costing, and ranking."""
 
@@ -135,18 +142,9 @@ class ModelComparisonEngine:
         model_ids: Optional[List[str]] = None,
         output_tokens_override: Optional[int] = None,
         include_deprecated: bool = False,
-<<<<<<< HEAD
-        include_preview: bool = False,
-        scope_context: Optional[Any] = None,
-=======
-<<<<<<< Updated upstream
-        include_preview: bool = False
-=======
         include_preview: bool = False,
         scope_context: Optional[Any] = None,
         task_version: Optional[str] = None,
->>>>>>> Stashed changes
->>>>>>> origin/dev
     ) -> ModelComparisonReport:
         """
         Runs local prompt analysis, feature extraction, and multi-criteria ranking
@@ -271,6 +269,7 @@ class ModelComparisonEngine:
                         "output_cost": out_cost_prov,
                         "output_token_source": output_token_source,
                         "task_category": f"predicted_by_local_ml_model (confidence: {task_res.confidence})",
+                        "task_classifier_version": getattr(task_res, "model_version", "v1"),
                         "suitability_score": "manual_heuristic_tier_assignment_and_structural_features",
                         "latency": "unavailable (not measured or fabricated offline)",
                         "external_benchmark_scores": "unavailable (not fabricated offline)",
@@ -319,6 +318,7 @@ class ModelComparisonEngine:
                     ),
                     "pricing_data": "Public pricing snapshot verified against official documentation (audited 2026-12-02; USD per 1M tokens).",
                     "benchmarks": "No third-party quality benchmarks or live latencies are fabricated.",
+                    "task_classifier": _format_task_classifier_provenance(task_res),
                     "scope_signals": (
                         f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into suitability."
                         if scope_snapshot else "Not provided; used prompt feature extraction and task classifier only."
@@ -399,6 +399,7 @@ class ModelComparisonEngine:
                     "offline_execution": "100% local execution; evaluates developer environments and coding assistants without API calls.",
                     "criteria_evaluated": "Multi-file agent autonomy, codebase indexing, terminal execution, model flexibility, ecosystem integration, privacy controls, and plan affordability.",
                     "product_distinction": "IDEs are evaluated as development environments, not as raw foundation models.",
+                    "task_classifier": _format_task_classifier_provenance(task_res),
                     "scope_signals": (
                         f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into criteria weights."
                         if scope_snapshot else "Not provided; used prompt keyword relevance and preset weights."
@@ -479,6 +480,7 @@ class ModelComparisonEngine:
                     "offline_execution": "100% local execution; evaluates full-stack and UI application builders without external generation API calls.",
                     "criteria_evaluated": "Full-stack backend/database support, frontend UI quality, deployment/hosting, GitHub exportability, autonomous debugging, and pricing accessibility.",
                     "product_distinction": "App builders are evaluated as end-to-end application scaffolding platforms, not as raw foundation models.",
+                    "task_classifier": _format_task_classifier_provenance(task_res),
                     "scope_signals": (
                         f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into criteria weights."
                         if scope_snapshot else "Not provided; used prompt keyword relevance and preset weights."
@@ -651,6 +653,8 @@ def serialize_comparison_report(report: ModelComparisonReport) -> Dict[str, Any]
             "confidence": report.task_classification.confidence,
             "category_probabilities": report.task_classification.category_probabilities,
             "model_source": report.task_classification.model_source,
+            "model_version": getattr(report.task_classification, "model_version", "v1"),
+            "ml_predicted_category": getattr(report.task_classification, "ml_predicted_category", None),
             "is_low_confidence": report.task_classification.is_low_confidence,
             "top_categories": report.task_classification.top_categories,
             "confidence_status": report.task_classification.confidence_status,
