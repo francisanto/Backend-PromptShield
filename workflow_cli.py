@@ -324,7 +324,7 @@ def run_complete_promptshield_analysis(
     include_ide_comparison: Optional[bool] = False,
     include_app_builder_comparison: Optional[bool] = False,
     scope_version: str = "v1",
-    task_version: str = "v1",
+    task_version: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Executes the complete PromptShield AI analysis pipeline through the shared
@@ -472,7 +472,11 @@ def prompt_model_comparison(colors: Colors) -> bool:
         print(f"{colors.RED}Invalid choice '{choice}'. Enter 1 for Yes or 2 for No.{colors.RESET}")
 
 
-def run_model_comparison(prompt: str, scope_context: Optional[Any] = None) -> Optional[ModelComparisonReport]:
+def run_model_comparison(
+    prompt: str,
+    scope_context: Optional[Any] = None,
+    task_version: Optional[str] = None,
+) -> Optional[ModelComparisonReport]:
     """
     Executes local offline model suitability scoring, costing, and ranking.
     """
@@ -482,6 +486,7 @@ def run_model_comparison(prompt: str, scope_context: Optional[Any] = None) -> Op
             category=ProductCategory.FOUNDATION_MODEL,
             preset=RankingPreset.BALANCED,
             scope_context=scope_context,
+            task_version=task_version,
         )
         return report
     except Exception as e:
@@ -515,10 +520,11 @@ def _format_ide_comparison_section(
         for p in ranked:
             strengths = ", ".join(p.key_strengths[:3]) if hasattr(p, "key_strengths") and p.key_strengths else ""
             lines.append(f"  • {colors.BOLD}#{p.rank} {p.display_name}{colors.RESET} ({p.vendor}):")
-            lines.append(f"    - Overall Score: {p.score*100:.1f}%")
+            lines.append(f"    - Overall Heuristic Rubric Score: {p.score*100:.1f}% (not measured benchmark accuracy)")
             if strengths:
                 lines.append(f"    - Key Strengths: {strengths}")
             lines.append(f"    - Rationale: {p.reasoning}")
+        lines.append(f"\n  {colors.DIM}* Pricing & Quality Note: IDE tiers reflect public snapshot pricing (audited 2026-12-02) and manual rubric scores, not live vendor quotes or measured benchmark quality.{colors.RESET}")
     else:
         lines.append(f"  {colors.YELLOW}No eligible IDE coding assistants evaluated.{colors.RESET}")
 
@@ -534,9 +540,9 @@ def _format_model_comparison_section(
     lines.append(subdiv)
     ranked = getattr(comparison_report, "ranked_models", [])
     if ranked:
-        lines.append(f"  {colors.BOLD}Ranked Model Recommendations (Balanced TOPSIS / WSM Preset):{colors.RESET}\n")
-        lines.append(f"  {'Rank':<6} {'Model':<24} {'Provider':<14} {'Suitability':<14} {'Est. Cost':<14} {'Token Count':<12}")
-        lines.append("  " + "-" * 76)
+        lines.append(f"  {colors.BOLD}Ranked Model Recommendations (Balanced WSM / TOPSIS Heuristic Estimate):{colors.RESET}\n")
+        lines.append(f"  {'Rank':<6} {'Model':<24} {'Provider':<14} {'Heur. Suit.':<14} {'Est. Cost':<14} {'Token Count':<12}")
+        lines.append("  " + "-" * 80)
 
         top_models = ranked[:5]
         for rm in top_models:
@@ -545,15 +551,19 @@ def _format_model_comparison_section(
             tok_str = f"{rm.token_count}"
             lines.append(f"  #{rm.rank:<5} {rm.display_name:<24} {rm.provider:<14} {suit_pct:<14} {cost_str:<14} {tok_str:<12}")
 
-        lines.append(f"\n  {colors.BOLD}Top Model Evaluation Rationale:{colors.RESET}")
+        lines.append(f"\n  {colors.BOLD}Top Model Evaluation Rationale (Heuristic Estimate Only):{colors.RESET}")
         for rm in ranked[:3]:
             details = comparison_report.model_details.get(rm.model_id) if hasattr(comparison_report, "model_details") else None
             caps = ", ".join(details.capabilities[:3]) if details and hasattr(details, "capabilities") else ""
             lines.append(f"  • {colors.BOLD}#{rm.rank} {rm.display_name}{colors.RESET} ({rm.provider}):")
-            lines.append(f"    - Suitability Score: {rm.suitability_score*100:.1f}%")
+            lines.append(f"    - Estimated Suitability Score: {rm.suitability_score*100:.1f}% (heuristic manual rubric + prompt features; NOT measured benchmark accuracy)")
             lines.append(f"    - Rationale: {rm.reasoning}")
             if caps:
                 lines.append(f"    - Key Capabilities: {caps}")
+        lines.append(f"\n  {colors.DIM}* Evaluation & Confidence Distinctions:{colors.RESET}")
+        lines.append(f"  {colors.DIM}  - Estimated Suitability & Ranking Score: Derived offline from manual rubric tiers and prompt features, NOT measured benchmark accuracy, evaluation dataset performance, or actual response quality.{colors.RESET}")
+        lines.append(f"  {colors.DIM}  - Cost Estimates & Pricing: Computed from static public pricing snapshot (audited 2026-12-02) and estimated output length; verify live provider billing rates.{colors.RESET}")
+        lines.append(f"  {colors.DIM}  - Token Counting & Availability: Local BPE via tiktoken is exact for OpenAI; non-OpenAI counts are unvalidated offline estimates. Unverified/retired models are excluded.{colors.RESET}")
     else:
         lines.append(f"  {colors.YELLOW}No eligible foundation models evaluated.{colors.RESET}")
 
@@ -575,9 +585,10 @@ def _format_app_builder_comparison_section(
         for p in ranked:
             p_score = f"{p.score*100:.1f}%"
             lines.append(f"  #{p.rank:<5} {p.display_name:<24} {p.vendor:<18} {p_score:<10} {p.pricing_summary}")
-        lines.append(f"\n  {colors.BOLD}AI App Builder Rationale:{colors.RESET}")
+        lines.append(f"\n  {colors.BOLD}AI App Builder Rationale (Heuristic Rubric):{colors.RESET}")
         for p in ranked:
             lines.append(f"  • {colors.BOLD}#{p.rank} {p.display_name}{colors.RESET} ({p.vendor}): {p.reasoning}")
+        lines.append(f"\n  {colors.DIM}* Pricing & Quality Note: Builder tiers reflect public snapshot pricing (audited 2026-12-02) and manual rubric scores, not measured benchmark accuracy.{colors.RESET}")
     else:
         lines.append(f"  {colors.YELLOW}No eligible AI app builders evaluated.{colors.RESET}")
 
@@ -676,7 +687,7 @@ def format_consolidated_report(
     detected_domains = task_class.get("detected_domains", [])
     if detected_domains:
         lines.append(f"  • Detected Domains:       {', '.join([d.replace('_', ' ') for d in detected_domains])}")
-    lines.append(f"  {colors.DIM}* Note: Task classification is a statistical prediction to guide model selection.{colors.RESET}")
+    lines.append(f"  {colors.DIM}* Note: Task classification combines deterministic domain rules and local ML estimates to route comparisons, not measured model accuracy.{colors.RESET}")
 
     # 5. Architectural Requirements (6 Binary Flags)
     lines.append(f"\n{colors.BOLD}[5] ARCHITECTURAL REQUIREMENTS (IMPLEMENTATION SCOPE){colors.RESET}")
@@ -972,12 +983,30 @@ def format_consolidated_report(
         pi = before_after.get("prompt_injection", {})
         sd = before_after.get("sensitive_data", {})
         ar = before_after.get("application_risks", {})
+        mc = before_after.get("model_comparison_delta")
         if isinstance(pi.get("original_probability"), (int, float)) and isinstance(pi.get("optimized_probability"), (int, float)):
             lines.append(f"  • Prompt Injection Prob: {pi['original_probability']*100:.1f}% -> {pi['optimized_probability']*100:.1f}% ({pi['delta']*100:+.1f}%)")
         lines.append(f"  • Sensitive Findings:    {sd.get('original_findings_count', 0)} -> {sd.get('optimized_findings_count', 0)}" + (" [RESOLVED]" if sd.get("resolved") else ""))
-        lines.append(f"  • Unmitigated Risks:     {len(ar.get('original_unmitigated_risks', []))} -> {len(ar.get('remaining_unmitigated_risks', []))}")
-        if ar.get("newly_declared_controls"):
-            lines.append(f"  • Controls Verified:     {', '.join(ar['newly_declared_controls'])}")
+        orig_active = ar.get("original_active_risks") or []
+        opt_active = ar.get("optimized_active_risks") or []
+        new_risks = ar.get("newly_detected_risks") or []
+        rem_unmit = ar.get("remaining_unmitigated_risks") or []
+        orig_unmit = ar.get("original_unmitigated_risks") or []
+        lines.append(f"  • Risks Before Opt:      {', '.join(orig_active) if orig_active else 'None'} (Unmitigated: {len(orig_unmit)})")
+        lines.append(f"  • Controls Added:        {', '.join(ar['newly_declared_controls']) if ar.get('newly_declared_controls') else 'None'}")
+        lines.append(f"  • Risks After Opt:       {', '.join(opt_active) if opt_active else 'None'} (Remaining Unmitigated: {len(rem_unmit)})")
+        if new_risks:
+            lines.append(f"  • Newly Detected Risks:  {', '.join(new_risks)}")
+        lines.append(f"  • Unmitigated Risks:     {len(orig_unmit)} -> {len(rem_unmit)}")
+        if rem_unmit:
+            lines.append(f"  • Remaining Unresolved:  {', '.join(rem_unmit)}")
+        if mc:
+            top_o = mc.get("top_original", {})
+            top_p = mc.get("top_optimized", {})
+            lines.append(
+                f"  • Top Ranked Model:      {top_o.get('model_id', 'N/A')} -> {top_p.get('model_id', 'N/A')} "
+                f"({'unchanged' if mc.get('same_top_model') else 'changed'}, top token delta {mc.get('top_token_delta', 0):+d})"
+            )
         for note in before_after.get("measurement_summary", []):
             lines.append(f"  • {colors.DIM}{note}{colors.RESET}")
 
@@ -1035,7 +1064,7 @@ def format_consolidated_report(
 def run_workflow_cli(
     interactive: bool = True,
     scope_version: str = "v1",
-    task_version: str = "v1",
+    task_version: Optional[str] = None,
 ) -> int:
     """
     Drives the complete user-facing workflow:
@@ -1074,7 +1103,7 @@ def run_workflow_cli(
         # STEP 2: Model Scope Check & Architectural Requirements
         print(f"\n{colors.BOLD}{colors.CYAN}Evaluating implementation scope & architectural requirements...{colors.RESET}")
         active_scope_predictor = scope_predictor if scope_version == "v1" else get_scope_predictor(scope_version)
-        active_task_classifier = task_classifier if task_version == "v1" else get_task_classifier(task_version)
+        active_task_classifier = get_task_classifier(task_version)
         scope_pred = active_scope_predictor.predict(prompt)
         task_cat = active_task_classifier.classify_task(prompt)
         display_scope_check_results(colors=colors, scope_pred=scope_pred, task_category=task_cat)
@@ -1156,9 +1185,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--task-version",
         type=str,
-        default="v1",
+        default=None,
         choices=["v1", "v4"],
-        help="Task Classifier version (default: v1).",
+        help="Task Classifier version (default: v1 unless GUARDVANE_TASK_CLASSIFIER_VERSION is set).",
     )
     cli_args = parser.parse_args()
     try:

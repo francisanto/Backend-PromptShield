@@ -487,7 +487,8 @@ def save_prompt_to_file(colors: Colors, text: str) -> None:
 def cli_complete_end_to_end_workflow(
     colors: Colors,
     preloaded_prompt: Optional[str] = None,
-    task_version: str = "v1",
+    task_version: Optional[str] = None,
+    scope_version: str = "v1",
 ) -> None:
     """
     Executes the primary sequential PromptShield AI workflow:
@@ -567,7 +568,7 @@ def cli_complete_end_to_end_workflow(
                     task_version=task_version,
                 )
             if cached_scope_pred is None:
-                cached_scope_pred = get_scope_predictor("v1").predict(prompt)
+                cached_scope_pred = get_scope_predictor(scope_version).predict(prompt)
             orig_analysis = cached_orig_analysis
             scope_pred = cached_scope_pred
 
@@ -731,12 +732,13 @@ def cli_complete_end_to_end_workflow(
             if is_single_model:
                 print(f"\n{colors.YELLOW}[NOTE: Single model selected ({selected_ids[0]}). This evaluation is a suitability assessment against your prompt requirements, not a comparative multi-model ranking.]{colors.RESET}")
 
-            print(f"\n{colors.CYAN}Running unified workflow locally ({method.value.upper()}, {preset.value} preset, scope={scope_pred.model_version}, task={task_version})...{colors.RESET}")
+            print(f"\n{colors.CYAN}Running unified workflow locally ({method.value.upper()}, {preset.value} preset, scope={scope_pred.model_version}, task={orig_analysis.get('task_classification', {}).get('model_version', task_version or 'v1')})...{colors.RESET}")
             selected_target_id = selected_ids[0] if is_single_model and selected_ids else None
             bundle = execute_unified_workflow(
                 prompt=prompt,
                 options=WorkflowOptions(
                     analysis_mode="both",
+                    scope_version=scope_version,
                     task_version=task_version,
                     user_clarification=user_clarification,
                     ranking_method=method,
@@ -884,6 +886,12 @@ def cli_complete_end_to_end_workflow(
             else:
                 print(f"  • Remaining Attack Surfaces:    {colors.GREEN}[ None unmitigated in prompt ]{colors.RESET}")
 
+            newly_detected_list = sorted(list(opt_risks_set - orig_risks_set))
+            if newly_detected_list:
+                print(f"  • Newly Detected Risks:         {colors.YELLOW}{', '.join(newly_detected_list)}{colors.RESET}")
+            for reason in (bundle.before_after_comparison.get("application_risks", {}).get("risk_change_reasons") or []):
+                print(f"  • Risk Change Explanation:      {colors.DIM}{reason}{colors.RESET}")
+
             print(f"\n  {colors.DIM}Verification Note: Declared mitigations in prompt instructions guide model generation, but static prompt analysis cannot prove an application is secure. Defense-in-depth and runtime verification remain essential.{colors.RESET}")
 
             # ------------------------------------------------------------------
@@ -988,17 +996,17 @@ def cli_complete_end_to_end_workflow(
             opt_c_str = f"${opt_top.estimated_cost_usd:.5f}" if (opt_top and opt_top.estimated_cost_usd is not None) else "N/A"
             c_delta_str = f"${(opt_top.estimated_cost_usd - orig_top.estimated_cost_usd):+.5f}" if (orig_top and opt_top and orig_top.estimated_cost_usd is not None and opt_top.estimated_cost_usd is not None) else "N/A"
 
-            print(f"   {'Top Model':<25} {orig_id_str:<22} {opt_id_str:<22} {'Same' if orig_id_str == opt_id_str else 'Changed'}")
-            print(f"   {'Suitability Score':<25} {orig_s_str:<22} {opt_s_str:<22} {s_delta_str}")
+            print(f"   {'Top Model (Heuristic Fit)':<25} {orig_id_str:<22} {opt_id_str:<22} {'Same' if orig_id_str == opt_id_str else 'Changed'}")
+            print(f"   {'Estimated Suitability':<25} {orig_s_str:<22} {opt_s_str:<22} {s_delta_str}")
             print(f"   {'Prompt Tokens':<25} {orig_t_str:<22} {opt_t_str:<22} {t_delta_str}")
-            print(f"   {'Total Est. Cost':<25} {orig_c_str:<22} {opt_c_str:<22} {c_delta_str}")
+            print(f"   {'Est. Snapshot Cost':<25} {orig_c_str:<22} {opt_c_str:<22} {c_delta_str}")
 
             # H. Remaining Risks, Unverified Data, and Limitations
             print(f"\n{colors.BOLD}H. REMAINING RISKS, UNVERIFIED DATA, AND LIMITATIONS{colors.RESET}")
             print("   • Static Analysis Ceiling: Prompt analysis cannot verify downstream runtime execution, server config, or database permissions.")
-            print("   • Tokenizer Calibration: Non-OpenAI models use calibrated offline SentencePiece/BPE estimates.")
-            print("   • Pricing Data: Derived from verified public pricing (2026-10-26); unverified/preview models were excluded from ranking.")
-            print("   • Recommendation Heuristic: Scores reflect relative multi-criteria trade-offs [0.0, 1.0], not empirical benchmark performance.")
+            print("   • Tokenizer Distinction: OpenAI counts use exact local BPE (tiktoken); non-OpenAI counts are unvalidated offline estimates.")
+            print("   • Pricing Data Snapshot: Derived from static public pricing snapshot (audited 2026-12-02); verify current vendor rates before billing.")
+            print("   • Suitability vs. Quality: Suitability and ranking scores are local heuristic rubric estimates [0.0, 1.0], NOT measured benchmark accuracy or actual response quality.")
             print("=" * 80)
 
             # ------------------------------------------------------------------
@@ -1156,7 +1164,7 @@ def cli_compare_foundation_models(
             return
 
         # 1. Local Task Classification
-        clf = task_classifier if task_version == "v1" else get_task_classifier(task_version)
+        clf = get_task_classifier(task_version)
         task_res = clf.classify_task(prompt)
         inferred_task = task_res.predicted_category
         conf = task_res.confidence
@@ -1311,7 +1319,8 @@ def cli_compare_foundation_models(
                 print(f"     Token Disclaimer:     {colors.DIM}{rm.token_count_disclaimer}{colors.RESET}")
             print(f"     Evaluation Rationale: {rm.reasoning}")
 
-        # 9. Excluded Models Explanation
+        print("  • Estimated Suitability Score: Reflects local manual rubric + prompt feature heuristics [0.0–1.0], NOT measured benchmark accuracy or response quality.")
+        print("  • Pricing Snapshot Caveat:     Computed from static public pricing snapshot (audited 2026-12-02); verify current vendor billing rates.")
         print("\n" + "-" * 80)
         print(f"{colors.BOLD}EXCLUDED MODELS & MISSING DATA POLICY:{colors.RESET}")
         print("  • gemini-1.5-pro, gemini-2.5-pro, gemini-2.5-flash: RETIRED (2.5 auto-routes to 3.8-flash / 3.5-flash-lite effective 2026-12-01).")
@@ -1921,7 +1930,7 @@ def cli_view_help_and_limitations(colors: Colors) -> None:
 # Main Interactive Menu Loop
 # ===========================================================================
 
-def run_interactive_cli(colors: Colors, task_version: str = "v1") -> None:
+def run_interactive_cli(colors: Colors, task_version: Optional[str] = None) -> None:
     """
     Runs the main interactive workspace loop for PromptShield AI.
     The menu remains available after each completed action until option 0 is chosen.
@@ -1977,7 +1986,7 @@ def _print_unified_cli_report(
     prompt: str,
     scope_version: str,
     colors: Colors,
-    task_version: str = "v1",
+    task_version: Optional[str] = None,
 ) -> None:
     """Runs the shared unified workflow non-interactively and prints the consolidated report."""
     from workflow_cli import format_consolidated_report, evaluate_scope_alignment
@@ -2047,9 +2056,9 @@ def main():
     parser.add_argument(
         "--task-version",
         type=str,
-        default="v1",
+        default=None,
         choices=["v1", "v4"],
-        help="Task Classifier version across analysis, comparison, and workflow (default: v1)."
+        help="Task Classifier version across analysis, comparison, and workflow (default: v1 unless GUARDVANE_TASK_CLASSIFIER_VERSION is set)."
     )
 
     args = parser.parse_args()
