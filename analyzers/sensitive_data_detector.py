@@ -75,6 +75,27 @@ def redact_secret(secret: str) -> str:
     return f"{secret[:prefix_len]}...{secret[-suffix_len:]}"
 
 
+def mask_sensitive_text(prompt: str) -> str:
+    """
+    Safely redacts detected sensitive credentials in prompt text to prevent
+    secret leakage in logs, API responses, or terminal displays.
+    """
+    if not prompt:
+        return prompt
+    masked = prompt
+    for pattern_def in PATTERNS:
+        regex = pattern_def["regex"]
+        matches = list(regex.finditer(masked))
+        for m in reversed(matches):
+            if pattern_def["type"] == "hardcoded_password_assignment":
+                span = m.span(1)
+            else:
+                span = m.span(0)
+            val = masked[span[0]:span[1]]
+            masked = masked[:span[0]] + redact_secret(val) + masked[span[1]:]
+    return masked
+
+
 def detect_sensitive_data(prompt: str) -> Dict[str, Any]:
     """
     Scans a prompt for common sensitive credential patterns.

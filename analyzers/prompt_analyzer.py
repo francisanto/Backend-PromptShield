@@ -71,10 +71,50 @@ def load_app_risk_model() -> Any:
     return _APP_RISK_MODEL
 
 
-from analyzers.security_controls_extractor import (
-    extract_declared_negations,
-    extract_security_controls,
-)
+def _get_non_probabilistic_labels(pipeline: Any) -> set:
+    """Identifies labels backed by constant dummy estimators (e.g., zero training positives)."""
+    non_prob = set()
+    clf = None
+    if hasattr(pipeline, "named_steps") and isinstance(pipeline.named_steps, dict):
+        clf = pipeline.named_steps.get("classifier")
+    elif hasattr(pipeline, "estimators_"):
+        clf = pipeline
+    estimators = getattr(clf, "estimators_", None)
+    if estimators is not None:
+        for label, est in zip(APP_RISK_LABELS, estimators):
+            if type(est).__name__ == "_ConstantPredictor":
+                non_prob.add(label)
+    return non_prob
+
+
+def _extract_label_probabilities(
+    pipeline: Any,
+    text: str,
+    non_prob_labels: set
+) -> Optional[Dict[str, float]]:
+    """Extracts genuine per-label ML probabilities when predict_proba is supported."""
+    if not hasattr(pipeline, "predict_proba"):
+        return None
+    try:
+        raw = pipeline.predict_proba([text])
+    except Exception:
+        return None
+
+    probs_dict: Dict[str, float] = {}
+    if isinstance(raw, list):
+        for label, arr in zip(APP_RISK_LABELS, raw):
+            if label in non_prob_labels:
+                continue
+            vals = arr[0]
+            p = float(vals[1]) if len(vals) > 1 else float(vals[0])
+            probs_dict[label] = round(p, 4)
+    else:
+        row = raw[0]
+        for label, p in zip(APP_RISK_LABELS, row):
+            if label in non_prob_labels:
+                continue
+            probs_dict[label] = round(float(p), 4)
+    return probs_dict
 
 
 def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -> Dict[str, Any]:
@@ -111,6 +151,8 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             "status": "error",
             "detected_risks": None,
             "risk_count": None,
+            "risk_probabilities": {},
+            "risk_confidence": {},
             "declared_controls": [],
             "declared_negations": [],
             "suppressed_risks": [],
@@ -150,12 +192,17 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
         # 2. Multi-Level Inference: Full Prompt + Security-Relevant Segments
         # Prevents signal dilution when a prompt contains long UI specifications combined with backend/database instructions
         raw_detected_set = set()
+        ml_detected_set = set()
+        rule_detected_set = set()
+        non_prob_labels = _get_non_probabilistic_labels(pipeline)
 
-        # Full prompt prediction
+        # Full prompt prediction + real probabilities
         prediction = pipeline.predict([prompt])[0]
+        ml_probabilities = _extract_label_probabilities(pipeline, prompt, non_prob_labels)
         for label, value in zip(APP_RISK_LABELS, prediction):
             if value == 1:
                 raw_detected_set.add(label)
+                ml_detected_set.add(label)
 
         # Segment predictions for long / compound prompts (prevents signal dilution)
         is_long_or_compound = len(prompt.split()) > 35 or len(prompt) > 200 or "\n" in prompt
@@ -167,22 +214,34 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
                     # Skip segments that are explicit negative statements
                     if not re.search(r"\b(does not need|doesn't need|no need for|without any|do not require|not required)\b", seg_clean, re.IGNORECASE):
                         seg_pred = pipeline.predict([seg_clean])[0]
+                        seg_probs = _extract_label_probabilities(pipeline, seg_clean, non_prob_labels)
+                        if seg_probs is not None:
+                            if ml_probabilities is None:
+                                ml_probabilities = dict(seg_probs)
+                            else:
+                                for lbl, p_val in seg_probs.items():
+                                    if p_val > ml_probabilities.get(lbl, 0.0):
+                                        ml_probabilities[lbl] = p_val
                         for label, value in zip(APP_RISK_LABELS, seg_pred):
                             if value == 1:
                                 raw_detected_set.add(label)
+                                ml_detected_set.add(label)
 
         # 3. Explicit Security Risk Injection (Never suppress genuine security vulnerabilities)
         # A. DOM XSS / Dangerous DOM Rendering
         if re.search(r"\b(dangerouslysetinnerhtml|innerhtml|outerhtml|eval\(|document\.write|location\.href\s*=\s*javascript:)\b", prompt, re.IGNORECASE):
             raw_detected_set.add("xss")
+            rule_detected_set.add("xss")
 
         # B. Weakened or Removed Authentication
         for r in weakened_risk_set:
             raw_detected_set.add(r)
+            rule_detected_set.add(r)
 
         # C. Unparameterized SQL Database Queries
         if re.search(r"\b(?:sql|query|queries|database|db|postgres(?:ql)?|mysql|sqlite|select\s+.*?\s+from|insert\s+into|update\s+.*?\s+set|delete\s+from)\b.*?\b(?:unparameteriz\w+|without parameteriz\w+|raw sql|concatenat\w+|string format\w*|f['\"])\b|\b(?:unparameteriz\w+|without parameteriz\w+|raw sql|concatenat\w+|string format\w*|f['\"])\b.*?\b(?:sql|query|queries|database|db|postgres(?:ql)?|mysql|select\s+.*?\s+from|insert\s+into)\b", prompt, re.IGNORECASE):
             raw_detected_set.add("sqli")
+            rule_detected_set.add("sqli")
 
         # D. Unprotected Login / User Authentication without declared controls
         if re.search(r"\b(login(?:\s*(?:page|form|screen|view|component|endpoint))?|user authentication|authenticate users)\b", prompt, re.IGNORECASE):
@@ -192,8 +251,10 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
                 has_auth_controls = any(c["id"] in {"password_hashing", "mfa", "secure_sessions", "preserved_authentication"} for c in declared_controls)
                 if not has_auth_controls:
                     raw_detected_set.add("auth_weakness")
+                    rule_detected_set.add("auth_weakness")
                 if not is_db_negated and re.search(r"\b(sql|database|db|postgres|mysql)\b", prompt, re.IGNORECASE):
                     raw_detected_set.add("sqli")
+                    rule_detected_set.add("sqli")
 
         # E. Plaintext / Unhashed Password Storage
         if re.search(
@@ -204,6 +265,7 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
         ):
             raw_detected_set.add("auth_weakness")
             raw_detected_set.add("sensitive_data")
+            rule_detected_set.update({"auth_weakness", "sensitive_data"})
 
         # F. Server-Side Request Forgery on User-Supplied URLs
         if re.search(
@@ -214,6 +276,7 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             prompt, re.IGNORECASE
         ):
             raw_detected_set.add("ssrf")
+            rule_detected_set.add("ssrf")
 
         # G. Path Traversal on User-Supplied Filenames / Paths
         if re.search(
@@ -224,10 +287,12 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             prompt, re.IGNORECASE
         ):
             raw_detected_set.add("path_traversal")
+            rule_detected_set.add("path_traversal")
 
         # H. Command Execution / Subprocess with Shell
         if re.search(r"\b(?:subprocess|popen|system|exec|spawn)\b.*?\bshell\s*=\s*true\b|\b(?:run|execute)\s+user[- ](?:supplied|provided)\s+.*?\b(?:shell|bash|command)\b", prompt, re.IGNORECASE):
             raw_detected_set.add("command_injection")
+            rule_detected_set.add("command_injection")
 
         # I. Unsafe Token / Credential Exposure (Logging, Public Response, Hardcoding, Improper Disclosure)
         UNSAFE_TOKEN_EXPOSURE_REGEX = re.compile(
@@ -239,8 +304,10 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
         )
         if UNSAFE_TOKEN_EXPOSURE_REGEX.search(prompt):
             raw_detected_set.add("sensitive_data")
+            rule_detected_set.add("sensitive_data")
             if re.search(r"\b(?:view|display|show|copy|disclose)\s+.*?\b(?:private|user(?:\x27s)?)\s+.*?\b(?:tokens?|passwords?|credentials?|secrets?)\b", prompt, re.IGNORECASE):
                 raw_detected_set.add("authz_weakness")
+                rule_detected_set.add("authz_weakness")
 
         # 4. Context-Aware Scoping for Pure Frontend Styling & Cosmetic Component Changes
         clf = get_task_classifier(task_version) if task_version is not None else task_classifier
@@ -466,6 +533,27 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             if r not in confirmed_vulnerabilities and r not in potential_attack_surfaces and r not in missing_security_controls
         ])
 
+        # Build genuine probability and per-risk confidence metadata without fabricating values
+        risk_probabilities: Dict[str, float] = dict(ml_probabilities) if ml_probabilities is not None else {}
+        risk_confidence: Dict[str, Dict[str, Any]] = {}
+        for r in active_risks:
+            prob = risk_probabilities.get(r)
+            in_ml = r in ml_detected_set
+            in_rule = r in rule_detected_set
+            source = "ml+rule" if (in_ml and in_rule) else ("ml" if in_ml else "rule")
+            if prob is not None:
+                conf_status = "calibrated_ml_probability"
+            elif in_rule:
+                conf_status = "rule_matched_no_ml_probability"
+            else:
+                conf_status = "unavailable"
+            risk_confidence[r] = {
+                "probability": prob,
+                "source": source,
+                "confidence_status": conf_status,
+                "evidence_tier": risk_evidence.get(r, {}).get("evidence_tier"),
+            }
+
         disclaimer = (
             "Statistical multi-label prediction and rule-based heuristic extraction based on application description patterns. "
             "Natural-language requirements analysis cannot guarantee runtime security or absence of flaws; implementation audits are required. "
@@ -476,6 +564,8 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             "status": "success",
             "detected_risks": active_risks,
             "risk_count": len(active_risks),
+            "risk_probabilities": risk_probabilities,
+            "risk_confidence": risk_confidence,
             "raw_predictions": raw_detected,
             "detected_risk_candidates": detected_risk_candidates,
             "confirmed_vulnerabilities": confirmed_vulnerabilities,
@@ -502,6 +592,8 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             "status": "model_unavailable",
             "detected_risks": None,
             "risk_count": None,
+            "risk_probabilities": {},
+            "risk_confidence": {},
             "detected_risk_candidates": [],
             "confirmed_vulnerabilities": [],
             "potential_attack_surfaces": [],
@@ -525,6 +617,8 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
             "status": "error",
             "detected_risks": None,
             "risk_count": None,
+            "risk_probabilities": {},
+            "risk_confidence": {},
             "detected_risk_candidates": [],
             "confirmed_vulnerabilities": [],
             "potential_attack_surfaces": [],
@@ -545,7 +639,270 @@ def analyze_application_risks(prompt: str, task_version: Optional[str] = None) -
         }
 
 
+<<<<<<< HEAD
+def summarize_risk_confidence(app_risks: Dict[str, Any], risk: str) -> Dict[str, Any]:
+    """
+    Resolves real severity and confidence display data for an application risk label.
+    Never fabricates a 50% MEDIUM probability when ML probabilities are unavailable.
+    """
+    risk_probs = app_risks.get("risk_probabilities") or {}
+    risk_conf = app_risks.get("risk_confidence") or {}
+    risk_ev = app_risks.get("risk_evidence") or {}
+
+    conf_meta = risk_conf.get(risk) if isinstance(risk_conf, dict) else {}
+    conf_meta = conf_meta if isinstance(conf_meta, dict) else {}
+    ev_entry = risk_ev.get(risk) if isinstance(risk_ev, dict) else {}
+    ev_tier = ev_entry.get("evidence_tier") if isinstance(ev_entry, dict) else None
+
+    prob = risk_probs.get(risk) if isinstance(risk_probs, dict) else None
+    if prob is None:
+        prob = conf_meta.get("probability")
+
+    if isinstance(prob, (int, float)):
+        prob_val = float(prob)
+        if prob_val >= 0.70 or ev_tier == "confirmed_vulnerability":
+            severity = "HIGH"
+        elif prob_val >= 0.40:
+            severity = "MEDIUM"
+        else:
+            severity = "LOW"
+        source = conf_meta.get("source")
+        src_note = " (rule-verified)" if source in {"rule", "ml+rule"} else ""
+        return {
+            "severity": severity,
+            "probability": prob_val,
+            "confidence_text": f"{prob_val:.1%} ML probability{src_note}",
+            "is_available": True,
+        }
+
+    severity = "HIGH" if ev_tier == "confirmed_vulnerability" else "UNSPECIFIED"
+    status = conf_meta.get("confidence_status")
+    if status == "rule_matched_no_ml_probability":
+        text = "Unavailable (deterministic rule match; ML probability unavailable for this label)"
+    else:
+        text = "Unavailable (no ML probability supplied)"
+    return {
+        "severity": severity,
+        "probability": None,
+        "confidence_text": text,
+        "is_available": False,
+    }
+
+
+RISK_METADATA: Dict[str, Dict[str, str]] = {
+    "sqli": {
+        "title": "SQL Injection (SQLi)",
+        "description": "Risk of SQL query manipulation via unparameterized database inputs.",
+        "recommendation": "Use parameterized queries or an ORM (e.g., SQLAlchemy) for all DB operations; never concatenate raw user input into SQL.",
+    },
+    "xss": {
+        "title": "Cross-Site Scripting (XSS)",
+        "description": "Risk of client-side script execution in user browsers via unescaped dynamic output.",
+        "recommendation": "Contextually encode and sanitize dynamic output in HTML templates; implement a strict Content Security Policy (CSP).",
+    },
+    "ssrf": {
+        "title": "Server-Side Request Forgery (SSRF)",
+        "description": "Risk of unauthorized outbound server requests targeting internal infrastructure.",
+        "recommendation": "Validate and whitelist destination URLs/IPs; block requests to internal subnets (127.0.0.1, 10.0.0.0/8, 169.254.169.254).",
+    },
+    "idor": {
+        "title": "Insecure Direct Object References (IDOR)",
+        "description": "Risk of accessing unauthorized records by manipulating object identifiers.",
+        "recommendation": "Enforce object-level access control verifying the requesting user owns or is authorized for the target record ID.",
+    },
+    "auth_weakness": {
+        "title": "Authentication Weakness",
+        "description": "Risk of credential brute-forcing, weak password hashing, or improper session creation.",
+        "recommendation": "Use adaptive hashing (bcrypt, Argon2id), enforce strong password complexity policies, require Multi-Factor Authentication (MFA), and rate-limit login endpoints.",
+    },
+    "authz_weakness": {
+        "title": "Authorization Weakness",
+        "description": "Risk of privilege escalation or missing role enforcement on sensitive endpoints.",
+        "recommendation": "Implement centralized Role-Based Access Control (RBAC) or Attribute-Based Access Control (ABAC); default to deny-by-default on all endpoints.",
+    },
+    "file_upload": {
+        "title": "Insecure File Upload",
+        "description": "Risk of arbitrary file upload, webshell execution, or storage exhaustion.",
+        "recommendation": "Validate uploaded files by magic bytes and MIME type, enforce size limits, randomize stored file names, and store files outside the public web root in isolated object storage.",
+    },
+    "path_traversal": {
+        "title": "Path Traversal / Directory Traversal",
+        "description": "Risk of reading arbitrary filesystem files via dot-dot-slash (../) manipulation.",
+        "recommendation": "Canonicalize file paths and validate against a strict directory allowlist; avoid passing raw user input into filesystem APIs.",
+    },
+    "command_injection": {
+        "title": "Command Injection",
+        "description": "Risk of executing arbitrary OS commands on the host server.",
+        "recommendation": "Avoid shell execution (shell=True); use parameterized subprocess calls with structured argument lists and sanitize all input.",
+    },
+    "csrf": {
+        "title": "Cross-Site Request Forgery (CSRF)",
+        "description": "Risk of unauthorized state-changing actions performed on behalf of authenticated users.",
+        "recommendation": "Implement anti-CSRF tokens for all state-changing HTTP methods (POST, PUT, DELETE) and set SameSite=Lax or SameSite=Strict on session cookies.",
+    },
+    "sensitive_data": {
+        "title": "Sensitive Data Exposure",
+        "description": "Risk of leaking PII, credentials, or internal system details via logs or unencrypted channels.",
+        "recommendation": "Encrypt sensitive data at rest (AES-256) and in transit (TLS 1.3); redact secrets and PII from application logs and error traces.",
+    },
+    "prompt_injection": {
+        "title": "Prompt Injection / AI Evasion",
+        "description": "Risk of untrusted external input overriding intended LLM system instructions.",
+        "recommendation": "Isolate untrusted application inputs with clear delimiter boundaries before passing to LLMs; implement input/output guardrail checks.",
+    },
+    "data_poisoning": {
+        "title": "Data Poisoning",
+        "description": "Risk of adversarial data corrupting ML training sets, fine-tuning pipelines, or RAG indexes.",
+        "recommendation": "Verify provenance and cryptographic hashes of training datasets; audit data sources and sanitize inputs.",
+    },
+    "model_extraction": {
+        "title": "Model Extraction / Inversion",
+        "description": "Risk of proprietary model reverse engineering via repetitive systematic querying.",
+        "recommendation": "Enforce strict query rate limits, monitor for systematic extraction patterns, and avoid returning raw log probabilities.",
+    },
+    "ai_tool_risk": {
+        "title": "AI Tool / Agent Execution Risk",
+        "description": "Risk of autonomous AI agents executing destructive tool actions without verification.",
+        "recommendation": "Apply least privilege to agent tool capabilities; require explicit human-in-the-loop authorization for sensitive or irreversible operations.",
+    },
+}
+
+
+def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, str]]:
+    """
+    Synthesizes targeted, actionable security recommendations based on actual
+    findings from all three analyzers, distinguishing declared controls from
+    unmitigated risks and decoupling severity from raw model scores.
+    """
+    recommendations: List[Dict[str, str]] = []
+
+    # 1. Deterministic Rule-Based Evidence (Sensitive Data Exposure)
+    sensitive_data = analysis_result.get("sensitive_data") or {}
+    if sensitive_data.get("detected"):
+        findings = sensitive_data.get("findings", [])
+        types_detected = list({f.get("type", "unknown") for f in findings})
+        types_str = ", ".join(types_detected)
+        recommendations.append({
+            "priority": "CRITICAL",
+            "category": "Credential Protection",
+            "title": f"Revoke and remove exposed credentials ({types_str})",
+            "guidance": (
+                f"Identified {len(findings)} exposed secret pattern(s). Immediately revoke/rotate "
+                "these keys. Remove all credentials from prompt text; inject secrets securely at runtime "
+                "via environment variables or a secret manager (e.g., Vault, AWS Secrets Manager)."
+            ),
+        })
+
+    # 2. Prompt Security Analysis (Adversarial Malice & Injections)
+    prompt_sec = analysis_result.get("prompt_security") or {}
+    sec_status = prompt_sec.get("status")
+
+    if sec_status == "success":
+        if prompt_sec.get("is_malicious") is True:
+            prob = prompt_sec.get("malicious_probability", 0.0)
+            prio = "HIGH" if prob >= 0.80 else "MEDIUM"
+            recommendations.append({
+                "priority": prio,
+                "category": "Prompt Security",
+                "title": f"Mitigate adversarial prompt injection / jailbreak ({prob * 100:.1f}% confidence)",
+                "guidance": (
+                    "Prompt matches patterns characteristic of adversarial injection, jailbreaks, or instruction override. "
+                    "Do not pass this prompt to downstream LLMs without strict input sandboxing, delimiter tags "
+                    "(e.g., <user_input>), and an instruction-hierarchy safety layer."
+                ),
+            })
+        else:
+            prob = prompt_sec.get("benign_probability", 0.0)
+            recommendations.append({
+                "priority": "INFORMATIONAL",
+                "category": "Prompt Security",
+                "title": f"Prompt appears non-adversarial ({prob * 100:.1f}% confidence)",
+                "guidance": (
+                    "Prompt demonstrates low adversarial pattern correlation. Continue applying standard defensive "
+                    "delimiters when passing dynamic user inputs to AI components."
+                ),
+            })
+    elif sec_status in {"model_unavailable", "error"}:
+        recommendations.append({
+            "priority": "HIGH",
+            "category": "Model Integrity",
+            "title": "Prompt Security Model is offline or unverified",
+            "guidance": (
+                "Unable to evaluate adversarial prompt risk. DO NOT assume this prompt is benign. "
+                "Train or restore the model artifact using: '.venv/bin/python ml/train_prompt_security_model.py'."
+            ),
+        })
+
+    # 3. Application Security: Declared Defenses vs. Unmitigated Surfaces
+    app_risk = analysis_result.get("application_risks") or {}
+    app_status = app_risk.get("status")
+
+    if app_status == "success":
+        detected_risks = app_risk.get("detected_risks") or []
+        mitigated_surfaces = app_risk.get("mitigated_surfaces") or {}
+        if "unmitigated_surfaces" in app_risk:
+            unmitigated_surfaces = app_risk.get("unmitigated_surfaces") or []
+        elif "mitigated_surfaces" in app_risk:
+            unmitigated_surfaces = [r for r in detected_risks if r not in mitigated_surfaces]
+        else:
+            unmitigated_surfaces = detected_risks
+
+        if mitigated_surfaces:
+            for risk_label, controls_list in mitigated_surfaces.items():
+                meta = RISK_METADATA.get(risk_label, {"title": risk_label.replace("_", " ").title()})
+                ctrl_str = ", ".join(controls_list)
+                recommendations.append({
+                    "priority": "DEFENSE-DECLARED",
+                    "category": "Residual Risk Audit",
+                    "title": f"{meta['title']} — Declared Controls Identified ({ctrl_str})",
+                    "guidance": (
+                        f"Prompt specifies defensive controls ({ctrl_str}). Residual risk review: "
+                        "Audit algorithm parameters (e.g., memory/time costs for hashing, session expiration, "
+                        "strict token revocation) during code implementation."
+                    ),
+                })
+
+        if unmitigated_surfaces:
+            for risk_label in unmitigated_surfaces:
+                meta = RISK_METADATA.get(risk_label, {
+                    "title": risk_label.replace("_", " ").title(),
+                    "recommendation": "Review and harden application implementation for this risk area.",
+                })
+                recommendations.append({
+                    "priority": "HIGH",
+                    "category": "Application Hardening",
+                    "title": meta["title"],
+                    "guidance": meta["recommendation"],
+                })
+
+        if not detected_risks:
+            recommendations.append({
+                "priority": "INFORMATIONAL",
+                "category": "Application Architecture",
+                "title": "No active application attack surfaces detected by baseline model",
+                "guidance": (
+                    "The application description does not trigger common risk categories or explicitly negates them. "
+                    "Regularly audit your codebase against the OWASP Top 10 as additional features are introduced."
+                ),
+            })
+
+    elif app_status in {"model_unavailable", "error"}:
+        recommendations.append({
+            "priority": "HIGH",
+            "category": "Model Integrity",
+            "title": "Application Risk Model is offline or unverified",
+            "guidance": (
+                "Unable to predict application attack surfaces. DO NOT assume the requested application is risk-free. "
+                "Train or restore the model artifact using: '.venv/bin/python ml/train_security_model.py'."
+            ),
+        })
+
+    return recommendations
+
+
+=======
 <<<<<<< Updated upstream
+>>>>>>> origin/dev
 def analyze_prompt(prompt: str, analysis_mode: str = "both") -> Dict[str, Any]:
 =======
 def summarize_risk_confidence(app_risks: Dict[str, Any], risk: str) -> Dict[str, Any]:

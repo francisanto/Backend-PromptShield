@@ -31,22 +31,38 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 # Project Component Imports
-from analyzers.prompt_analyzer import analyze_prompt, analyze_application_risks
+from analyzers.prompt_analyzer import (
+    analyze_prompt,
+    analyze_application_risks,
+    RISK_METADATA,
+    generate_recommendations,
+)
 from analyzers.prompt_security_analyzer import analyze_prompt_security
-from analyzers.sensitive_data_detector import detect_sensitive_data, PATTERNS, redact_secret
+from analyzers.sensitive_data_detector import (
+    detect_sensitive_data,
+    mask_sensitive_text,
+    PATTERNS,
+    redact_secret,
+)
 from analyzers.model_comparison.task_classifier import task_classifier
 from analyzers.model_comparison.engine import comparison_engine, ModelComparisonReport
 from analyzers.model_comparison.registry import ProductCategory, registry
 from analyzers.ide_comparison.engine import ide_comparison_engine
-from analyzers.model_comparison.ranker import RankingPreset
+from analyzers.model_comparison.ranker import RankingMethod, RankingPreset
 from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
 from analyzers.prompt_optimizer import prompt_optimizer, OptimizationResult
 from analyzers.implementation_scope_predictor import (
     scope_predictor,
+    get_scope_predictor,
     ScopePredictionResult,
     RequirementPrediction,
 )
-from cli import mask_sensitive_text, generate_recommendations, RISK_METADATA
+from analyzers.workflow_orchestrator import (
+    WorkflowOptions,
+    execute_unified_workflow,
+    evaluate_scope_alignment,
+    estimate_active_model_tokens_and_costs,
+)
 
 
 class Colors:
@@ -283,208 +299,83 @@ def select_development_scope(
         print(f"{colors.RED}Invalid selection '{choice}'. Please enter 1, 2, or 3.{colors.RESET}")
 
 
-def evaluate_scope_alignment(
-    selected_scope_id: str,
-    selected_scope_display: str,
-    scope_pred: ScopePredictionResult
+# ==============================================================================
+# STEP 3: RUN COMPLETE PROMPTSHIELD ANALYSIS (DELEGATING TO SHARED ORCHESTRATOR)
+# ==============================================================================
+
+def estimate_tokens_comparison(
+    orig_text: str,
+    opt_text: str,
+    model_ids: Optional[List[str]] = None,
+    expected_output_tokens: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Compares the user's selected scope with the ML-predicted scope.
-    Detects and reports disagreements without overriding user selection.
+    Calculates token counts and estimated costs for original and optimized prompts across
+    active foundation models from the verified registry via shared orchestrator logic.
+    Strictly distinguishes exact tiktoken counts from approximate offline estimates.
     """
-    if scope_pred.status != "success":
-        return {
-            "agrees": None,
-            "selected_scope": selected_scope_display,
-            "predicted_scope": "Unavailable",
-            "confidence": 0.0,
-            "status_text": f"Scope Predictor unavailable ({scope_pred.error or 'offline'}).",
-            "is_nuance": False
-        }
-
-    pred_scope = scope_pred.primary_scope
-    pred_conf = scope_pred.primary_scope_confidence
-
-    # Map user selection to compare with ML primary_scope classes
-    # classes: ['backend', 'design_only', 'frontend', 'full_stack', 'security_only', 'unclear']
-    normalized_selected = selected_scope_id
-
-    if normalized_selected == pred_scope:
-        agrees = True
-        status_text = (
-            f"Scope Agreement: User selection '{selected_scope_display}' aligns with "
-            f"ML primary scope prediction ('{pred_scope}', {pred_conf*100:.1f}% confidence)."
-        )
-        is_nuance = False
-    elif pred_scope in {"design_only", "security_only", "unclear"}:
-        agrees = False
-        status_text = (
-            f"Scope Nuance: User selected '{selected_scope_display}', but ML predicted specialized "
-            f"scope '{pred_scope}' ({pred_conf*100:.1f}% confidence). "
-            f"User selection '{selected_scope_display}' is preserved as contextual intent."
-        )
-        is_nuance = True
-    else:
-        agrees = False
-        pred_display = pred_scope.replace("_", " ").title()
-        status_text = (
-            f"Scope Disagreement: User selected '{selected_scope_display}', but ML predicted "
-            f"'{pred_display}' ({pred_conf*100:.1f}% confidence). "
-            f"User selection will be preserved as guiding context; predictor findings are reported alongside."
-        )
-        is_nuance = False
-
-    return {
-        "agrees": agrees,
-        "selected_scope": selected_scope_display,
-        "predicted_scope": pred_scope,
-        "confidence": pred_conf,
-        "status_text": status_text,
-        "is_nuance": is_nuance
-    }
-
-
-# ==============================================================================
-# STEP 3: RUN COMPLETE PROMPTSHIELD ANALYSIS
-# ==============================================================================
-
-def estimate_tokens_comparison(orig_text: str, opt_text: str) -> Dict[str, Any]:
-    """
-    Calculates token counts for original and optimized prompts across
-    major provider tokenizer adapters.
-    Strictly distinguishes exact measurements (tiktoken) from estimates (BPE/SentencePiece).
-    """
-    targets = [
-        ("OpenAI GPT-4o (o200k_base)", "gpt-4o"),
-        ("Anthropic Claude 3.5 (BPE)", "claude-3-5-sonnet-20241022"),
-        ("Google Gemini 1.5 (SentencePiece)", "gemini-1.5-pro"),
-    ]
-
-    results = []
-    for label, mid in targets:
-        try:
-            adapter = get_tokenizer_adapter(mid)
-            orig_res = adapter.count_tokens(orig_text)
-            opt_res = adapter.count_tokens(opt_text)
-            delta = opt_res.token_count - orig_res.token_count
-            pct = (delta / orig_res.token_count * 100.0) if orig_res.token_count > 0 else 0.0
-
-            method_label = "Exact (tiktoken)" if orig_res.is_exact else "Calibrated Estimate"
-            results.append({
-                "label": label,
-                "model_id": mid,
-                "orig_tokens": orig_res.token_count,
-                "opt_tokens": opt_res.token_count,
-                "delta": delta,
-                "pct_change": round(pct, 1),
-                "method": method_label,
-                "is_exact": orig_res.is_exact,
-                "disclaimer": orig_res.token_count_disclaimer
-            })
-        except Exception as e:
-            results.append({
-                "label": label,
-                "model_id": mid,
-                "orig_tokens": max(0, len(orig_text) // 4),
-                "opt_tokens": max(0, len(opt_text) // 4),
-                "delta": 0,
-                "pct_change": 0.0,
-                "method": "Fallback Heuristic",
-                "is_exact": False,
-                "error": str(e),
-                "disclaimer": "Character count heuristic; tokenizer adapter unavailable."
-            })
-
-    return {
-        "status": "success",
-        "comparisons": results
-    }
+    return estimate_active_model_tokens_and_costs(
+        orig_text=orig_text,
+        opt_text=opt_text,
+        model_ids=model_ids,
+        expected_output_tokens=expected_output_tokens,
+    )
 
 
 def run_complete_promptshield_analysis(
     prompt: str,
     selected_scope_id: str,
     selected_scope_display: str,
-    precomputed_scope_pred: Optional[ScopePredictionResult] = None
+    precomputed_scope_pred: Optional[ScopePredictionResult] = None,
+    include_foundation_models: bool = False,
+    include_ide_comparison: Optional[bool] = False,
+    include_app_builder_comparison: Optional[bool] = False,
+    scope_version: str = "v1",
 ) -> Dict[str, Any]:
     """
-    Executes the complete PromptShield AI analysis pipeline:
-    A. Task Classification
-    B. Implementation Scope Prediction (v1)
-    C. Prompt Security / Injection Detection
-    D. Application Vulnerability Analysis
-    E. Sensitive Data Detection
-    F. Actionable Security Recommendations
-    G. Deterministic Prompt Optimization
-    H. Multi-Provider Token Estimation
+    Executes the complete PromptShield AI analysis pipeline through the shared
+    unified workflow orchestrator (scope prediction, security analysis, optimization,
+    post-optimization security re-analysis, active-registry token & cost estimates,
+    and optional model/IDE/App Builder comparisons).
     """
-    # 1. Implementation Scope Predictor
-    if precomputed_scope_pred is not None:
-        scope_pred = precomputed_scope_pred
-    else:
-        scope_pred = scope_predictor.predict(prompt)
-
-    # 2. Scope Alignment Check
-    alignment = evaluate_scope_alignment(selected_scope_id, selected_scope_display, scope_pred)
-
-    # 3. Prompt Security & Application Vulnerability Analysis
-    core_analysis = analyze_prompt(prompt, analysis_mode="both")
-
-    # 4. Sensitive Data Detection
-    sensitive_data = core_analysis.get("sensitive_data") or detect_sensitive_data(prompt)
-
-    # 5. Security Recommendations
-    recommendations = generate_recommendations(core_analysis)
-
-    # 6. Prompt Optimization (using selected scope context)
-    scope_category_map = {
-        "frontend": "frontend_ui",
-        "backend": "backend_api",
-        "full_stack": "full_stack",
-    }
-    opt_task_cat = scope_category_map.get(selected_scope_id, "general_instruction")
-
-    try:
-        opt_res = prompt_optimizer.optimize_prompt(
-            prompt=prompt,
-            security_analysis=core_analysis,
-            task_category=opt_task_cat
-        )
-        opt_status = "success"
-    except Exception as e:
-        opt_res = OptimizationResult(
-            original_prompt=prompt,
-            optimized_prompt=prompt,
-            task_category=opt_task_cat,
-            clarifications_or_assumptions=[f"Optimizer error: {str(e)}"],
-            applied_hardening_rules=[],
-            changes_summary=["Optimization unavailable due to processing exception."],
-            is_substantially_changed=False,
-            detected_risks_addressed=[]
-        )
-        opt_status = "error"
-
-    # 7. Token Estimation
-    token_est = estimate_tokens_comparison(prompt, opt_res.optimized_prompt)
-
+    bundle = execute_unified_workflow(
+        prompt=prompt,
+        options=WorkflowOptions(
+            selected_scope_id=selected_scope_id,
+            selected_scope_display=selected_scope_display,
+            scope_version=scope_version,
+            include_foundation_models=include_foundation_models,
+            include_ide_comparison=include_ide_comparison,
+            include_app_builder_comparison=include_app_builder_comparison,
+        ),
+        precomputed_scope_pred=precomputed_scope_pred,
+    )
     return {
         "prompt": prompt,
-        "masked_prompt": mask_sensitive_text(prompt),
-        "selected_scope_id": selected_scope_id,
-        "selected_scope_display": selected_scope_display,
-        "scope_prediction": scope_pred,
-        "scope_alignment": alignment,
-        "core_analysis": core_analysis,
-        "sensitive_data": sensitive_data,
-        "recommendations": recommendations,
-        "optimization": opt_res,
-        "optimization_status": opt_status,
-        "token_estimation": token_est
+        "masked_prompt": bundle.masked_prompt,
+        "selected_scope_id": bundle.selected_scope_id,
+        "selected_scope_display": bundle.selected_scope_display,
+        "scope_prediction": bundle.scope_prediction,
+        "scope_alignment": bundle.scope_alignment
+        or evaluate_scope_alignment(selected_scope_id, selected_scope_display, bundle.scope_prediction),
+        "core_analysis": bundle.orig_analysis,
+        "sensitive_data": bundle.orig_analysis.get("sensitive_data") or detect_sensitive_data(prompt),
+        "recommendations": bundle.recommendations,
+        "optimization": bundle.optimization_result,
+        "optimization_status": bundle.optimization_status,
+        "token_estimation": bundle.token_and_cost_estimates,
+        "post_optimization_analysis": bundle.opt_analysis,
+        "before_after_comparison": bundle.before_after_comparison,
+        "model_comparison_report": bundle.orig_model_report,
+        "opt_model_comparison_report": bundle.opt_model_report,
+        "ide_comparison_report": bundle.ide_report,
+        "app_builder_comparison_report": bundle.app_builder_report,
+        "relevance_decisions": bundle.relevance_decisions,
     }
 
 
 # ==============================================================================
-# STEP 3: OPTIONAL COMPARISON (IDE / FOUNDATION MODELS / BOTH / CONTINUE)
+# STEP 3: OPTIONAL COMPARISON (IDE / FOUNDATION MODELS / APP BUILDERS / ALL)
 # ==============================================================================
 
 def prompt_comparison_options(colors: Colors) -> str:
@@ -494,6 +385,8 @@ def prompt_comparison_options(colors: Colors) -> str:
     2. IDE Comparison (Compare AI Coding Environments: Antigravity, Cursor, etc.)
     3. Model Comparison (Compare Foundation LLMs: Claude, GPT, Gemini, etc.)
     4. Both (IDE & Model Comparison)
+    5. App Builder Comparison (Compare AI App Builders: Lovable, Bolt, v0, Replit)
+    6. All (Foundation Models, IDEs & AI App Builders)
     """
     print(f"\n{colors.BOLD}================================================================================{colors.RESET}")
     print(f"{colors.BOLD}STEP 3 — OPTIONAL COMPARISON{colors.RESET}")
@@ -503,11 +396,13 @@ def prompt_comparison_options(colors: Colors) -> str:
     print(f"  {colors.BOLD}2.{colors.RESET} IDE Comparison (Compare AI Coding Environments: Antigravity, Cursor, etc.)")
     print(f"  {colors.BOLD}3.{colors.RESET} Model Comparison (Compare Foundation LLMs: Claude, GPT, Gemini, etc.)")
     print(f"  {colors.BOLD}4.{colors.RESET} Both (IDE & Model Comparison)")
+    print(f"  {colors.BOLD}5.{colors.RESET} App Builder Comparison (Compare Lovable, Bolt.new, Vercel v0, Replit Agent)")
+    print(f"  {colors.BOLD}6.{colors.RESET} All (Foundation Models, IDEs & App Builders)")
     print("-" * 80)
 
     while True:
         try:
-            choice = input(f"{colors.CYAN}Enter choice [1-4, or press Enter to Continue]:{colors.RESET} ").strip().lower()
+            choice = input(f"{colors.CYAN}Enter choice [1-6, or press Enter to Continue]:{colors.RESET} ").strip().lower()
         except (KeyboardInterrupt, EOFError):
             print()
             return "cancel"
@@ -521,10 +416,14 @@ def prompt_comparison_options(colors: Colors) -> str:
             return "ide"
         elif choice in {"3", "model", "models"}:
             return "model"
-        elif choice in {"4", "both", "all", "b"}:
+        elif choice in {"4", "both", "b"}:
             return "both"
+        elif choice in {"5", "app", "builder", "builders", "app_builder"}:
+            return "app_builder"
+        elif choice in {"6", "all"}:
+            return "all"
 
-        print(f"{colors.RED}Invalid choice '{choice}'. Please enter 1, 2, 3, or 4.{colors.RESET}")
+        print(f"{colors.RED}Invalid choice '{choice}'. Please enter 1-6.{colors.RESET}")
 
 
 def list_available_ide_assistants(colors: Colors) -> List[str]:
@@ -578,7 +477,7 @@ def prompt_model_comparison(colors: Colors) -> bool:
         print(f"{colors.RED}Invalid choice '{choice}'. Enter 1 for Yes or 2 for No.{colors.RESET}")
 
 
-def run_model_comparison(prompt: str) -> Optional[ModelComparisonReport]:
+def run_model_comparison(prompt: str, scope_context: Optional[Any] = None) -> Optional[ModelComparisonReport]:
     """
     Executes local offline model suitability scoring, costing, and ranking.
     """
@@ -586,7 +485,8 @@ def run_model_comparison(prompt: str) -> Optional[ModelComparisonReport]:
         report = comparison_engine.compare_prompt(
             prompt=prompt,
             category=ProductCategory.FOUNDATION_MODEL,
-            preset=RankingPreset.BALANCED
+            preset=RankingPreset.BALANCED,
+            scope_context=scope_context,
         )
         return report
     except Exception as e:
@@ -663,11 +563,36 @@ def _format_model_comparison_section(
         lines.append(f"  {colors.YELLOW}No eligible foundation models evaluated.{colors.RESET}")
 
 
+def _format_app_builder_comparison_section(
+    lines: List[str],
+    builder_report: ModelComparisonReport,
+    colors: Colors,
+    subdiv: str,
+    prefix: str = "13"
+) -> None:
+    lines.append(f"\n{colors.BOLD}[{prefix}] AI APP BUILDER COMPARISON & RANKING{colors.RESET}")
+    lines.append(subdiv)
+    ranked = getattr(builder_report, "ranked_products", [])
+    if ranked:
+        lines.append(f"  {colors.BOLD}Ranked AI App Builder Recommendations:{colors.RESET}\n")
+        lines.append(f"  {'Rank':<6} {'Platform':<24} {'Vendor':<18} {'Score':<10} {'Pricing Summary'}")
+        lines.append("  " + "-" * 76)
+        for p in ranked:
+            p_score = f"{p.score*100:.1f}%"
+            lines.append(f"  #{p.rank:<5} {p.display_name:<24} {p.vendor:<18} {p_score:<10} {p.pricing_summary}")
+        lines.append(f"\n  {colors.BOLD}AI App Builder Rationale:{colors.RESET}")
+        for p in ranked:
+            lines.append(f"  • {colors.BOLD}#{p.rank} {p.display_name}{colors.RESET} ({p.vendor}): {p.reasoning}")
+    else:
+        lines.append(f"  {colors.YELLOW}No eligible AI app builders evaluated.{colors.RESET}")
+
+
 def format_consolidated_report(
     analysis_data: Dict[str, Any],
     comparison_report: Optional[ModelComparisonReport] = None,
     colors: Optional[Colors] = None,
-    ide_comparison_report: Optional[ModelComparisonReport] = None
+    ide_comparison_report: Optional[ModelComparisonReport] = None,
+    app_builder_comparison_report: Optional[ModelComparisonReport] = None,
 ) -> str:
     """
     Constructs the organized, human-readable terminal report containing:
@@ -898,23 +823,27 @@ def format_consolidated_report(
         # 8.4 Confirmed Vulnerabilities
         lines.append(f"\n  {colors.BOLD}8.4 Confirmed Vulnerabilities (Explicit Insecure Instructions):{colors.RESET}")
         if conf_vulns:
+            from analyzers.prompt_analyzer import summarize_risk_confidence
             lines.append(f"    {colors.RED}{colors.BOLD}✖ CONFIRMED VULNERABILITIES DETECTED ({len(conf_vulns)}):{colors.RESET}")
             for v in conf_vulns:
                 ev_desc = risk_ev.get(v, {}).get("description", "Explicit insecure instruction detected.")
                 meta = RISK_METADATA.get(v, {})
                 title = meta.get("title", v.upper())
-                lines.append(f"      • {colors.BOLD}{title}{colors.RESET}: {ev_desc}")
+                conf_info = summarize_risk_confidence(app_risks, v)
+                lines.append(f"      • {colors.BOLD}{title}{colors.RESET} [Severity: {conf_info['severity']} | Confidence: {conf_info['confidence_text']}]: {ev_desc}")
         else:
             lines.append(f"    {colors.GREEN}✓ None identified from available information (prompt contains no explicit instructions to bypass controls or store unhashed secrets).{colors.RESET}")
 
         # 8.5 Potential Risks Inferred from Requirements
         lines.append(f"\n  {colors.BOLD}8.5 Potential Risks Inferred from Requirements:{colors.RESET}")
         if pot_surfaces:
+            from analyzers.prompt_analyzer import summarize_risk_confidence
             for s in pot_surfaces:
                 ev_desc = risk_ev.get(s, {}).get("description", "Inferred architectural attack surface.")
                 meta = RISK_METADATA.get(s, {})
                 title = meta.get("title", s.upper())
-                lines.append(f"    {colors.CYAN}[POTENTIAL]{colors.RESET} {colors.BOLD}{title}{colors.RESET}: {ev_desc}")
+                conf_info = summarize_risk_confidence(app_risks, s)
+                lines.append(f"    {colors.CYAN}[POTENTIAL]{colors.RESET} {colors.BOLD}{title}{colors.RESET} [Severity: {conf_info['severity']} | Confidence: {conf_info['confidence_text']}]: {ev_desc}")
             lines.append(f"    {colors.DIM}* Note: Potential risks inferred from requirements indicate architectural attack surfaces, not confirmed code vulnerabilities.{colors.RESET}")
         else:
             lines.append(f"    {colors.DIM}• None identified from available information.{colors.RESET}")
@@ -1010,38 +939,82 @@ def format_consolidated_report(
     else:
         lines.append(f"  {colors.YELLOW}Prompt optimization unavailable: {opt.changes_summary[0] if opt.changes_summary else 'offline'}{colors.RESET}")
 
-    # 12. Token Estimation
+    # 12. Token & Cost Estimation
     lines.append(f"\n{colors.BOLD}[12] TOKEN ESTIMATION (ORIGINAL VS. OPTIMIZED PROMPT){colors.RESET}")
     lines.append(subdiv)
     token_est = analysis_data["token_estimation"]
     if token_est.get("status") == "success":
-        lines.append(f"  {'Tokenizer / Provider':<36} {'Original':<12} {'Optimized':<12} {'Delta':<14} {'Method':<20}")
-        lines.append("  " + "-" * 88)
+        lines.append(f"  {'Model / Tokenizer':<34} {'Orig':<7} {'Opt':<7} {'Delta':<13} {'Method (Conf)':<28} {'Cost Delta'}")
+        lines.append("  " + "-" * 102)
         for comp in token_est.get("comparisons", []):
-            label = comp["label"]
+            label = comp["label"][:33]
             orig_c = comp["orig_tokens"]
             opt_c = comp["opt_tokens"]
             delta = comp["delta"]
             pct = comp["pct_change"]
             method = comp["method"]
+            conf = comp.get("token_count_confidence")
+            conf_tag = f"conf={conf:.2f}" if isinstance(conf, (int, float)) else "unvalidated"
+            method_conf = f"{method} ({conf_tag})"[:27]
+            cost_delta = comp.get("cost_delta_usd")
+            c_str = f"${cost_delta:+.5f}" if isinstance(cost_delta, (int, float)) else "N/A"
             d_str = f"{delta:+d} ({pct:+.1f}%)"
-            lines.append(f"  {label:<36} {orig_c:<12} {opt_c:<12} {d_str:<14} {method:<20}")
+            lines.append(f"  {label:<34} {orig_c:<7} {opt_c:<7} {d_str:<13} {method_conf:<28} {c_str}")
         lines.append(f"\n  {colors.DIM}* Reason for Expansion: Expansion intentionally introduces concrete architectural constraints, validation rules, and error handling to reduce LLM code omissions. It is not token-reduced.{colors.RESET}")
-        lines.append(f"  {colors.DIM}* Raw text tokenization; actual API billing depends on system prompts, tools, and provider caching.{colors.RESET}")
+        lines.append(f"  {colors.DIM}* Only OpenAI tiktoken yields exact local token counts (conf=1.00); non-OpenAI providers use offline heuristic estimates (conf=None).{colors.RESET}")
     else:
         lines.append(f"  {colors.YELLOW}Token estimation unavailable.{colors.RESET}")
 
-    # 13. Comparison Section (IDE Assistants and/or Foundation Models)
+    # 12B. Post-Optimization Security Re-Analysis & Before/After Delta
+    before_after = analysis_data.get("before_after_comparison")
+    if before_after:
+        lines.append(f"\n{colors.BOLD}[12B] POST-OPTIMIZATION SECURITY RE-ANALYSIS & DELTA{colors.RESET}")
+        lines.append(subdiv)
+        pi = before_after.get("prompt_injection", {})
+        sd = before_after.get("sensitive_data", {})
+        ar = before_after.get("application_risks", {})
+        if isinstance(pi.get("original_probability"), (int, float)) and isinstance(pi.get("optimized_probability"), (int, float)):
+            lines.append(f"  • Prompt Injection Prob: {pi['original_probability']*100:.1f}% -> {pi['optimized_probability']*100:.1f}% ({pi['delta']*100:+.1f}%)")
+        lines.append(f"  • Sensitive Findings:    {sd.get('original_findings_count', 0)} -> {sd.get('optimized_findings_count', 0)}" + (" [RESOLVED]" if sd.get("resolved") else ""))
+        lines.append(f"  • Unmitigated Risks:     {len(ar.get('original_unmitigated_risks', []))} -> {len(ar.get('remaining_unmitigated_risks', []))}")
+        if ar.get("newly_declared_controls"):
+            lines.append(f"  • Controls Verified:     {', '.join(ar['newly_declared_controls'])}")
+        for note in before_after.get("measurement_summary", []):
+            lines.append(f"  • {colors.DIM}{note}{colors.RESET}")
+
+    # 13. Comparison Section (Foundation Models, IDE Assistants, AI App Builders)
+    if comparison_report is None:
+        comparison_report = analysis_data.get("model_comparison_report")
+    if ide_comparison_report is None:
+        ide_comparison_report = analysis_data.get("ide_comparison_report")
+    if app_builder_comparison_report is None:
+        app_builder_comparison_report = analysis_data.get("app_builder_comparison_report")
+
     has_ide = ide_comparison_report is not None and bool(getattr(ide_comparison_report, "ranked_products", []))
+    has_builder = app_builder_comparison_report is not None and bool(getattr(app_builder_comparison_report, "ranked_products", []))
     has_model = comparison_report is not None and bool(getattr(comparison_report, "ranked_models", []))
 
-    if has_ide and has_model:
+    if sum([has_ide, has_builder, has_model]) > 1:
         lines.append(f"\n{colors.BOLD}[13] COMPARISON (IDE ASSISTANTS & FOUNDATION MODELS){colors.RESET}")
         lines.append(subdiv)
-        _format_ide_comparison_section(lines, ide_comparison_report, colors, subdiv, prefix="13A")
-        _format_model_comparison_section(lines, comparison_report, colors, subdiv, prefix="13B")
+        if has_ide and has_model and not has_builder:
+            _format_ide_comparison_section(lines, ide_comparison_report, colors, subdiv, prefix="13A")
+            _format_model_comparison_section(lines, comparison_report, colors, subdiv, prefix="13B")
+        else:
+            idx_letters = ["13A", "13B", "13C"]
+            pos = 0
+            if has_ide:
+                _format_ide_comparison_section(lines, ide_comparison_report, colors, subdiv, prefix=idx_letters[pos])
+                pos += 1
+            if has_builder:
+                _format_app_builder_comparison_section(lines, app_builder_comparison_report, colors, subdiv, prefix=idx_letters[pos])
+                pos += 1
+            if has_model:
+                _format_model_comparison_section(lines, comparison_report, colors, subdiv, prefix=idx_letters[pos])
     elif has_ide:
         _format_ide_comparison_section(lines, ide_comparison_report, colors, subdiv, prefix="13")
+    elif has_builder:
+        _format_app_builder_comparison_section(lines, app_builder_comparison_report, colors, subdiv, prefix="13")
     elif has_model:
         _format_model_comparison_section(lines, comparison_report, colors, subdiv, prefix="13")
     else:
@@ -1112,54 +1085,38 @@ def run_workflow_cli(interactive: bool = True) -> int:
 
         scope_id, scope_display = scope_choice
 
-        # STEP 3: Optional Comparison Selection (Continue / IDE / Model / Both)
+        # STEP 3: Optional Comparison Selection (Continue / IDE / Model / Both / App Builder / All)
         comp_choice = prompt_comparison_options(colors=colors)
         if comp_choice == "cancel":
             print(f"{colors.YELLOW}Session cancelled by user.{colors.RESET}")
             return 0
 
         # List names if comparison selected
-        if comp_choice in {"ide", "both"}:
+        if comp_choice in {"ide", "both", "all"}:
             list_available_ide_assistants(colors=colors)
-        if comp_choice in {"model", "both"}:
+        if comp_choice in {"model", "both", "all"}:
             list_available_foundation_models(colors=colors)
 
-        # STEP 4: Run Complete PromptShield Analysis & Comparisons
+        # STEP 4: Run Complete PromptShield Analysis & Comparisons via Shared Orchestrator
         print(f"\n{colors.BOLD}{colors.CYAN}Running complete PromptShield AI analysis...{colors.RESET}")
         analysis_data = run_complete_promptshield_analysis(
             prompt=prompt,
             selected_scope_id=scope_id,
             selected_scope_display=scope_display,
-            precomputed_scope_pred=scope_pred
+            precomputed_scope_pred=scope_pred,
+            include_foundation_models=(comp_choice in {"model", "both", "all"}),
+            include_ide_comparison=(comp_choice in {"ide", "both", "all"}),
+            include_app_builder_comparison=(comp_choice in {"app_builder", "all"}),
         )
-        print(f"{colors.GREEN}✓ Core security analysis & prompt optimization completed successfully.{colors.RESET}")
-
-        ide_report = None
-        model_report = None
-        if comp_choice in {"ide", "both"}:
-            print(f"\n{colors.BOLD}{colors.CYAN}Evaluating IDE coding assistant suitability and multi-criteria ranking...{colors.RESET}")
-            try:
-                ide_report = ide_comparison_engine.compare(prompt=prompt)
-                if ide_report:
-                    print(f"{colors.GREEN}✓ IDE comparison completed successfully.{colors.RESET}")
-            except Exception as e:
-                print(f"{colors.YELLOW}IDE comparison failed: {str(e)}{colors.RESET}")
-
-        if comp_choice in {"model", "both"}:
-            print(f"\n{colors.BOLD}{colors.CYAN}Evaluating foundation model suitability and multi-criteria ranking...{colors.RESET}")
-            try:
-                model_report = run_model_comparison(prompt=prompt)
-                if model_report:
-                    print(f"{colors.GREEN}✓ Foundation model comparison completed successfully.{colors.RESET}")
-            except Exception as e:
-                print(f"{colors.YELLOW}Model comparison failed: {str(e)}{colors.RESET}")
+        print(f"{colors.GREEN}✓ Core security analysis, scope-aware comparison & prompt optimization completed.{colors.RESET}")
 
         # STEP 5: Consolidated Report
         report_text = format_consolidated_report(
             analysis_data=analysis_data,
-            comparison_report=model_report,
+            comparison_report=analysis_data.get("model_comparison_report"),
             colors=colors,
-            ide_comparison_report=ide_report
+            ide_comparison_report=analysis_data.get("ide_comparison_report"),
+            app_builder_comparison_report=analysis_data.get("app_builder_comparison_report"),
         )
         print(report_text)
 

@@ -33,6 +33,7 @@ from analyzers.model_comparison.task_classifier import (
 )
 from analyzers.model_comparison.cost_calculator import CostBreakdown, calculate_model_cost
 from analyzers.model_comparison.suitability import calculate_suitability
+from analyzers.implementation_scope_predictor import normalize_scope_context
 from analyzers.model_comparison.ranker import (
     CandidateEvaluation,
     RankedModel,
@@ -113,6 +114,7 @@ class ModelComparisonReport:
     ranked_products: Optional[List[RankedProduct]] = None
     product_details: Optional[Dict[str, ProductComparisonDetails]] = None
     provenance_declarations: Dict[str, str] = field(default_factory=dict)
+    scope_context_applied: Optional[Dict[str, Any]] = None
 
 
 class ModelComparisonEngine:
@@ -133,6 +135,10 @@ class ModelComparisonEngine:
         model_ids: Optional[List[str]] = None,
         output_tokens_override: Optional[int] = None,
         include_deprecated: bool = False,
+<<<<<<< HEAD
+        include_preview: bool = False,
+        scope_context: Optional[Any] = None,
+=======
 <<<<<<< Updated upstream
         include_preview: bool = False
 =======
@@ -140,11 +146,14 @@ class ModelComparisonEngine:
         scope_context: Optional[Any] = None,
         task_version: Optional[str] = None,
 >>>>>>> Stashed changes
+>>>>>>> origin/dev
     ) -> ModelComparisonReport:
         """
         Runs local prompt analysis, feature extraction, and multi-criteria ranking
         for the designated category (foundation_model, ide_assistant, or app_builder).
         """
+        scope_info = normalize_scope_context(scope_context)
+        scope_snapshot = scope_info if scope_info.get("available") else None
         # 1. Feature Extraction (runs locally for all requests)
         features = self.feature_extractor.extract_features(prompt)
         if output_tokens_override is not None and output_tokens_override > 0:
@@ -202,7 +211,8 @@ class ModelComparisonEngine:
                     features=features,
                     predicted_task=task_res.predicted_category,
                     task_confidence=task_res.confidence,
-                    task_result=task_res
+                    task_result=task_res,
+                    scope_context=scope_context,
                 )
 
                 candidates.append(CandidateEvaluation(
@@ -300,6 +310,7 @@ class ModelComparisonEngine:
                 model_details=details_map,
                 ranked_products=None,
                 product_details=None,
+                scope_context_applied=scope_snapshot,
                 provenance_declarations={
                     "offline_execution": "100% local execution; zero prompts transmitted to external model APIs.",
                     "token_counting": (
@@ -308,6 +319,10 @@ class ModelComparisonEngine:
                     ),
                     "pricing_data": "Public pricing snapshot verified against official documentation (audited 2026-12-02; USD per 1M tokens).",
                     "benchmarks": "No third-party quality benchmarks or live latencies are fabricated.",
+                    "scope_signals": (
+                        f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into suitability."
+                        if scope_snapshot else "Not provided; used prompt feature extraction and task classifier only."
+                    ),
                     "scoring_interpretation": "Scores represent relative multi-criteria heuristic recommendation trade-offs [0.0, 1.0], not measured answer quality or latency."
                 }
             )
@@ -331,7 +346,8 @@ class ModelComparisonEngine:
                 method=method,
                 preset=preset_str,
                 custom_weights=custom_weights,
-                prompt_text=prompt
+                prompt_text=prompt,
+                scope_context=scope_context,
             )
 
             product_details_map: Dict[str, ProductComparisonDetails] = {}
@@ -377,11 +393,16 @@ class ModelComparisonEngine:
                 model_details={},
                 ranked_products=ranked_products_list,
                 product_details=product_details_map,
+                scope_context_applied=scope_snapshot,
                 provenance_declarations={
                     "category": "ide_assistant",
                     "offline_execution": "100% local execution; evaluates developer environments and coding assistants without API calls.",
                     "criteria_evaluated": "Multi-file agent autonomy, codebase indexing, terminal execution, model flexibility, ecosystem integration, privacy controls, and plan affordability.",
                     "product_distinction": "IDEs are evaluated as development environments, not as raw foundation models.",
+                    "scope_signals": (
+                        f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into criteria weights."
+                        if scope_snapshot else "Not provided; used prompt keyword relevance and preset weights."
+                    ),
                     "scoring_interpretation": "Relative multi-criteria heuristic recommendation score [0.0, 1.0] reflecting suitability for requested coding tasks."
                 }
             )
@@ -405,7 +426,8 @@ class ModelComparisonEngine:
                 method=method,
                 preset=preset_str,
                 custom_weights=custom_weights,
-                prompt_text=prompt
+                prompt_text=prompt,
+                scope_context=scope_context,
             )
 
             builder_details_map: Dict[str, ProductComparisonDetails] = {}
@@ -451,11 +473,16 @@ class ModelComparisonEngine:
                 model_details={},
                 ranked_products=ranked_products_list,
                 product_details=builder_details_map,
+                scope_context_applied=scope_snapshot,
                 provenance_declarations={
                     "category": "app_builder",
                     "offline_execution": "100% local execution; evaluates full-stack and UI application builders without external generation API calls.",
                     "criteria_evaluated": "Full-stack backend/database support, frontend UI quality, deployment/hosting, GitHub exportability, autonomous debugging, and pricing accessibility.",
                     "product_distinction": "App builders are evaluated as end-to-end application scaffolding platforms, not as raw foundation models.",
+                    "scope_signals": (
+                        f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into criteria weights."
+                        if scope_snapshot else "Not provided; used prompt keyword relevance and preset weights."
+                    ),
                     "scoring_interpretation": "Relative multi-criteria score reflecting suitability for requested software stack and application architecture."
                 }
             )
@@ -466,3 +493,175 @@ class ModelComparisonEngine:
 
 # Singleton engine instance
 comparison_engine = ModelComparisonEngine()
+
+
+def serialize_comparison_report(report: ModelComparisonReport) -> Dict[str, Any]:
+    """Serializes a ModelComparisonReport into a JSON-compatible dictionary."""
+    model_details_dict: Dict[str, Any] = {}
+    if report.model_details:
+        for mid, d in report.model_details.items():
+            model_details_dict[mid] = {
+                "model_id": d.model_id,
+                "display_name": d.display_name,
+                "provider": d.provider,
+                "context_window_tokens": d.context_window_tokens,
+                "token_count": d.token_count,
+                "token_count_method": d.token_count_method,
+                "is_exact_token_count": d.is_exact_token_count,
+                "estimated_output_tokens": d.estimated_output_tokens,
+                "cost_breakdown": {
+                    "input_tokens": d.cost_breakdown.input_tokens,
+                    "estimated_output_tokens": d.cost_breakdown.estimated_output_tokens,
+                    "input_cost_usd": d.cost_breakdown.input_cost_usd,
+                    "output_cost_usd": d.cost_breakdown.output_cost_usd,
+                    "total_estimated_cost_usd": d.cost_breakdown.total_estimated_cost_usd,
+                    "input_cost_per_m": d.cost_breakdown.input_cost_per_m,
+                    "output_cost_per_m": d.cost_breakdown.output_cost_per_m,
+                    "pricing_effective_date": d.cost_breakdown.pricing_effective_date,
+                    "currency": d.cost_breakdown.currency,
+                    "pricing_status": d.cost_breakdown.pricing_status,
+                    "is_estimate": getattr(d.cost_breakdown, "is_estimate", True),
+                    "cached_input_tokens": getattr(d.cost_breakdown, "cached_input_tokens", 0),
+                    "cached_input_cost_per_m": getattr(d.cost_breakdown, "cached_input_cost_per_m", None),
+                    "cached_input_cost_usd": getattr(d.cost_breakdown, "cached_input_cost_usd", None),
+                    "long_context_applied": getattr(d.cost_breakdown, "long_context_applied", False),
+                    "long_context_threshold_tokens": getattr(d.cost_breakdown, "long_context_threshold_tokens", None),
+                    "active_rate_tier": getattr(d.cost_breakdown, "active_rate_tier", "standard"),
+                    "pricing_source_url": getattr(d.cost_breakdown, "pricing_source_url", ""),
+                    "thinking_tokens_note": getattr(d.cost_breakdown, "thinking_tokens_note", ""),
+                    "assumptions": getattr(d.cost_breakdown, "assumptions", []),
+                    "limitations": getattr(d.cost_breakdown, "limitations", []),
+                },
+                "suitability_score": d.suitability_score,
+                "capabilities": d.capabilities,
+                "strengths": d.strengths,
+                "provenance": d.provenance,
+                "lifecycle_status": d.lifecycle_status,
+                "source_url": d.source_url,
+                "verification_date": d.verification_date,
+                "last_audit_date": getattr(d, "last_audit_date", "2026-12-02"),
+                "unverified_fields": getattr(d, "unverified_fields", []),
+                "token_count_confidence": getattr(d, "token_count_confidence", None),
+                "token_count_disclaimer": getattr(d, "token_count_disclaimer", ""),
+                "token_fallback_used": getattr(d, "token_fallback_used", False),
+                "token_error_message": getattr(d, "token_error_message", None),
+                "official_api_method": getattr(d, "official_api_method", ""),
+                "output_token_source": getattr(d, "output_token_source", "heuristic_rule_estimate"),
+            }
+
+    ranked_models_list = [
+        {
+            "rank": rm.rank,
+            "model_id": rm.model_id,
+            "display_name": rm.display_name,
+            "provider": rm.provider,
+            "score": rm.score,
+            "suitability_score": rm.suitability_score,
+            "estimated_cost_usd": rm.estimated_cost_usd,
+            "token_count": rm.token_count,
+            "token_count_provenance": rm.token_count_provenance,
+            "latency_status": rm.latency_status,
+            "benchmark_status": rm.benchmark_status,
+            "reasoning": rm.reasoning,
+            "lifecycle_status": rm.lifecycle_status,
+            "score_type": getattr(rm, "score_type", "heuristic_recommendation_score"),
+            "score_basis": getattr(rm, "score_basis", "heuristic_mcdm_composite"),
+            "score_breakdown": getattr(rm, "score_breakdown", {}),
+            "score_disclaimer": getattr(rm, "score_disclaimer", None),
+            "token_count_method": getattr(rm, "token_count_method", "exact"),
+            "token_count_confidence": getattr(rm, "token_count_confidence", None),
+            "token_count_disclaimer": getattr(rm, "token_count_disclaimer", None),
+        }
+        for rm in (report.ranked_models or [])
+    ]
+
+    product_details_dict = None
+    if report.product_details:
+        product_details_dict = {
+            pid: {
+                "product_id": pd.product_id,
+                "display_name": pd.display_name,
+                "vendor": pd.vendor,
+                "category": pd.category,
+                "availability": pd.availability,
+                "pricing_tier_summary": pd.pricing_tier_summary,
+                "pricing_model": pd.pricing_model,
+                "free_tier": pd.free_tier,
+                "paid_tiers": pd.paid_tiers,
+                "key_capabilities": pd.key_capabilities,
+                "context_or_stack_details": pd.context_or_stack_details,
+                "privacy_or_limitations": pd.privacy_or_limitations,
+                "description": pd.description,
+                "source_url": pd.source_url,
+                "verification_date": pd.verification_date,
+                "last_audit_date": getattr(pd, "last_audit_date", "2026-12-02"),
+                "unverified_fields": getattr(pd, "unverified_fields", []),
+                "score_basis": getattr(pd, "score_basis", "manual_rubric_heuristic_evaluation"),
+                "provenance": pd.provenance,
+            }
+            for pid, pd in report.product_details.items()
+        }
+
+    ranked_products_list = None
+    if report.ranked_products:
+        ranked_products_list = [
+            {
+                "rank": rp.rank,
+                "product_id": rp.product_id,
+                "display_name": rp.display_name,
+                "vendor": rp.vendor,
+                "category": rp.category,
+                "score": rp.score,
+                "availability": rp.availability,
+                "pricing_summary": rp.pricing_summary,
+                "key_strengths": rp.key_strengths,
+                "reasoning": rp.reasoning,
+                "supported_models_or_stacks": rp.supported_models_or_stacks,
+                "source_url": rp.source_url,
+                "verification_date": rp.verification_date,
+                "score_type": getattr(rp, "score_type", "heuristic_recommendation_score"),
+                "score_basis": getattr(rp, "score_basis", "manual_rubric_heuristic_evaluation"),
+                "score_breakdown": getattr(rp, "score_breakdown", {}),
+                "score_disclaimer": getattr(rp, "score_disclaimer", None),
+            }
+            for rp in report.ranked_products
+        ]
+
+    return {
+        "status": "success",
+        "category": report.category,
+        "prompt_text": report.prompt_text,
+        "prompt_features": {
+            "char_length": report.prompt_features.char_length,
+            "word_count": report.prompt_features.word_count,
+            "line_count": report.prompt_features.line_count,
+            "code_proportion": report.prompt_features.code_proportion,
+            "has_code_block": report.prompt_features.has_code_block,
+            "complexity_score": report.prompt_features.complexity_score,
+            "technical_keyword_density": report.prompt_features.technical_keyword_density,
+            "security_sensitivity": report.prompt_features.security_sensitivity,
+            "estimated_output_tokens": report.prompt_features.estimated_output_tokens,
+            "detected_indicators": report.prompt_features.detected_indicators,
+            "output_token_estimation_method": getattr(report.prompt_features, "output_token_estimation_method", "heuristic_rule_estimate"),
+            "output_token_assumptions": getattr(report.prompt_features, "output_token_assumptions", []),
+            "output_token_limitations": getattr(report.prompt_features, "output_token_limitations", []),
+        },
+        "task_classification": {
+            "predicted_category": report.task_classification.predicted_category,
+            "confidence": report.task_classification.confidence,
+            "category_probabilities": report.task_classification.category_probabilities,
+            "model_source": report.task_classification.model_source,
+            "is_low_confidence": report.task_classification.is_low_confidence,
+            "top_categories": report.task_classification.top_categories,
+            "confidence_status": report.task_classification.confidence_status,
+        },
+        "ranking_method": report.ranking_method,
+        "ranking_preset": report.ranking_preset,
+        "applied_weights": report.applied_weights,
+        "ranked_models": ranked_models_list,
+        "model_details": model_details_dict,
+        "ranked_products": ranked_products_list,
+        "product_details": product_details_dict,
+        "scope_context_applied": report.scope_context_applied,
+        "provenance_declarations": report.provenance_declarations,
+    }

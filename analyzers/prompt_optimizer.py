@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from analyzers.sensitive_data_detector import PATTERNS, redact_secret
+from analyzers.implementation_scope_predictor import normalize_scope_context
 
 
 @dataclass
@@ -38,6 +39,10 @@ class OptimizationResult:
     optimizer_disclaimer: str = (
         "Deterministic local rule-based rewrite; not generated or verified by a foundation model API."
     )
+    scope_context_applied: Optional[Dict[str, Any]] = None
+    complexity_tier_used: Optional[str] = None
+    target_model_id: Optional[str] = None
+    target_model_applied: bool = False
 
 
 class LocalPromptOptimizer:
@@ -66,11 +71,16 @@ class LocalPromptOptimizer:
         prompt: str,
         security_analysis: Optional[Dict[str, Any]] = None,
         task_category: Optional[str] = None,
-        user_clarification: Optional[str] = None
+        user_clarification: Optional[str] = None,
+        scope_context: Optional[Any] = None,
+        prompt_features: Optional[Any] = None,
+        selected_model: Optional[Any] = None,
     ) -> OptimizationResult:
         """
         Deterministically optimizes a prompt locally.
-        Preserves original intent while structuring requirements and mitigating security risks.
+        Preserves original intent while structuring requirements, applying implementation
+        scope and complexity context, mitigating security risks, and optionally checking
+        budget/capabilities against a selected foundation model.
         """
         clean_original = prompt.strip() if prompt else ""
         if not clean_original:
@@ -84,6 +94,26 @@ class LocalPromptOptimizer:
                 is_substantially_changed=False,
                 detected_risks_addressed=[]
             )
+
+        scope_info = normalize_scope_context(scope_context)
+        scope_reqs = scope_info.get("requirements", {})
+        active_reqs = scope_info.get("active_requirements", [])
+        scope_primary = scope_info.get("primary_scope", "unknown")
+        scope_intent = scope_info.get("task_intent", "unknown")
+        scope_design = scope_info.get("design_emphasis", "unknown")
+        feature_complexity = getattr(prompt_features, "complexity_score", None) if prompt_features is not None else None
+        if scope_info.get("available") and (
+            scope_info.get("complexity") == "high"
+            or len(active_reqs) >= 3
+            or (feature_complexity is not None and feature_complexity >= 0.40)
+        ):
+            effective_complexity: Optional[str] = "high"
+        elif scope_info.get("available") and scope_info.get("complexity") in {"medium", "low"}:
+            effective_complexity = str(scope_info.get("complexity"))
+        elif feature_complexity is not None:
+            effective_complexity = "high" if feature_complexity >= 0.40 else ("low" if feature_complexity <= 0.25 else "medium")
+        else:
+            effective_complexity = None
 
         assumptions: List[str] = []
         hardening_rules: List[str] = []
@@ -157,14 +187,25 @@ class LocalPromptOptimizer:
         unmitigated_risks = [r for r in detected_risks if r not in mitigated_surfaces]
 
         declared_ctrls = app_risk.get("declared_controls") or sec.get("declared_controls") or []
+        declared_negs = app_risk.get("declared_negations") or []
+        negated_features = {n.get("feature") for n in declared_negs if isinstance(n, dict) and n.get("feature")}
         explicitly_declared_controls = [
             c.get("name") for c in declared_ctrls if isinstance(c, dict) and c.get("name")
         ]
 
         is_adversarial = prompt_sec.get("is_malicious", False) or "prompt_injection" in unmitigated_risks
 
-        # Check if educational prompt
-        is_educational = bool(self.EDUCATIONAL_PATTERN.search(clean_original)) and not is_adversarial
+        # Check if educational prompt (or pure explain intent without build requirements)
+        is_educational = (
+            bool(self.EDUCATIONAL_PATTERN.search(clean_original))
+            or (scope_info.get("available") and scope_intent == "explain" and not active_reqs)
+        ) and not is_adversarial
+
+        is_audit_focus = (
+            (task_category == "security_analysis" or scope_intent == "audit" or scope_primary == "security_only")
+            and not is_adversarial
+            and not is_educational
+        )
 
         # 3. Detect Tech Context
         detected_tech = []
@@ -192,7 +233,12 @@ class LocalPromptOptimizer:
             changes.append("Enforced input delimiter sandboxing (<user_input>) and instruction hierarchy protections.")
             addressed_risks.append("prompt_injection")
 
-        if "sqli" in unmitigated_risks or ("database" in detected_tech and "sqli" in detected_risks) or any(db_kw in clean_original.lower() for db_kw in ["database", "sql query", "sql queries", "postgresql", "mysql"]):
+        if not is_educational and "sqli" not in addressed_risks and (
+            "sqli" in unmitigated_risks
+            or ("database" in detected_tech and "sqli" in detected_risks)
+            or any(db_kw in clean_original.lower() for db_kw in ["database", "sql query", "sql queries", "postgresql", "mysql"])
+            or (scope_info.get("available") and scope_reqs.get("database_required") and "database" not in negated_features)
+        ):
             security_constraints.append(
                 "• Database Security: Use parameterized queries or an ORM (e.g. SQLAlchemy, prepared statements) for all database access. "
                 "Strictly avoid string concatenation or raw formatting in SQL queries."
@@ -202,7 +248,12 @@ class LocalPromptOptimizer:
             changes.append("Added explicit parameterized query and ORM requirements (SQLi mitigation).")
             addressed_risks.append("sqli")
 
-        if "auth_weakness" in unmitigated_risks or "auth" in clean_original.lower() or "login" in clean_original.lower():
+        if not is_educational and "auth_weakness" not in addressed_risks and (
+            "auth_weakness" in unmitigated_risks
+            or "auth" in clean_original.lower()
+            or "login" in clean_original.lower()
+            or (scope_info.get("available") and scope_reqs.get("authentication_required") and "login" not in negated_features)
+        ):
             if "auth_weakness" in detected_risks or not mitigated_surfaces.get("auth_weakness"):
                 security_constraints.append(
                     "• Authentication & Passwords: Hash passwords using cryptographically secure Argon2id or bcrypt with per-user salt. "
@@ -222,7 +273,13 @@ class LocalPromptOptimizer:
             changes.append("Added RBAC and object-level access verification against unauthorized privilege escalation.")
             addressed_risks.extend(["authz_weakness", "idor"])
 
-        if "xss" in unmitigated_risks:
+        if "xss" in unmitigated_risks or (
+            not is_educational and scope_info.get("available")
+            and (scope_reqs.get("frontend_required") or scope_design == "high")
+            and scope_primary in {"frontend", "full_stack", "design_only"}
+            and not is_adversarial
+            and "xss" not in addressed_risks
+        ):
             security_constraints.append(
                 "• Web Output Sanitization: Apply contextual HTML output encoding/escaping for dynamic content and configure a strict Content Security Policy (CSP)."
             )
@@ -231,12 +288,15 @@ class LocalPromptOptimizer:
             changes.append("Added contextual output encoding and CSP requirements.")
             addressed_risks.append("xss")
 
-        if "ssrf" in unmitigated_risks:
+        if "ssrf" in unmitigated_risks or (
+            not is_educational and scope_info.get("available")
+            and scope_reqs.get("external_integration_required")
+            and "ssrf" not in addressed_risks
+        ):
             security_constraints.append(
-                "• Network Egress & SSRF: Restrict outbound HTTP requests to an explicit destination URL allowlist. "
-                "Block requests targeting internal network ranges (127.0.0.1, 10.0.0.0/8, 169.254.169.254)."
+                "• Network Egress & SSRF: Restrict outbound HTTP requests to an explicit destination URL allowlist, enforce request timeouts and signature verification for webhooks, and block internal network ranges (127.0.0.1, 10.0.0.0/8, 169.254.169.254)."
             )
-            hardening_rules.append("Recommendation: Enforce destination URL allowlist and private network egress blocks (SSRF defense).")
+            hardening_rules.append("Recommendation: Enforce destination URL allowlist, egress validation, and timeout policies for external integrations.")
             recommended_controls_added.append("Outbound URL allowlisting & RFC1918 egress blocking")
             changes.append("Added outbound URL allowlisting and RFC1918 private subnet blocking.")
             addressed_risks.append("ssrf")
@@ -323,8 +383,26 @@ class LocalPromptOptimizer:
             lines.append("### Implementation Requirements & Context")
             if detected_tech:
                 lines.append(f"• Technology Context: {', '.join(detected_tech).title()}")
+            if scope_info.get("available"):
+                req_labels = [r.replace("_required", "").replace("_", " ") for r in active_reqs]
+                req_summary = ", ".join(req_labels) if req_labels else "core logic"
+                comp_label = effective_complexity or scope_info.get("complexity", "unknown")
+                lines.append(f"• Predicted Scope & Subsystems: {scope_primary} ({req_summary}) | Intent: {scope_intent} | Complexity: {comp_label}")
+                changes.append(f"Applied predicted implementation scope ({scope_primary}) and complexity ({comp_label}) requirements.")
+            elif effective_complexity:
+                lines.append(f"• Complexity Profile: {effective_complexity} task structure.")
+                changes.append(f"Applied complexity profile ({effective_complexity}).")
+            if task_category and task_category != "general_instruction":
+                lines.append(f"• Task Category: {task_category}")
             lines.append("• Provide modular, production-ready code with type annotations and clean error handling.")
-            lines.append("• Follow separation of concerns between business logic, data models, and API/interface controllers.")
+            if effective_complexity == "high":
+                lines.append("• Decompose architecture into clear module boundaries, explicit interface contracts, and failure-recovery paths.")
+            if scope_reqs.get("api_required") or scope_reqs.get("backend_required"):
+                lines.append("• Validate request/response schemas strictly at API boundaries and return structured HTTP error status codes.")
+            if is_audit_focus:
+                lines.append("• Document exact vulnerability reproduction paths, security control gaps, and minimal remediation diffs.")
+            else:
+                lines.append("• Follow separation of concerns between business logic, data models, and API/interface controllers.")
             lines.append("• Include automated unit test cases covering happy path and boundary conditions.")
             lines.append("")
 
@@ -342,7 +420,44 @@ class LocalPromptOptimizer:
             lines.append("")
 
             lines.append("### Expected Output Format")
-            lines.append("• Complete, production-ready implementation with configuration setup, core modules, and unit test demonstrations.")
+            if is_audit_focus:
+                lines.append("• Prioritized security findings (root cause, severity/impact), patched code snippets, and regression test cases.")
+            else:
+                lines.append("• Complete, production-ready implementation with configuration setup, core modules, and unit test demonstrations.")
+
+        target_model_id: Optional[str] = None
+        target_model_applied = False
+        if selected_model is not None:
+            sel_id = getattr(selected_model, "model_id", None) or (
+                selected_model.get("model_id") if isinstance(selected_model, dict) else None
+            )
+            sel_name = getattr(selected_model, "display_name", None) or (
+                selected_model.get("display_name") if isinstance(selected_model, dict) else sel_id
+            )
+            sel_ctx = getattr(selected_model, "context_window_tokens", None) or (
+                selected_model.get("context_window_tokens") if isinstance(selected_model, dict) else None
+            )
+            sel_caps = getattr(selected_model, "capabilities", None) or (
+                selected_model.get("capabilities") if isinstance(selected_model, dict) else []
+            )
+            if sel_id:
+                from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
+                target_model_id = str(sel_id)
+                target_model_applied = True
+                tok_res = get_tokenizer_adapter(target_model_id).count_tokens("\n".join(lines))
+                lines.append("")
+                lines.append("### Target Model Verification")
+                lines.append(f"• Target Model: {sel_name} ({target_model_id})")
+                if sel_ctx:
+                    utilization = tok_res.token_count / max(1, int(sel_ctx))
+                    lines.append(f"• Prompt Budget Check: ~{tok_res.token_count} tokens within {int(sel_ctx):,}-token window ({tok_res.token_count_method}).")
+                    if utilization > 0.75:
+                        assumptions.append(
+                            f"Optimized prompt approaches {utilization:.0%} of target model {target_model_id} context window."
+                        )
+                if sel_caps and ("complex_reasoning" in sel_caps or "deep_thinking" in sel_caps):
+                    lines.append("• Reasoning Guidance: Verify architectural assumptions and edge-case invariants step-by-step before emitting final code.")
+                changes.append(f"Tailored verification constraints and token budget check for selected model '{target_model_id}'.")
 
         optimized_text = "\n".join(lines).strip()
         is_substantially_changed = bool(changes or hardening_rules)
@@ -365,7 +480,11 @@ class LocalPromptOptimizer:
             recommended_controls_added=list(dict.fromkeys(recommended_controls_added)),
             expansion_reason=expansion_reason,
             is_token_reduced=False,
-            token_efficiency_statement="Prompt expansion intentionally adds explicit defensive constraints; it is not token-reduced."
+            token_efficiency_statement="Prompt expansion intentionally adds explicit defensive constraints; it is not token-reduced.",
+            scope_context_applied=scope_info if scope_info.get("available") else None,
+            complexity_tier_used=effective_complexity,
+            target_model_id=target_model_id,
+            target_model_applied=target_model_applied,
         )
 
 

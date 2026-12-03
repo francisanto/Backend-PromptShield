@@ -657,35 +657,90 @@ def rank_products(
     method: RankingMethod = RankingMethod.WEIGHTED_SUM,
     preset: str = "balanced",
     custom_weights: Optional[Dict[str, float]] = None,
-    prompt_text: str = ""
+    prompt_text: str = "",
+    scope_context: Optional[Any] = None,
 ) -> Tuple[List[RankedProduct], Dict[str, float]]:
     """
     Ranks IDE coding assistants or AI App Builders using WSM or TOPSIS.
-    Prevents category leakage and grounds scores in verified product capabilities.
+    Prevents category leakage, integrates implementation scope signals when supplied,
+    and grounds scores in documented product criteria.
     """
     if not products:
         return [], {}
 
-    effective_weights = validate_and_normalize_product_weights(custom_weights, category, preset)
+    from analyzers.implementation_scope_predictor import normalize_scope_context
 
-    # Dynamic relevance tuning based on prompt intent (without altering user custom weights)
-    if not custom_weights and prompt_text:
-        low_p = prompt_text.lower()
+    effective_weights = validate_and_normalize_product_weights(custom_weights, category, preset)
+    scope_info = normalize_scope_context(scope_context)
+
+    # Dynamic relevance tuning based on prompt intent + ML implementation scope (without overriding custom weights)
+    if not custom_weights and (prompt_text or scope_info.get("available")):
+        low_p = (prompt_text or "").lower()
         adjusted_w = dict(effective_weights)
+        scope_reqs = scope_info.get("requirements", {})
+        active_reqs = scope_info.get("active_requirements", [])
+        primary_scope = scope_info.get("primary_scope", "unknown")
+        scope_complexity = scope_info.get("complexity", "unknown")
+        design_emphasis = scope_info.get("design_emphasis", "unknown")
+        task_intent = scope_info.get("task_intent", "unknown")
+
         if category == "ide_assistant":
-            if any(k in low_p for k in ["monorepo", "repository", "across files", "affected files", "codebase"]):
+            if any(k in low_p for k in ["monorepo", "repository", "across files", "affected files", "codebase"]) or (
+                scope_info.get("available") and (len(active_reqs) >= 3 or primary_scope == "full_stack" or scope_complexity == "high")
+            ):
                 adjusted_w["repo_indexing"] = adjusted_w.get("repo_indexing", 0.15) * 1.5
                 adjusted_w["multi_file_agent"] = adjusted_w.get("multi_file_agent", 0.20) * 1.4
-            if any(k in low_p for k in ["test", "run", "execute", "terminal", "command", "cli", "build"]):
+            if any(k in low_p for k in ["test", "run", "execute", "terminal", "command", "cli", "build"]) or (
+                scope_info.get("available") and (
+                    scope_reqs.get("backend_required")
+                    or scope_reqs.get("api_required")
+                    or scope_reqs.get("database_required")
+                    or task_intent in {"debug", "optimize", "modify"}
+                )
+            ):
                 adjusted_w["terminal_execution"] = adjusted_w.get("terminal_execution", 0.15) * 1.5
-            if any(k in low_p for k in ["privacy", "soc2", "enterprise", "compliance", "retention"]):
-                adjusted_w["privacy_controls"] = adjusted_w.get("privacy_controls", 0.10) * 2.0
+            if any(k in low_p for k in ["privacy", "soc2", "enterprise", "compliance", "retention"]) or (
+                scope_info.get("available") and (
+                    scope_reqs.get("authentication_required")
+                    or task_intent == "audit"
+                    or primary_scope == "security_only"
+                )
+            ):
+                adjusted_w["privacy_controls"] = adjusted_w.get("privacy_controls", 0.10) * 1.75
         elif category == "app_builder":
-            if any(k in low_p for k in ["postgres", "postgresql", "database", "auth", "authentication", "backend", "crud", "api"]):
+            has_backend_signals = (
+                any(k in low_p for k in ["postgres", "postgresql", "database", "auth", "authentication", "backend", "crud", "api"])
+                or (
+                    scope_info.get("available") and (
+                        scope_reqs.get("backend_required")
+                        or scope_reqs.get("database_required")
+                        or scope_reqs.get("authentication_required")
+                        or scope_reqs.get("api_required")
+                        or scope_reqs.get("external_integration_required")
+                        or primary_scope in {"full_stack", "backend"}
+                    )
+                )
+            )
+            if has_backend_signals:
                 adjusted_w["full_stack_backend"] = adjusted_w.get("full_stack_backend", 0.20) * 1.6
-            if any(k in low_p for k in ["landing", "component", "tailwind", "ui", "design", "css", "frontend", "dashboard"]):
-                adjusted_w["frontend_ui_quality"] = adjusted_w.get("frontend_ui_quality", 0.20) * 1.5
-            if any(k in low_p for k in ["github", "export", "git", "repo", "sync", "pr", "pull request"]):
+                adjusted_w["autonomous_iteration"] = adjusted_w.get("autonomous_iteration", 0.15) * 1.2
+            has_frontend_signals = (
+                any(k in low_p for k in ["landing", "component", "tailwind", "ui", "design", "css", "frontend", "dashboard"])
+                or (
+                    scope_info.get("available") and (
+                        scope_reqs.get("frontend_required")
+                        or primary_scope in {"frontend", "design_only"}
+                        or design_emphasis == "high"
+                    )
+                )
+            )
+            if has_frontend_signals:
+                adjusted_w["frontend_ui_quality"] = adjusted_w.get("frontend_ui_quality", 0.20) * (
+                    1.35 if has_backend_signals else 1.5
+                )
+            if any(k in low_p for k in ["github", "export", "git", "repo", "sync", "pr", "pull request"]) or (
+                scope_info.get("available") and task_intent in {"modify", "audit"}
+            ):
                 adjusted_w["code_export_github"] = adjusted_w.get("code_export_github", 0.20) * 1.5
 
         # Re-normalize

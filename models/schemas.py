@@ -284,9 +284,12 @@ class ModelMetadataSchema(BaseModel):
     last_audit_date: Optional[str] = "2026-12-02"
     unverified_fields: List[str] = []
     is_stale_pricing: Optional[bool] = False
+<<<<<<< HEAD
+=======
 <<<<<<< Updated upstream
     pricing_verification_date: Optional[str] = None
 =======
+>>>>>>> origin/dev
     pricing_verification_date: Optional[str] = None
 
 
@@ -298,7 +301,10 @@ class WorkflowRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to run through the unified Guardvane workflow")
     analysis_mode: Optional[AnalysisMode] = Field(default=AnalysisMode.BOTH)
     scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default) or 'v2'")
+<<<<<<< HEAD
+=======
     task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default) or 'v4' candidate")
+>>>>>>> origin/dev
     selected_scope_id: Optional[str] = Field(default=None, description="Optional user-confirmed scope ID (frontend, backend, full_stack)")
     user_clarification: Optional[str] = Field(default=None, description="Optional objective clarification for prompt optimization")
     method: Optional[RankingMethodEnum] = Field(default=RankingMethodEnum.WEIGHTED_SUM)
@@ -330,6 +336,8 @@ class WorkflowRequest(BaseModel):
             raise ValueError(f"Unsupported scope_version '{v}'. Supported values: 'v1', 'v2'.")
         return norm
 
+<<<<<<< HEAD
+=======
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
@@ -338,6 +346,7 @@ class WorkflowRequest(BaseModel):
             raise ValueError(f"Unsupported task_version '{v}'. Supported values: 'v1', 'v4'.")
         return norm
 
+>>>>>>> origin/dev
 
 class OptimizeRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to analyze and deterministically optimize")
@@ -361,6 +370,8 @@ class OptimizeRequest(BaseModel):
             raise ValueError(f"Unsupported scope_version '{v}'. Supported values: 'v1', 'v2'.")
         return norm
 
+<<<<<<< HEAD
+=======
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
@@ -369,6 +380,7 @@ class OptimizeRequest(BaseModel):
             raise ValueError(f"Unsupported task_version '{v}'. Supported values: 'v1', 'v4'.")
         return norm
 
+>>>>>>> origin/dev
 
 class WorkflowResponse(BaseModel):
     status: str = "success"
@@ -400,5 +412,9 @@ class OptimizeResponse(BaseModel):
     post_optimization_analysis: Dict[str, Any]
     token_and_cost_estimates: Dict[str, Any]
     before_after_comparison: Dict[str, Any]
+<<<<<<< HEAD
+    provenance: Dict[str, Any]
+=======
     provenance: Dict[str, Any]
 >>>>>>> Stashed changes
+>>>>>>> origin/dev

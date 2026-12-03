@@ -1,0 +1,995 @@
+"""
+Guardvane / PromptShield AI — Unified Backend Workflow Orchestrator.
+====================================================================
+Single reusable orchestration layer connecting existing local analyzers, ML models,
+registry comparison engine, tokenizer adapters, cost calculator, and deterministic
+prompt optimizer for both FastAPI and CLI entrypoints.
+
+All execution occurs 100% offline with zero external API transmission.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from analyzers.implementation_scope_predictor import (
+    ScopePredictionResult,
+    get_scope_predictor,
+    normalize_scope_context,
+)
+from analyzers.model_comparison import (
+    HEURISTIC_CAPABILITY_TIERS,
+    ModelComparisonReport,
+    ModelMetadata,
+    ProductCategory,
+    RankingMethod,
+    RankingPreset,
+    calculate_model_cost,
+    comparison_engine,
+    feature_extractor,
+    get_tokenizer_adapter,
+    registry,
+    serialize_comparison_report,
+    task_classifier,
+)
+from analyzers.model_comparison.feature_extractor import PromptFeatures
+from analyzers.model_comparison.task_classifier import TaskClassificationResult
+from analyzers.prompt_analyzer import (
+    analyze_prompt,
+    generate_recommendations,
+    summarize_risk_confidence,
+)
+from analyzers.prompt_optimizer import OptimizationResult, prompt_optimizer
+from analyzers.sensitive_data_detector import detect_sensitive_data, mask_sensitive_text
+
+
+_PROVIDER_PRIORITY = ("openai", "anthropic", "google", "xai", "deepseek")
+
+_SCOPE_TO_TASK_CATEGORY = {
+    "frontend": "frontend_ui",
+    "backend": "backend_api",
+    "full_stack": "full_stack",
+}
+
+
+@dataclass
+class WorkflowOptions:
+    """Configuration options controlling the unified PromptShield / Guardvane workflow."""
+    analysis_mode: str = "both"
+    selected_scope_id: Optional[str] = None
+    selected_scope_display: Optional[str] = None
+    scope_version: str = "v1"
+    user_clarification: Optional[str] = None
+    ranking_method: RankingMethod = RankingMethod.WEIGHTED_SUM
+    ranking_preset: Union[RankingPreset, str] = RankingPreset.BALANCED
+    custom_weights: Optional[Dict[str, float]] = None
+    model_ids: Optional[List[str]] = None
+    ide_ids: Optional[List[str]] = None
+    app_builder_ids: Optional[List[str]] = None
+    expected_output_tokens: Optional[int] = None
+    include_deprecated: bool = False
+    include_preview: bool = False
+    include_foundation_models: bool = True
+    include_ide_comparison: Optional[bool] = None
+    include_app_builder_comparison: Optional[bool] = None
+    selected_model_id: Optional[str] = None
+    task_category_override: Optional[str] = None
+
+
+@dataclass
+class WorkflowExecutionResult:
+    """Typed execution container shared across CLI formatters and FastAPI /workflow."""
+    prompt: str
+    masked_prompt: str
+    scope_version_requested: str
+    orig_analysis: Dict[str, Any]
+    opt_analysis: Dict[str, Any]
+    task_classification: TaskClassificationResult
+    prompt_features: PromptFeatures
+    opt_prompt_features: PromptFeatures
+    scope_prediction: ScopePredictionResult
+    scope_alignment: Optional[Dict[str, Any]]
+    selected_scope_id: str
+    selected_scope_display: str
+    recommendations: List[Dict[str, str]]
+    relevance_decisions: Dict[str, Any]
+    orig_model_report: Optional[ModelComparisonReport]
+    opt_model_report: Optional[ModelComparisonReport]
+    ide_report: Optional[ModelComparisonReport]
+    app_builder_report: Optional[ModelComparisonReport]
+    optimization_result: OptimizationResult
+    optimization_status: str
+    token_and_cost_estimates: Dict[str, Any]
+    before_after_comparison: Dict[str, Any]
+    selected_model_applied: Optional[str] = None
+    errors: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serializes the complete workflow output into a clean JSON-safe payload."""
+        return {
+            "status": "success",
+            "prompt": self.masked_prompt,
+            "masked_prompt": self.masked_prompt,
+            "sensitive_data_scan": self.orig_analysis.get("sensitive_data", {}),
+            "security_analysis": {
+                "status": self.orig_analysis.get("status"),
+                "analysis_mode": self.orig_analysis.get("analysis_mode", "both"),
+                "model_availability": self.orig_analysis.get("model_availability", {}),
+                "prompt_security": self.orig_analysis.get("prompt_security", {}),
+                "application_risks": _enrich_app_risks_for_api(self.orig_analysis.get("application_risks", {})),
+            },
+            "task_classification": _serialize_task_classification(self.task_classification),
+            "implementation_scope": serialize_scope_prediction(self.scope_prediction),
+            "scope_alignment": self.scope_alignment,
+            "complexity_and_requirements": _build_complexity_and_requirements_summary(
+                self.prompt_features,
+                self.scope_prediction,
+            ),
+            "recommendations": self.recommendations,
+            "comparisons": {
+                "relevance": self.relevance_decisions,
+                "foundation_models": (
+                    serialize_comparison_report(self.orig_model_report)
+                    if self.orig_model_report is not None else None
+                ),
+                "ide_assistants": (
+                    serialize_comparison_report(self.ide_report)
+                    if self.ide_report is not None else None
+                ),
+                "app_builders": (
+                    serialize_comparison_report(self.app_builder_report)
+                    if self.app_builder_report is not None else None
+                ),
+                "optimized_foundation_models": (
+                    serialize_comparison_report(self.opt_model_report)
+                    if self.opt_model_report is not None else None
+                ),
+            },
+            "token_and_cost_estimates": self.token_and_cost_estimates,
+            "optimization": serialize_optimization_result(self.optimization_result, status=self.optimization_status),
+            "post_optimization_analysis": {
+                "security_analysis": {
+                    "status": self.opt_analysis.get("status"),
+                    "prompt_security": self.opt_analysis.get("prompt_security", {}),
+                    "application_risks": _enrich_app_risks_for_api(self.opt_analysis.get("application_risks", {})),
+                    "sensitive_data": self.opt_analysis.get("sensitive_data", {}),
+                },
+                "prompt_features": serialize_prompt_features(self.opt_prompt_features),
+            },
+            "before_after_comparison": self.before_after_comparison,
+            "warnings_or_errors": self.errors,
+            "provenance": {
+                "offline_execution": "100% local execution; zero prompts sent to external model or cloud APIs.",
+                "scope_predictor_version": self.scope_prediction.model_version,
+                "selected_model_in_optimizer": self.selected_model_applied,
+                "note": (
+                    "Model suitability, tool scores, and token/cost figures outside OpenAI tiktoken "
+                    "are heuristic estimates rather than empirical provider benchmarks."
+                ),
+            },
+        }
+
+
+def serialize_prompt_features(features: PromptFeatures) -> Dict[str, Any]:
+    return {
+        "char_length": features.char_length,
+        "word_count": features.word_count,
+        "line_count": features.line_count,
+        "code_proportion": features.code_proportion,
+        "has_code_block": features.has_code_block,
+        "complexity_score": features.complexity_score,
+        "technical_keyword_density": features.technical_keyword_density,
+        "security_sensitivity": features.security_sensitivity,
+        "estimated_output_tokens": features.estimated_output_tokens,
+        "detected_indicators": features.detected_indicators,
+        "output_token_estimation_method": getattr(features, "output_token_estimation_method", "heuristic_rule_estimate"),
+    }
+
+
+def _serialize_task_classification(task_res: TaskClassificationResult) -> Dict[str, Any]:
+    return {
+        "predicted_category": task_res.predicted_category,
+        "primary_domain": task_res.primary_domain,
+        "confidence": task_res.confidence,
+        "category_probabilities": task_res.category_probabilities,
+        "domain_confidences": task_res.domain_confidences,
+        "detected_domains": task_res.detected_domains,
+        "is_mixed_task": task_res.is_mixed_task,
+        "model_source": task_res.model_source,
+        "is_low_confidence": task_res.is_low_confidence,
+        "top_categories": task_res.top_categories,
+        "confidence_status": task_res.confidence_status,
+    }
+
+
+def serialize_scope_prediction(scope_pred: ScopePredictionResult) -> Dict[str, Any]:
+    """Serializes ScopePredictionResult into clean dictionary form."""
+    reqs = {}
+    for k, r in (scope_pred.requirements or {}).items():
+        reqs[k] = {
+            "name": r.name,
+            "is_required": r.is_required,
+            "predicted_flag": r.predicted_flag,
+            "probability": r.probability,
+            "threshold": r.threshold,
+            "margin": r.margin,
+        }
+    return {
+        "status": scope_pred.status,
+        "model_version": scope_pred.model_version,
+        "primary_scope": scope_pred.primary_scope,
+        "primary_scope_confidence": scope_pred.primary_scope_confidence,
+        "primary_scope_probabilities": scope_pred.primary_scope_probabilities,
+        "requirements": reqs,
+        "complexity": scope_pred.complexity,
+        "complexity_confidence": scope_pred.complexity_confidence,
+        "complexity_probabilities": scope_pred.complexity_probabilities,
+        "design_emphasis": scope_pred.design_emphasis,
+        "design_emphasis_confidence": scope_pred.design_emphasis_confidence,
+        "design_emphasis_probabilities": scope_pred.design_emphasis_probabilities,
+        "task_intent": scope_pred.task_intent,
+        "task_intent_confidence": scope_pred.task_intent_confidence,
+        "task_intent_probabilities": scope_pred.task_intent_probabilities,
+        "error": scope_pred.error,
+        "disclaimer": scope_pred.disclaimer,
+    }
+
+
+def serialize_optimization_result(opt: OptimizationResult, status: str = "success") -> Dict[str, Any]:
+    return {
+        "status": status,
+        "original_prompt_masked": mask_sensitive_text(opt.original_prompt),
+        "optimized_prompt": opt.optimized_prompt,
+        "task_category": opt.task_category,
+        "clarifications_or_assumptions": opt.clarifications_or_assumptions,
+        "applied_hardening_rules": opt.applied_hardening_rules,
+        "changes_summary": opt.changes_summary,
+        "is_substantially_changed": opt.is_substantially_changed,
+        "detected_risks_addressed": opt.detected_risks_addressed,
+        "explicitly_declared_controls": getattr(opt, "explicitly_declared_controls", []),
+        "recommended_controls_added": getattr(opt, "recommended_controls_added", []),
+        "complexity_tier_used": getattr(opt, "complexity_tier_used", None),
+        "scope_context_applied": getattr(opt, "scope_context_applied", None),
+        "target_model_id": getattr(opt, "target_model_id", None),
+        "target_model_applied": getattr(opt, "target_model_applied", False),
+        "expansion_reason": opt.expansion_reason,
+        "is_token_reduced": opt.is_token_reduced,
+        "token_efficiency_statement": opt.token_efficiency_statement,
+        "optimizer_disclaimer": opt.optimizer_disclaimer,
+    }
+
+
+def _enrich_app_risks_for_api(app_risks: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(app_risks, dict):
+        return {}
+    out = dict(app_risks)
+    detected = out.get("detected_risks") or []
+    if detected and "confidence_summaries" not in out:
+        out["confidence_summaries"] = {r: summarize_risk_confidence(out, r) for r in detected}
+    return out
+
+
+def _build_complexity_and_requirements_summary(
+    features: PromptFeatures,
+    scope_pred: ScopePredictionResult,
+) -> Dict[str, Any]:
+    scope_info = normalize_scope_context(scope_pred)
+    heuristic_tier = "high" if features.complexity_score >= 0.40 else ("low" if features.complexity_score <= 0.25 else "medium")
+    return {
+        "heuristic_features": serialize_prompt_features(features),
+        "heuristic_complexity_tier": heuristic_tier,
+        "ml_complexity_tier": scope_info.get("complexity", "unknown") if scope_info.get("available") else "unavailable",
+        "primary_scope": scope_info.get("primary_scope", "unknown"),
+        "task_intent": scope_info.get("task_intent", "unknown"),
+        "design_emphasis": scope_info.get("design_emphasis", "unknown"),
+        "required_subsystems": scope_info.get("active_requirements", []),
+        "requirements_flags": scope_info.get("requirements", {}),
+        "note": "Legacy models/complexity/model.pkl is intentionally omitted; complexity uses PromptFeatureExtractor and Scope Predictor.",
+    }
+
+
+def evaluate_scope_alignment(
+    selected_scope_id: str,
+    selected_scope_display: str,
+    scope_pred: ScopePredictionResult,
+) -> Dict[str, Any]:
+    """
+    Compares the user's selected scope with the ML-predicted scope.
+    Detects and reports disagreements without overriding user selection.
+    """
+    if scope_pred.status != "success":
+        return {
+            "agrees": None,
+            "selected_scope": selected_scope_display,
+            "predicted_scope": "Unavailable",
+            "confidence": 0.0,
+            "status_text": f"Scope Predictor unavailable ({scope_pred.error or 'offline'}).",
+            "is_nuance": False,
+        }
+
+    pred_scope = scope_pred.primary_scope
+    pred_conf = scope_pred.primary_scope_confidence
+    normalized_selected = selected_scope_id
+
+    if normalized_selected == pred_scope:
+        agrees = True
+        status_text = (
+            f"Scope Agreement: User selection '{selected_scope_display}' aligns with "
+            f"ML primary scope prediction ('{pred_scope}', {pred_conf*100:.1f}% confidence)."
+        )
+        is_nuance = False
+    elif pred_scope in {"design_only", "security_only", "unclear"}:
+        agrees = False
+        status_text = (
+            f"Scope Nuance: User selected '{selected_scope_display}', but ML predicted specialized "
+            f"scope '{pred_scope}' ({pred_conf*100:.1f}% confidence). "
+            f"User selection '{selected_scope_display}' is preserved as contextual intent."
+        )
+        is_nuance = True
+    else:
+        agrees = False
+        pred_display = pred_scope.replace("_", " ").title()
+        status_text = (
+            f"Scope Disagreement: User selected '{selected_scope_display}', but ML predicted "
+            f"'{pred_display}' ({pred_conf*100:.1f}% confidence). "
+            f"User selection will be preserved as guiding context; predictor findings are reported alongside."
+        )
+        is_nuance = False
+
+    return {
+        "agrees": agrees,
+        "selected_scope": selected_scope_display,
+        "predicted_scope": pred_scope,
+        "confidence": pred_conf,
+        "status_text": status_text,
+        "is_nuance": is_nuance,
+    }
+
+
+def _select_representative_active_models(model_ids: Optional[List[str]] = None) -> List[ModelMetadata]:
+    """
+    Selects verified active models from the model registry instead of hardcoded retired models.
+    When model_ids are omitted, picks one flagship active representative per provider.
+    """
+    active = registry.list_models(include_deprecated=False, include_preview=False)
+    if model_ids:
+        chosen: List[ModelMetadata] = []
+        for mid in model_ids:
+            m = registry.get_foundation_model(mid)
+            if m and registry.is_model_eligible(m.model_id, ProductCategory.FOUNDATION_MODEL):
+                chosen.append(m)
+        if chosen:
+            return chosen
+
+    by_provider: Dict[str, List[ModelMetadata]] = {}
+    for m in active:
+        by_provider.setdefault(m.provider.lower(), []).append(m)
+
+    representatives: List[ModelMetadata] = []
+    for prov in _PROVIDER_PRIORITY:
+        candidates = by_provider.get(prov, [])
+        if not candidates:
+            continue
+        best = max(
+            candidates,
+            key=lambda m: HEURISTIC_CAPABILITY_TIERS.get(m.model_id, (0.0, "", ""))[0],
+        )
+        representatives.append(best)
+    return representatives
+
+
+def estimate_active_model_tokens_and_costs(
+    orig_text: str,
+    opt_text: str,
+    model_ids: Optional[List[str]] = None,
+    expected_output_tokens: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Estimates per-model token counts and USD costs for original vs. optimized prompts using
+    live active registry models, tokenizer adapters, and the cost calculator.
+    Preserves token_count_confidence metadata and distinguishes exact tiktoken counts from estimates.
+    """
+    targets = _select_representative_active_models(model_ids=model_ids)
+    orig_feat = feature_extractor.extract_features(orig_text)
+    opt_feat = feature_extractor.extract_features(opt_text)
+    orig_out = int(expected_output_tokens) if expected_output_tokens and expected_output_tokens > 0 else orig_feat.estimated_output_tokens
+    opt_out = int(expected_output_tokens) if expected_output_tokens and expected_output_tokens > 0 else opt_feat.estimated_output_tokens
+
+    results: List[Dict[str, Any]] = []
+    for model in targets:
+        try:
+            adapter = get_tokenizer_adapter(model.model_id)
+            orig_res = adapter.count_tokens(orig_text)
+            opt_res = adapter.count_tokens(opt_text)
+            delta = opt_res.token_count - orig_res.token_count
+            pct = (delta / orig_res.token_count * 100.0) if orig_res.token_count > 0 else 0.0
+
+            orig_cost = calculate_model_cost(model, orig_res.token_count, orig_out)
+            opt_cost = calculate_model_cost(model, opt_res.token_count, opt_out)
+            cost_delta = None
+            if orig_cost.total_estimated_cost_usd is not None and opt_cost.total_estimated_cost_usd is not None:
+                cost_delta = round(opt_cost.total_estimated_cost_usd - orig_cost.total_estimated_cost_usd, 6)
+
+            if orig_res.is_exact:
+                method_label = "Exact (tiktoken)"
+            elif orig_res.token_count_method == "approximate":
+                method_label = "Approximate Estimate (offline heuristic)"
+            else:
+                method_label = "Fallback Heuristic"
+
+            results.append({
+                "label": f"{model.display_name} ({model.provider}, {orig_res.tokenizer_name})",
+                "model_id": model.model_id,
+                "display_name": model.display_name,
+                "provider": model.provider,
+                "lifecycle_status": model.lifecycle_status.value if hasattr(model.lifecycle_status, "value") else str(model.lifecycle_status),
+                "orig_tokens": orig_res.token_count,
+                "opt_tokens": opt_res.token_count,
+                "delta": delta,
+                "pct_change": round(pct, 1),
+                "orig_estimated_output_tokens": orig_out,
+                "opt_estimated_output_tokens": opt_out,
+                "method": method_label,
+                "token_count_method": orig_res.token_count_method,
+                "is_exact": orig_res.is_exact,
+                "token_count_confidence": orig_res.token_count_confidence,
+                "fallback_used": orig_res.fallback_used,
+                "disclaimer": orig_res.token_count_disclaimer,
+                "orig_cost_usd": orig_cost.total_estimated_cost_usd,
+                "opt_cost_usd": opt_cost.total_estimated_cost_usd,
+                "cost_delta_usd": cost_delta,
+                "pricing_status": orig_cost.pricing_status,
+                "pricing_effective_date": orig_cost.pricing_effective_date,
+                "currency": orig_cost.currency,
+            })
+        except Exception as e:
+            results.append({
+                "label": f"{model.display_name} ({model.provider})",
+                "model_id": model.model_id,
+                "display_name": model.display_name,
+                "provider": model.provider,
+                "orig_tokens": max(0, len(orig_text) // 4),
+                "opt_tokens": max(0, len(opt_text) // 4),
+                "delta": 0,
+                "pct_change": 0.0,
+                "method": "Fallback Heuristic",
+                "token_count_method": "unsupported",
+                "is_exact": False,
+                "token_count_confidence": None,
+                "fallback_used": True,
+                "error": str(e),
+                "disclaimer": "Tokenizer adapter invocation failed; character fallback applied.",
+                "orig_cost_usd": None,
+                "opt_cost_usd": None,
+                "cost_delta_usd": None,
+                "pricing_status": "unknown",
+            })
+
+    return {
+        "status": "success",
+        "source": "active_model_registry",
+        "comparisons": results,
+    }
+
+
+def assess_tool_relevance(
+    scope_pred: ScopePredictionResult,
+    task_res: TaskClassificationResult,
+    features: PromptFeatures,
+    prompt: str,
+    include_ide_override: Optional[bool] = None,
+    include_app_builder_override: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Determines whether IDE Assistant and App Builder comparisons are relevant for the prompt."""
+    scope_info = normalize_scope_context(scope_pred)
+    primary_scope = scope_info.get("primary_scope", "unknown")
+    reqs = scope_info.get("requirements", {})
+    active_reqs = scope_info.get("active_requirements", [])
+    task_intent = scope_info.get("task_intent", "unknown")
+    low_p = (prompt or "").lower()
+
+    coding_domains = {
+        "code_generation",
+        "frontend_ui_styling",
+        "frontend_component_modification",
+        "frontend_functionality",
+        "backend_development",
+        "api_development",
+        "database_development",
+        "full_stack_development",
+    }
+
+    auto_ide = (
+        task_res.predicted_category == "code_generation"
+        or task_res.primary_domain in coding_domains
+        or features.has_code_block
+        or features.code_proportion >= 0.15
+        or (
+            scope_info.get("available")
+            and (
+                primary_scope in {"backend", "frontend", "full_stack", "design_only"}
+                or bool(active_reqs)
+                or task_intent in {"create", "modify", "debug", "optimize"}
+            )
+        )
+    )
+    if include_ide_override is not None:
+        ide_included = bool(include_ide_override)
+        ide_reason = "Explicitly requested by caller." if ide_included else "Explicitly disabled by caller."
+    else:
+        ide_included = auto_ide
+        ide_reason = (
+            f"Relevant: software/engineering task (scope={primary_scope}, domain={task_res.primary_domain})."
+            if ide_included
+            else "Skipped: prompt appears conceptual/non-engineering."
+        )
+
+    is_explanation_only = (task_res.predicted_category == "general_instruction" and task_intent == "explain" and not active_reqs)
+    is_security_audit_only = (task_res.primary_domain == "security_analysis" and primary_scope == "security_only" and not reqs.get("frontend_required"))
+    app_keywords = any(k in low_p for k in ("app", "website", "web application", "dashboard", "portal", "saas", "landing page", "frontend", "full stack", "full-stack", "prototype"))
+
+    auto_builder = (
+        not is_explanation_only
+        and not is_security_audit_only
+        and (
+            primary_scope in {"frontend", "full_stack", "design_only"}
+            or bool(reqs.get("frontend_required"))
+            or app_keywords
+            or (primary_scope == "backend" and task_intent == "create" and len(active_reqs) >= 2)
+        )
+    )
+    if include_app_builder_override is not None:
+        builder_included = bool(include_app_builder_override)
+        builder_reason = "Explicitly requested by caller." if builder_included else "Explicitly disabled by caller."
+    else:
+        builder_included = auto_builder
+        builder_reason = (
+            f"Relevant: application/UI/full-stack build signal (scope={primary_scope}, frontend={bool(reqs.get('frontend_required'))})."
+            if builder_included
+            else "Skipped: prompt does not target web/app scaffolding (e.g. conceptual query or pure audit/algorithm)."
+        )
+
+    return {
+        "foundation_models": {"included": True, "reason": "Core prompt comparison."},
+        "ide_assistants": {"included": ide_included, "reason": ide_reason, "auto_relevant": auto_ide},
+        "app_builders": {"included": builder_included, "reason": builder_reason, "auto_relevant": auto_builder},
+    }
+
+
+def _extract_ctrl_names(ctrl_list: Any) -> List[str]:
+    names: List[str] = []
+    if isinstance(ctrl_list, list):
+        for c in ctrl_list:
+            if isinstance(c, dict):
+                name = c.get("name") or c.get("matched_text")
+                if name and name not in names:
+                    names.append(str(name))
+            elif isinstance(c, str) and c not in names:
+                names.append(c)
+    return sorted(names)
+
+
+def compute_before_after_comparison(
+    orig_analysis: Dict[str, Any],
+    opt_analysis: Dict[str, Any],
+    orig_model_report: Optional[ModelComparisonReport] = None,
+    opt_model_report: Optional[ModelComparisonReport] = None,
+    token_est: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Compares original vs. optimized security findings, token counts, costs, and model suitability.
+    Strictly reports empirical deltas without claiming unverified improvements.
+    """
+    orig_sec = orig_analysis.get("prompt_security") or {}
+    opt_sec = opt_analysis.get("prompt_security") or {}
+    orig_mal = orig_sec.get("malicious_probability")
+    opt_mal = opt_sec.get("malicious_probability")
+    mal_delta = round(float(opt_mal) - float(orig_mal), 4) if isinstance(orig_mal, (int, float)) and isinstance(opt_mal, (int, float)) else None
+
+    orig_sens = orig_analysis.get("sensitive_data") or {}
+    opt_sens = opt_analysis.get("sensitive_data") or {}
+    orig_sens_cnt = int(orig_sens.get("findings_count", 0) or 0)
+    opt_sens_cnt = int(opt_sens.get("findings_count", 0) or 0)
+
+    orig_app = orig_analysis.get("application_risks") or {}
+    opt_app = opt_analysis.get("application_risks") or {}
+    orig_risks = list(orig_app.get("detected_risks") or [])
+    opt_risks = list(opt_app.get("detected_risks") or [])
+    orig_unmit = list(orig_app.get("unmitigated_surfaces") or [])
+    opt_unmit = list(opt_app.get("unmitigated_surfaces") or [])
+    orig_ctrls = _extract_ctrl_names(orig_app.get("declared_controls") or [])
+    opt_ctrls = _extract_ctrl_names(opt_app.get("declared_controls") or [])
+
+    mitigated_in_prompt = sorted(list(set(orig_risks) - set(opt_risks)))
+    newly_declared_controls = sorted(list(set(opt_ctrls) - set(orig_ctrls)))
+
+    model_delta_info: Optional[Dict[str, Any]] = None
+    if orig_model_report and opt_model_report and orig_model_report.ranked_models and opt_model_report.ranked_models:
+        orig_top = orig_model_report.ranked_models[0]
+        opt_top = opt_model_report.ranked_models[0]
+        top_cost_delta = None
+        if orig_top.estimated_cost_usd is not None and opt_top.estimated_cost_usd is not None:
+            top_cost_delta = round(opt_top.estimated_cost_usd - orig_top.estimated_cost_usd, 6)
+
+        baseline_id = orig_top.model_id
+        opt_same_ranked = next((m for m in opt_model_report.ranked_models if m.model_id == baseline_id), None)
+        baseline_delta = None
+        if opt_same_ranked is not None:
+            b_cost_delta = None
+            if orig_top.estimated_cost_usd is not None and opt_same_ranked.estimated_cost_usd is not None:
+                b_cost_delta = round(opt_same_ranked.estimated_cost_usd - orig_top.estimated_cost_usd, 6)
+            baseline_delta = {
+                "model_id": baseline_id,
+                "suitability_original": orig_top.suitability_score,
+                "suitability_optimized": opt_same_ranked.suitability_score,
+                "suitability_delta": round(opt_same_ranked.suitability_score - orig_top.suitability_score, 4),
+                "tokens_original": orig_top.token_count,
+                "tokens_optimized": opt_same_ranked.token_count,
+                "token_delta": opt_same_ranked.token_count - orig_top.token_count,
+                "cost_original_usd": orig_top.estimated_cost_usd,
+                "cost_optimized_usd": opt_same_ranked.estimated_cost_usd,
+                "cost_delta_usd": b_cost_delta,
+            }
+
+        model_delta_info = {
+            "top_original": {
+                "model_id": orig_top.model_id,
+                "display_name": orig_top.display_name,
+                "suitability_score": orig_top.suitability_score,
+                "token_count": orig_top.token_count,
+                "estimated_cost_usd": orig_top.estimated_cost_usd,
+            },
+            "top_optimized": {
+                "model_id": opt_top.model_id,
+                "display_name": opt_top.display_name,
+                "suitability_score": opt_top.suitability_score,
+                "token_count": opt_top.token_count,
+                "estimated_cost_usd": opt_top.estimated_cost_usd,
+            },
+            "same_top_model": (orig_top.model_id == opt_top.model_id),
+            "top_suitability_delta": round(opt_top.suitability_score - orig_top.suitability_score, 4),
+            "top_token_delta": opt_top.token_count - orig_top.token_count,
+            "top_cost_delta_usd": top_cost_delta,
+            "baseline_model_delta": baseline_delta,
+        }
+
+    notes: List[str] = []
+    if orig_sens_cnt > 0 and opt_sens_cnt == 0:
+        notes.append(f"Exposed credentials resolved in prompt text ({orig_sens_cnt} -> 0).")
+    elif opt_sens_cnt > 0:
+        notes.append(f"Sensitive credential patterns remain in optimized prompt ({opt_sens_cnt} finding(s)).")
+    if newly_declared_controls:
+        notes.append(f"Added {len(newly_declared_controls)} explicit defensive control(s) to prompt specification.")
+    if len(opt_unmit) < len(orig_unmit):
+        notes.append(f"Unmitigated risk surfaces reduced from {len(orig_unmit)} to {len(opt_unmit)}.")
+    elif len(opt_unmit) > len(orig_unmit):
+        notes.append(f"Unmitigated risk surfaces increased from {len(orig_unmit)} to {len(opt_unmit)}.")
+    else:
+        notes.append(f"Unmitigated risk count unchanged ({len(opt_unmit)}).")
+    if model_delta_info and model_delta_info["top_token_delta"] > 0:
+        notes.append(
+            f"Prompt tokens increased by +{model_delta_info['top_token_delta']} on top model due to added security constraints and formatting."
+        )
+    elif token_est and token_est.get("comparisons"):
+        first_c = token_est["comparisons"][0]
+        if first_c.get("delta", 0) > 0:
+            notes.append(f"Prompt tokens increased (+{first_c['delta']} on {first_c['model_id']}) due to explicit guardrails.")
+
+    return {
+        "prompt_injection": {
+            "original_is_malicious": orig_sec.get("is_malicious"),
+            "optimized_is_malicious": opt_sec.get("is_malicious"),
+            "original_probability": orig_mal,
+            "optimized_probability": opt_mal,
+            "delta": mal_delta,
+            "malicious_probability_reduced": (mal_delta < 0) if mal_delta is not None else None,
+        },
+        "sensitive_data": {
+            "original_findings_count": orig_sens_cnt,
+            "optimized_findings_count": opt_sens_cnt,
+            "resolved": bool(orig_sens_cnt > 0 and opt_sens_cnt == 0),
+        },
+        "application_risks": {
+            "original_active_risks": orig_risks,
+            "optimized_active_risks": opt_risks,
+            "original_confirmed_vulnerabilities": list(orig_app.get("confirmed_vulnerabilities") or []),
+            "optimized_confirmed_vulnerabilities": list(opt_app.get("confirmed_vulnerabilities") or []),
+            "original_unmitigated_risks": orig_unmit,
+            "optimized_unmitigated_risks": opt_unmit,
+            "mitigated_surfaces_in_prompt": mitigated_in_prompt,
+            "newly_declared_controls": newly_declared_controls,
+            "remaining_unmitigated_risks": opt_unmit,
+            "unmitigated_risk_count_delta": len(opt_unmit) - len(orig_unmit),
+            "unmitigated_risks_reduced": len(opt_unmit) < len(orig_unmit),
+        },
+        "model_comparison_delta": model_delta_info,
+        "measurement_summary": notes,
+    }
+
+
+def _resolve_ranking_preset(preset: Union[RankingPreset, str]) -> RankingPreset:
+    if isinstance(preset, RankingPreset):
+        return preset
+    low = str(preset or "balanced").strip().lower()
+    for p in RankingPreset:
+        if p.value == low:
+            return p
+    return RankingPreset.BALANCED
+
+
+def execute_unified_workflow(
+    prompt: str,
+    options: Optional[WorkflowOptions] = None,
+    precomputed_scope_pred: Optional[ScopePredictionResult] = None,
+    precomputed_orig_analysis: Optional[Dict[str, Any]] = None,
+) -> WorkflowExecutionResult:
+    """
+    Executes the complete 15-stage offline PromptShield / Guardvane workflow:
+    1. Validate & mask original prompt
+    2. Sensitive-data scanning
+    3. Prompt-injection analysis
+    4. Application-security risk analysis
+    5. Task classification
+    6. Implementation-scope prediction (V1 default, V2 explicit)
+    7. Complexity & architectural requirements extraction
+    8. Foundation model comparison (registry + suitability + WSM/TOPSIS)
+    9. IDE assistant comparison (when relevant or requested)
+    10. AI app builder comparison (when relevant or requested)
+    11-12. Prompt optimization using task, scope, security, complexity (+ optional selected model)
+           plus active-registry multi-provider token & cost estimation
+    13. Re-analysis of the optimized prompt (security + model comparison)
+    14. Before/after security, token, cost, and suitability comparison
+    15. Return structured result
+    """
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("Prompt cannot be empty or contain only whitespace.")
+
+    opts = options or WorkflowOptions()
+    errors: List[str] = []
+
+    # Step 1: Prepare masked prompt preview (zero raw secret exposure)
+    masked_prompt = mask_sensitive_text(prompt)
+
+    # Steps 2-4: Sensitive data scan, prompt-injection analysis, application-risk analysis
+    orig_analysis = (
+        precomputed_orig_analysis
+        if precomputed_orig_analysis is not None
+        else analyze_prompt(prompt, analysis_mode=opts.analysis_mode)
+    )
+
+    # Step 5: Task classification
+    task_res = task_classifier.classify_task(prompt)
+
+    # Step 6: Implementation-scope prediction (V1 baseline default; explicit V2 preserved)
+    if precomputed_scope_pred is not None:
+        scope_pred = precomputed_scope_pred
+    else:
+        predictor = get_scope_predictor(opts.scope_version)
+        scope_pred = predictor.predict(prompt)
+
+    effective_scope_id = opts.selected_scope_id or (
+        scope_pred.primary_scope if scope_pred.status == "success" else "unknown"
+    )
+    effective_scope_display = opts.selected_scope_display or effective_scope_id.replace("_", " ").title()
+    scope_alignment = (
+        evaluate_scope_alignment(effective_scope_id, effective_scope_display, scope_pred)
+        if opts.selected_scope_id else None
+    )
+
+    # Step 7: Complexity and architectural features
+    features = feature_extractor.extract_features(prompt)
+    recommendations = generate_recommendations(orig_analysis)
+
+    # Tool & builder relevance assessment
+    relevance = assess_tool_relevance(
+        scope_pred=scope_pred,
+        task_res=task_res,
+        features=features,
+        prompt=prompt,
+        include_ide_override=opts.include_ide_comparison,
+        include_app_builder_override=opts.include_app_builder_comparison,
+    )
+
+    preset_str = opts.ranking_preset.value if hasattr(opts.ranking_preset, "value") else str(opts.ranking_preset)
+
+    # Step 8: Foundation model comparison
+    orig_model_report: Optional[ModelComparisonReport] = None
+    if opts.include_foundation_models:
+        try:
+            orig_model_report = comparison_engine.compare_prompt(
+                prompt=prompt,
+                category=ProductCategory.FOUNDATION_MODEL,
+                method=opts.ranking_method,
+                preset=_resolve_ranking_preset(opts.ranking_preset),
+                custom_weights=opts.custom_weights,
+                model_ids=opts.model_ids,
+                output_tokens_override=opts.expected_output_tokens,
+                include_deprecated=opts.include_deprecated,
+                include_preview=opts.include_preview,
+                scope_context=scope_pred,
+            )
+        except Exception as e:
+            errors.append(f"Foundation model comparison failed: {e}")
+
+    # Step 9: IDE assistant comparison (when relevant or explicitly enabled)
+    ide_report: Optional[ModelComparisonReport] = None
+    if relevance["ide_assistants"]["included"]:
+        try:
+            ide_report = comparison_engine.compare_prompt(
+                prompt=prompt,
+                category=ProductCategory.IDE_ASSISTANT,
+                method=opts.ranking_method,
+                preset=preset_str,
+                custom_weights=opts.custom_weights,
+                model_ids=opts.ide_ids,
+                include_deprecated=opts.include_deprecated,
+                scope_context=scope_pred,
+            )
+        except Exception as e:
+            errors.append(f"IDE comparison failed: {e}")
+
+    # Step 10: AI app builder comparison (when relevant or explicitly enabled)
+    app_builder_report: Optional[ModelComparisonReport] = None
+    if relevance["app_builders"]["included"]:
+        try:
+            app_builder_report = comparison_engine.compare_prompt(
+                prompt=prompt,
+                category=ProductCategory.APP_BUILDER,
+                method=opts.ranking_method,
+                preset=preset_str,
+                custom_weights=opts.custom_weights,
+                model_ids=opts.app_builder_ids,
+                include_deprecated=opts.include_deprecated,
+                scope_context=scope_pred,
+            )
+        except Exception as e:
+            errors.append(f"App builder comparison failed: {e}")
+
+    # Resolve selected model ONLY if caller specified one explicitly (honesty invariant)
+    resolved_selected_model: Optional[ModelMetadata] = None
+    selected_model_id_applied: Optional[str] = None
+    if opts.selected_model_id:
+        candidate_model = registry.get_foundation_model(opts.selected_model_id)
+        if candidate_model is None:
+            raise ValueError(f"Unknown selected_model_id '{opts.selected_model_id}'.")
+        resolved_selected_model = candidate_model
+        selected_model_id_applied = candidate_model.model_id
+
+    # Determine task category for optimizer cleanly
+    if opts.task_category_override:
+        opt_task_cat = opts.task_category_override
+    elif opts.selected_scope_id and opts.selected_scope_id in _SCOPE_TO_TASK_CATEGORY:
+        opt_task_cat = _SCOPE_TO_TASK_CATEGORY[opts.selected_scope_id]
+    else:
+        opt_task_cat = task_res.predicted_category or "general_instruction"
+
+    # Step 12: Optimize original prompt with task, scope, security, complexity, (+ optional selected model)
+    try:
+        opt_res = prompt_optimizer.optimize_prompt(
+            prompt=prompt,
+            security_analysis=orig_analysis,
+            task_category=opt_task_cat,
+            user_clarification=opts.user_clarification,
+            scope_context=scope_pred,
+            prompt_features=features,
+            selected_model=resolved_selected_model,
+        )
+        opt_status = "success"
+    except Exception as e:
+        opt_res = OptimizationResult(
+            original_prompt=prompt,
+            optimized_prompt=prompt,
+            task_category=opt_task_cat,
+            clarifications_or_assumptions=[f"Optimizer error: {e}"],
+            applied_hardening_rules=[],
+            changes_summary=["Optimization unavailable due to processing exception."],
+            is_substantially_changed=False,
+            detected_risks_addressed=[],
+        )
+        opt_status = "error"
+        errors.append(f"Prompt optimization failed: {e}")
+
+    # Step 11: Active-registry multi-provider token & cost estimates (original vs optimized)
+    token_cost_est = estimate_active_model_tokens_and_costs(
+        orig_text=prompt,
+        opt_text=opt_res.optimized_prompt,
+        model_ids=opts.model_ids,
+        expected_output_tokens=opts.expected_output_tokens,
+    )
+
+    # Step 13: Re-analyze optimized prompt (security, features, foundation model comparison)
+    opt_analysis = analyze_prompt(opt_res.optimized_prompt, analysis_mode=opts.analysis_mode)
+    opt_features = feature_extractor.extract_features(opt_res.optimized_prompt)
+
+    opt_model_report: Optional[ModelComparisonReport] = None
+    if opts.include_foundation_models:
+        try:
+            opt_model_report = comparison_engine.compare_prompt(
+                prompt=opt_res.optimized_prompt,
+                category=ProductCategory.FOUNDATION_MODEL,
+                method=opts.ranking_method,
+                preset=_resolve_ranking_preset(opts.ranking_preset),
+                custom_weights=opts.custom_weights,
+                model_ids=opts.model_ids,
+                output_tokens_override=opts.expected_output_tokens,
+                include_deprecated=opts.include_deprecated,
+                include_preview=opts.include_preview,
+                scope_context=scope_pred,
+            )
+        except Exception as e:
+            errors.append(f"Optimized foundation model re-comparison failed: {e}")
+
+    # Step 14: Before/after comparison across security, tokens, cost, and suitability
+    before_after = compute_before_after_comparison(
+        orig_analysis=orig_analysis,
+        opt_analysis=opt_analysis,
+        orig_model_report=orig_model_report,
+        opt_model_report=opt_model_report,
+        token_est=token_cost_est,
+    )
+
+    # Step 15: Structured return
+    return WorkflowExecutionResult(
+        prompt=prompt,
+        masked_prompt=masked_prompt,
+        scope_version_requested=opts.scope_version,
+        orig_analysis=orig_analysis,
+        opt_analysis=opt_analysis,
+        task_classification=task_res,
+        prompt_features=features,
+        opt_prompt_features=opt_features,
+        scope_prediction=scope_pred,
+        scope_alignment=scope_alignment,
+        selected_scope_id=effective_scope_id,
+        selected_scope_display=effective_scope_display,
+        recommendations=recommendations,
+        relevance_decisions=relevance,
+        orig_model_report=orig_model_report,
+        opt_model_report=opt_model_report,
+        ide_report=ide_report,
+        app_builder_report=app_builder_report,
+        optimization_result=opt_res,
+        optimization_status=opt_status,
+        token_and_cost_estimates=token_cost_est,
+        before_after_comparison=before_after,
+        selected_model_applied=selected_model_id_applied,
+        errors=errors,
+    )
+
+
+def run_optimize_operation(
+    prompt: str,
+    scope_version: str = "v1",
+    task_category: Optional[str] = None,
+    user_clarification: Optional[str] = None,
+    selected_model_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Lightweight optimization endpoint helper reusing security, scope, feature,
+    selected-model (optional), post-optimization security re-analysis, and active token/cost estimates.
+    """
+    bundle = execute_unified_workflow(
+        prompt=prompt,
+        options=WorkflowOptions(
+            selected_scope_id=task_category if task_category in _SCOPE_TO_TASK_CATEGORY else None,
+            task_category_override=task_category,
+            scope_version=scope_version,
+            user_clarification=user_clarification,
+            include_foundation_models=bool(selected_model_id),
+            model_ids=[selected_model_id] if selected_model_id else None,
+            include_ide_comparison=False,
+            include_app_builder_comparison=False,
+            selected_model_id=selected_model_id,
+        ),
+    )
+    return {
+        "status": "success",
+        "masked_prompt": bundle.masked_prompt,
+        "implementation_scope": serialize_scope_prediction(bundle.scope_prediction),
+        "task_classification": _serialize_task_classification(bundle.task_classification),
+        "original_security_analysis": bundle.to_dict()["security_analysis"],
+        "optimization": serialize_optimization_result(bundle.optimization_result, status=bundle.optimization_status),
+        "post_optimization_analysis": bundle.to_dict()["post_optimization_analysis"],
+        "token_and_cost_estimates": bundle.token_and_cost_estimates,
+        "before_after_comparison": bundle.before_after_comparison,
+        "provenance": bundle.to_dict()["provenance"],
+    }

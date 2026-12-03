@@ -30,6 +30,12 @@ from analyzers.ide_comparison import (
     ide_comparison_engine,
     list_ide_assistants,
 )
+from analyzers.workflow_orchestrator import (
+    WorkflowOptions,
+    WorkflowExecutionResult,
+    execute_unified_workflow,
+    run_optimize_operation,
+)
 
 __all__ = [
     "analyze_prompt",
@@ -48,4 +54,8 @@ __all__ = [
     "intent_analyzer",
     "ide_comparison_engine",
     "list_ide_assistants",
+    "WorkflowOptions",
+    "WorkflowExecutionResult",
+    "execute_unified_workflow",
+    "run_optimize_operation",
 ]

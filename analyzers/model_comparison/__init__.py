@@ -50,7 +50,8 @@ from analyzers.model_comparison.engine import (
     ModelComparisonDetails,
     ModelComparisonReport,
     ModelComparisonEngine,
-    comparison_engine
+    comparison_engine,
+    serialize_comparison_report,
 )
 
 __all__ = [
@@ -90,5 +91,6 @@ __all__ = [
     "ModelComparisonDetails",
     "ModelComparisonReport",
     "ModelComparisonEngine",
-    "comparison_engine"
+    "comparison_engine",
+    "serialize_comparison_report",
 ]
