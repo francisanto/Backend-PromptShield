@@ -31,9 +31,9 @@ class PromptSegment:
 
 # Regex to detect structural boundaries
 HEADER_PATTERN = re.compile(r"^(?:#{1,6}\s+.*|==+\s*$|--+\s*$)", re.MULTILINE)
-BULLET_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+", re.MULTILINE)
+BULLET_PATTERN = re.compile(r"^\s*(?:[-*+•]|\d+\.)\s+", re.MULTILINE)
 PARAGRAPH_SPLIT = re.compile(r"\n\s*\n")
-SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'`])")
+SENTENCE_SPLIT = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\betc)(?<!\bvs)(?<=[.!?])\s+(?=[A-Z0-9\"'`])")
 CONJUNCTION_SPLIT = re.compile(
     r"\b(?:and connect (?:it )?to|and also (?:add|create|build|implement)|"
     r"furthermore|additionally|then connect to|with a backend (?:endpoint|service|that)|"
