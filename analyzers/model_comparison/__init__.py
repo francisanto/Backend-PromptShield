@@ -30,7 +30,8 @@ from analyzers.model_comparison.feature_extractor import PromptFeatures, feature
 from analyzers.model_comparison.task_classifier import (
     LocalTaskClassifier,
     TaskClassificationResult,
-    task_classifier
+    task_classifier,
+    get_task_classifier,
 )
 from analyzers.model_comparison.cost_calculator import CostBreakdown, calculate_model_cost
 from analyzers.model_comparison.suitability import (
@@ -76,6 +77,7 @@ __all__ = [
     "LocalTaskClassifier",
     "TaskClassificationResult",
     "task_classifier",
+    "get_task_classifier",
     "CostBreakdown",
     "calculate_model_cost",
     "HEURISTIC_CAPABILITY_TIERS",
