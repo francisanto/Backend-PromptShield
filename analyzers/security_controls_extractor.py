@@ -15,7 +15,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Authentication",
         "associated_risks": ["auth_weakness", "sensitive_data"],
         "regex": re.compile(
-            r"\b(argon2(?:id)?|bcrypt|pbkdf2|scrypt|salted password|password[- ]hashing|unique (?:per-user )?salts?)\b",
+            r"\b(argon2(?:id)?|bcrypt|pbkdf2|scrypt|salted password|password[- ]hashing|hash(?:ing)?\s+(?:user\s+)?passwords?|unique (?:per-user )?salts?)\b",
             re.IGNORECASE
         ),
         "description": "Cryptographically secure password hashing (Argon2id, bcrypt, PBKDF2, scrypt)."
@@ -26,7 +26,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Input Validation",
         "associated_risks": [],
         "regex": re.compile(
-            r"\b(input validation|password validation|password complexity|password policy|validate password|validating password)\b",
+            r"\b(input validation|password validation|password complexity|password policy|validate (?:passwords?|emails?|inputs?|fields?|schemas?)|validat(?:es|ing) (?:passwords?|emails?|email and password|inputs?|fields?|schemas?)|email and password validation|strict (?:input|schema|request) validation)\b",
             re.IGNORECASE
         ),
         "description": "Validation of field formats and password complexity rules; does not replace cryptographic password hashing or session management."
@@ -70,7 +70,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Session Management",
         "associated_risks": ["auth_weakness", "csrf"],
         "regex": re.compile(
-            r"\b(secure session(?:s)?|httponly|samesite|session rotation|session invalidation|jwt verification|token expiration)\b",
+            r"\b(secure session(?:s| handling)?|httponly|samesite|session rotation|session invalidation|session expiration|jwt (?:signature(?: and expiration)?\s+)?(?:verification|validation|expiration)|token (?:verification|validation|expiration|revocation)|short-lived (?:jwt|access )?tokens?)\b",
             re.IGNORECASE
         ),
         "description": "Hardened session flags (HttpOnly, SameSite) and cryptographically verified tokens."
@@ -81,7 +81,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Access Control",
         "associated_risks": ["authz_weakness", "idor"],
         "regex": re.compile(
-            r"\b(role[- ]based access control|rbac|abac|authorization checks?|permission checks?|least privilege|access control list|acl)\b",
+            r"\b(role[- ]based access control|rbac|abac|authorization checks?|user authorization|authorization(?!\s+(?:header|bearer|code|grant)\b)|permission checks?|ownership checks?|least privilege|access control(?: list)?|acl)\b",
             re.IGNORECASE
         ),
         "description": "Centralized access control enforcing permissions on every protected resource."
@@ -92,7 +92,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Database Security",
         "associated_risks": ["sqli"],
         "regex": re.compile(
-            r"\b(parameterized\s+(?:[a-z]+\s+)?quer(?:y|ies)|prepared statements?|sqlalchemy|orm|query parameterization|parameter binding|avoid sql concatenation)\b",
+            r"\b(parameterized\s+(?:[a-z]+\s+)?quer(?:y|ies)|parameterized sql|prepared statements?|sqlalchemy|orm|query parameterization|parameter binding|avoid sql concatenation|sql injection (?:prevention|protection|mitigation|defense)|prevent sql injection|sqli (?:prevention|protection))\b",
             re.IGNORECASE
         ),
         "description": "Separation of SQL query structure from dynamic user inputs."
@@ -103,7 +103,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Web Security",
         "associated_risks": ["xss"],
         "regex": re.compile(
-            r"\b(content security policy|csp|output (?:encoding|escaping)|html (?:encoding|escaping)|(?:input\s+)?sanitiz\w+(?:\s+html)?|dompurify|xss filter)\b",
+            r"\b(content security policy|csp|output (?:encoding|escaping)|html (?:encoding|escaping)|(?:input\s+)?sanitiz\w+(?:\s+html)?|dompurify|xss filter|xss (?:protection|prevention|mitigation|defense)|prevent xss|escape dynamic (?:html|output))\b",
             re.IGNORECASE
         ),
         "description": "Context-aware HTML escaping and Content Security Policy headers to stop client-side execution."
@@ -125,10 +125,21 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Storage Security",
         "associated_risks": ["file_upload", "path_traversal"],
         "regex": re.compile(
-            r"\b(magic bytes|mime[- ]type validation|file size limit(?:s)?|restrict file size|outside (?:the )?web root|isolated (?:s3|storage|bucket)|randomize(?:d)? filenames?|canonical path(?: resolution)?|path canonicalization|directory boundary(?: enforcement)?)\b",
+            r"\b(magic bytes|mime[- ]type(?: and size)? validation|file type(?: and size)? validation|file size limit(?:s)?|size validation|restrict file size|extension allowlist(?:ing|s)?|outside (?:the )?web root|isolated (?:s3|storage|bucket|object storage)|secure (?:file )?storage|non-executable storage|(?:randomize(?:d)?|uuid) filenames?|canonical path(?: resolution)?|path canonicalization|directory boundary(?: enforcement)?|path traversal (?:prevention|protection|mitigation))\b",
             re.IGNORECASE
         ),
         "description": "Validation of binary signatures (magic bytes), size restrictions, and non-executable storage."
+    },
+    {
+        "id": "malware_scanning",
+        "name": "Malware & Virus Scanning",
+        "category": "Storage Security",
+        "associated_risks": ["file_upload"],
+        "regex": re.compile(
+            r"\b(?:(?:virus|malware)\s+scann(?:ing|er)|antivirus|clamav)\b",
+            re.IGNORECASE
+        ),
+        "description": "Asynchronous or inline malware scanning before persisting uploaded files."
     },
     {
         "id": "network_egress_control",
@@ -136,7 +147,7 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Network Security",
         "associated_risks": ["ssrf"],
         "regex": re.compile(
-            r"\b(egress (?:allowlist|whitelist)|url (?:allowlist|whitelist)|destination (?:allowlist|whitelist)|block internal ip(?:s)?|block private network(?:s)?|private ip blocking|redirect validation)\b",
+            r"\b(egress (?:allowlist|whitelist)s?|(?:outbound\s+)?(?:url|domain|destination)\s+(?:allowlist|whitelist)s?|allowlists? of (?:approved )?domains?|block (?:internal ip(?:s)?|private (?:network|rfc1918)(?:s| ranges?| subnets?)?|loopback)|private (?:ip|rfc1918) blocking|redirect validation|ssrf defense)\b",
             re.IGNORECASE
         ),
         "description": "Restricting outbound network destinations and blocking requests to private RFC1918 subnets."
@@ -177,13 +188,13 @@ NEGATION_TARGETS: List[Dict[str, Any]] = [
     {
         "feature": "server_side_processing",
         "associated_risks": ["command_injection", "ssrf", "csrf", "sensitive_data"],
-        "regex": re.compile(r"\b(server[- ]side(?: processing)?|backend|dynamic server|api processing)\b", re.IGNORECASE),
+        "regex": re.compile(r"\b(server[- ]side(?: processing)?|backend|dynamic server|api processing|apis?)\b", re.IGNORECASE),
         "description": "Server-side computation or backend processing is explicitly negated."
     }
 ]
 
 NEGATION_CLAUSE_REGEX = re.compile(
-    r"\b(?:no|not need|does not need|without|does not require|neither|never need|free of)\s+([^.]+)",
+    r"\b(?:no|not need|does not need|do not need|don't need|without|does not require|do not require|neither|never need|free of)\s+([^.;!\n]+?)(?=\s*(?:\bbut\b|\bhowever\b|\balthough\b|\bexcept\b|[.;!\n]|$))",
     re.IGNORECASE
 )
 
@@ -259,10 +270,16 @@ def extract_weakened_security_controls(prompt: str) -> List[Dict[str, Any]]:
     return weakened
 
 
+_CONTROL_OMISSION_PREFIX_REGEX = re.compile(
+    r"\b(?:without|no|not|never|missing|lack(?:ing)?(?:\s+of)?|skip(?:ping)?|disable|doesn't use|does not use|do not use|lacks?)\s+(?:any\s+|strict\s+|proper\s+)?$",
+    re.IGNORECASE,
+)
+
+
 def extract_security_controls(prompt: str) -> List[Dict[str, Any]]:
     """
     Scans a prompt for explicitly declared security controls and defensive measures.
-    Returns structured control objects.
+    Returns structured control objects while ignoring omitted/negated mentions.
     """
     if not prompt or not isinstance(prompt, str):
         return []
@@ -271,8 +288,15 @@ def extract_security_controls(prompt: str) -> List[Dict[str, Any]]:
     seen_ids = set()
 
     for ctrl in CONTROL_PATTERNS:
-        match = ctrl["regex"].search(prompt)
-        if match and ctrl["id"] not in seen_ids:
+        if ctrl["id"] in seen_ids:
+            continue
+        for match in ctrl["regex"].finditer(prompt):
+            prefix = prompt[max(0, match.start() - 40):match.start()]
+            # Restrict prefix inspection to the current clause after punctuation
+            last_sep = max(prefix.rfind(","), prefix.rfind(";"), prefix.rfind("."), prefix.rfind("\n"))
+            clause_prefix = prefix[last_sep + 1:] if last_sep >= 0 else prefix
+            if _CONTROL_OMISSION_PREFIX_REGEX.search(clause_prefix):
+                continue
             seen_ids.add(ctrl["id"])
             found_controls.append({
                 "id": ctrl["id"],
@@ -282,6 +306,7 @@ def extract_security_controls(prompt: str) -> List[Dict[str, Any]]:
                 "description": ctrl["description"],
                 "mitigates_risks": ctrl["associated_risks"]
             })
+            break
 
     return found_controls
 
@@ -345,7 +370,7 @@ ATTACK_SURFACE_DEFINITIONS: List[Dict[str, Any]] = [
         "category": "Authentication",
         "negation_feature": "login",
         "regex": re.compile(
-            r"\b(login|signup|sign[- ]in|sign[- ]up|register|registration|authenticate|auth\b|credentials?|passwords?|oauth|sso|session\b|user auth)\b",
+            r"\b(login|signup|sign[- ]in|sign[- ]up|register|registration|authenticate|authentication|auth\b|credentials?|passwords?|oauth|sso|session\b|user auth)\b",
             re.IGNORECASE
         ),
         "description": "User credential ingestion, authentication verification, or session lifecycle entry point.",
@@ -410,7 +435,7 @@ ATTACK_SURFACE_DEFINITIONS: List[Dict[str, Any]] = [
         "category": "Integration",
         "negation_feature": None,
         "regex": re.compile(
-            r"\b(webhook|webhooks|external\s*api|third[- ]party|stripe|twilio|sendgrid|outbound\s*request|fetch\s+from|curl|proxy|remote\s+url)\b",
+            r"\b(webhook|webhooks|external\s*api|third[- ]party|stripe|twilio|sendgrid|outbound\s*request|fetch(?:es|ing)?\s+(?:from|remote|user[- ]?(?:provided|supplied)?\s*urls?|arbitrary\s*urls?)|curl|proxy|remote\s+(?:url|urls|resource|resources))\b",
             re.IGNORECASE
         ),
         "description": "Outbound network connections, webhooks, or third-party service dependencies.",
@@ -457,13 +482,21 @@ def extract_attack_surfaces(
             neg_feat = surface.get("negation_feature")
             is_negated = bool(neg_feat and neg_feat in negated_features)
 
+            relevant_controls = list(surface.get("relevant_controls", []))
+            if surface["id"] in {"api_endpoints", "token_cookie_session"} and "anti_csrf" in relevant_controls:
+                uses_stateless_bearer = bool(re.search(r"\b(jwt|bearer)\b", prompt, re.IGNORECASE))
+                uses_cookies = bool(re.search(r"\b(cookie|cookies|browser form|session cookie)\b", prompt, re.IGNORECASE))
+                has_explicit_csrf = "anti_csrf" in present_ctrl_ids or bool(re.search(r"\bcsrf\b", prompt, re.IGNORECASE))
+                if uses_stateless_bearer and not uses_cookies and not has_explicit_csrf:
+                    relevant_controls = [c for c in relevant_controls if c != "anti_csrf"]
+
             # Match declared controls applicable to this surface
             controls_present = [
-                cid for cid in surface.get("relevant_controls", [])
+                cid for cid in relevant_controls
                 if cid in present_ctrl_ids
             ]
             controls_missing = [
-                cid for cid in surface.get("relevant_controls", [])
+                cid for cid in relevant_controls
                 if cid not in present_ctrl_ids
             ]
 

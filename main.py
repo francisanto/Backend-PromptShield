@@ -47,7 +47,11 @@ def home():
 @app.post("/analyze")
 def analyze(data: PromptRequest):
     mode = data.analysis_mode.value if hasattr(data.analysis_mode, "value") else str(data.analysis_mode)
-    return analyze_prompt(data.prompt, analysis_mode=mode)
+    return analyze_prompt(
+        data.prompt,
+        analysis_mode=mode,
+        task_version=data.task_version or "v1",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +312,8 @@ def compare_models_endpoint(req: ModelComparisonRequest):
         model_ids=req.models,
         output_tokens_override=req.expected_output_tokens,
         include_deprecated=bool(req.include_deprecated),
-        include_preview=bool(req.include_preview)
+        include_preview=bool(req.include_preview),
+        task_version=req.task_version or "v1",
     )
     return serialize_comparison_report(report)
 
@@ -343,48 +348,6 @@ def unified_workflow_endpoint(req: WorkflowRequest):
             detail=f"Selected model '{req.selected_model_id}' not found in foundation model registry.",
         )
 
-<<<<<<< HEAD
-=======
-<<<<<<< Updated upstream
-    return {
-        "status": "success",
-        "category": report.category,
-        "prompt_text": report.prompt_text,
-        "prompt_features": {
-            "char_length": report.prompt_features.char_length,
-            "word_count": report.prompt_features.word_count,
-            "line_count": report.prompt_features.line_count,
-            "code_proportion": report.prompt_features.code_proportion,
-            "has_code_block": report.prompt_features.has_code_block,
-            "complexity_score": report.prompt_features.complexity_score,
-            "technical_keyword_density": report.prompt_features.technical_keyword_density,
-            "security_sensitivity": report.prompt_features.security_sensitivity,
-            "estimated_output_tokens": report.prompt_features.estimated_output_tokens,
-            "detected_indicators": report.prompt_features.detected_indicators,
-            "output_token_estimation_method": getattr(report.prompt_features, "output_token_estimation_method", "heuristic_rule_estimate"),
-            "output_token_assumptions": getattr(report.prompt_features, "output_token_assumptions", []),
-            "output_token_limitations": getattr(report.prompt_features, "output_token_limitations", []),
-        },
-        "task_classification": {
-            "predicted_category": report.task_classification.predicted_category,
-            "confidence": report.task_classification.confidence,
-            "category_probabilities": report.task_classification.category_probabilities,
-            "model_source": report.task_classification.model_source,
-            "is_low_confidence": report.task_classification.is_low_confidence,
-            "top_categories": report.task_classification.top_categories,
-            "confidence_status": report.task_classification.confidence_status
-        },
-        "ranking_method": report.ranking_method,
-        "ranking_preset": report.ranking_preset,
-        "applied_weights": report.applied_weights,
-        "ranked_models": ranked_models_list,
-        "model_details": model_details_dict,
-        "ranked_products": ranked_products_list,
-        "product_details": product_details_dict,
-        "provenance_declarations": report.provenance_declarations
-    }
-=======
->>>>>>> origin/dev
     try:
         opts = WorkflowOptions(
             analysis_mode=mode,
@@ -393,10 +356,7 @@ def unified_workflow_endpoint(req: WorkflowRequest):
                 req.selected_scope_id.replace("_", " ").title() if req.selected_scope_id else None
             ),
             scope_version=req.scope_version or "v1",
-<<<<<<< HEAD
-=======
             task_version=req.task_version or "v1",
->>>>>>> origin/dev
             user_clarification=req.user_clarification,
             ranking_method=method,
             ranking_preset=req.preset or "balanced",
@@ -433,18 +393,10 @@ def optimize_prompt_endpoint(req: OptimizeRequest):
         return run_optimize_operation(
             prompt=req.prompt,
             scope_version=req.scope_version or "v1",
-<<<<<<< HEAD
-=======
             task_version=req.task_version or "v1",
->>>>>>> origin/dev
             task_category=req.task_category,
             user_clarification=req.user_clarification,
             selected_model_id=req.selected_model_id,
         )
     except ValueError as e:
-<<<<<<< HEAD
         raise HTTPException(status_code=400, detail=str(e))
-=======
-        raise HTTPException(status_code=400, detail=str(e))
->>>>>>> Stashed changes
->>>>>>> origin/dev

@@ -9,7 +9,7 @@ All execution occurs 100% offline with zero external API transmission.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
 
 from analyzers.implementation_scope_predictor import (
     ScopePredictionResult,
@@ -26,6 +26,7 @@ from analyzers.model_comparison import (
     calculate_model_cost,
     comparison_engine,
     feature_extractor,
+    get_task_classifier,
     get_tokenizer_adapter,
     registry,
     serialize_comparison_report,
@@ -39,7 +40,7 @@ from analyzers.prompt_analyzer import (
     summarize_risk_confidence,
 )
 from analyzers.prompt_optimizer import OptimizationResult, prompt_optimizer
-from analyzers.sensitive_data_detector import detect_sensitive_data, mask_sensitive_text
+from analyzers.sensitive_data_detector import mask_sensitive_text
 
 
 _PROVIDER_PRIORITY = ("openai", "anthropic", "google", "xai", "deepseek")
@@ -58,6 +59,7 @@ class WorkflowOptions:
     selected_scope_id: Optional[str] = None
     selected_scope_display: Optional[str] = None
     scope_version: str = "v1"
+    task_version: Optional[str] = None
     user_clarification: Optional[str] = None
     ranking_method: RankingMethod = RankingMethod.WEIGHTED_SUM
     ranking_preset: Union[RankingPreset, str] = RankingPreset.BALANCED
@@ -160,6 +162,7 @@ class WorkflowExecutionResult:
             "provenance": {
                 "offline_execution": "100% local execution; zero prompts sent to external model or cloud APIs.",
                 "scope_predictor_version": self.scope_prediction.model_version,
+                "task_classifier_version": self.task_classification.model_version,
                 "selected_model_in_optimizer": self.selected_model_applied,
                 "note": (
                     "Model suitability, tool scores, and token/cost figures outside OpenAI tiktoken "
@@ -195,6 +198,8 @@ def _serialize_task_classification(task_res: TaskClassificationResult) -> Dict[s
         "detected_domains": task_res.detected_domains,
         "is_mixed_task": task_res.is_mixed_task,
         "model_source": task_res.model_source,
+        "model_version": getattr(task_res, "model_version", "v1"),
+        "ml_predicted_category": getattr(task_res, "ml_predicted_category", None),
         "is_low_confidence": task_res.is_low_confidence,
         "top_categories": task_res.top_categories,
         "confidence_status": task_res.confidence_status,
@@ -345,10 +350,14 @@ def evaluate_scope_alignment(
     }
 
 
-def _select_representative_active_models(model_ids: Optional[List[str]] = None) -> List[ModelMetadata]:
+def _select_representative_active_models(
+    model_ids: Optional[List[str]] = None,
+    include_model_ids: Optional[List[str]] = None,
+) -> List[ModelMetadata]:
     """
     Selects verified active models from the model registry instead of hardcoded retired models.
-    When model_ids are omitted, picks one flagship active representative per provider.
+    When model_ids are omitted, picks one flagship active representative per provider plus any
+    top-ranked candidate IDs passed via include_model_ids so [12] and [13] remain consistent.
     """
     active = registry.list_models(include_deprecated=False, include_preview=False)
     if model_ids:
@@ -365,6 +374,7 @@ def _select_representative_active_models(model_ids: Optional[List[str]] = None) 
         by_provider.setdefault(m.provider.lower(), []).append(m)
 
     representatives: List[ModelMetadata] = []
+    seen_ids = set()
     for prov in _PROVIDER_PRIORITY:
         candidates = by_provider.get(prov, [])
         if not candidates:
@@ -374,6 +384,16 @@ def _select_representative_active_models(model_ids: Optional[List[str]] = None) 
             key=lambda m: HEURISTIC_CAPABILITY_TIERS.get(m.model_id, (0.0, "", ""))[0],
         )
         representatives.append(best)
+        seen_ids.add(best.model_id)
+
+    for extra_id in (include_model_ids or []):
+        if extra_id in seen_ids:
+            continue
+        m = registry.get_foundation_model(extra_id)
+        if m and registry.is_model_eligible(m.model_id, ProductCategory.FOUNDATION_MODEL):
+            representatives.append(m)
+            seen_ids.add(extra_id)
+
     return representatives
 
 
@@ -382,13 +402,17 @@ def estimate_active_model_tokens_and_costs(
     opt_text: str,
     model_ids: Optional[List[str]] = None,
     expected_output_tokens: Optional[int] = None,
+    include_model_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Estimates per-model token counts and USD costs for original vs. optimized prompts using
     live active registry models, tokenizer adapters, and the cost calculator.
     Preserves token_count_confidence metadata and distinguishes exact tiktoken counts from estimates.
     """
-    targets = _select_representative_active_models(model_ids=model_ids)
+    targets = _select_representative_active_models(
+        model_ids=model_ids,
+        include_model_ids=include_model_ids,
+    )
     orig_feat = feature_extractor.extract_features(orig_text)
     opt_feat = feature_extractor.extract_features(opt_text)
     orig_out = int(expected_output_tokens) if expected_output_tokens and expected_output_tokens > 0 else orig_feat.estimated_output_tokens
@@ -600,7 +624,34 @@ def compute_before_after_comparison(
     opt_ctrls = _extract_ctrl_names(opt_app.get("declared_controls") or [])
 
     mitigated_in_prompt = sorted(list(set(orig_risks) - set(opt_risks)))
+    newly_detected_risks = sorted(list(set(opt_risks) - set(orig_risks)))
+    newly_unmitigated_risks = sorted(list(set(opt_unmit) - set(orig_unmit)))
     newly_declared_controls = sorted(list(set(opt_ctrls) - set(orig_ctrls)))
+
+    risk_change_reasons: List[str] = []
+    opt_risk_conf = opt_app.get("risk_confidence") or {}
+    for new_r in newly_detected_risks:
+        src = (opt_risk_conf.get(new_r) or {}).get("source", "unknown")
+        if new_r in (opt_app.get("mitigated_risks") or []):
+            risk_change_reasons.append(
+                f"'{new_r}' appeared after optimization ({src}) because newly added hardening terms matched that category, "
+                "and is marked mitigated by the introduced control."
+            )
+        else:
+            risk_change_reasons.append(
+                f"'{new_r}' newly crossed detection ({src}) after optimization; inspect whether added specification terms triggered a pattern match or introduced a previously unspoken requirement."
+            )
+    if mitigated_in_prompt:
+        risk_change_reasons.append(
+            f"Prior risk surface(s) {', '.join(mitigated_in_prompt)} are no longer flagged unmitigated because explicit prompt guardrails now declare matching controls."
+        )
+    if not newly_detected_risks and not mitigated_in_prompt and set(orig_unmit) == set(opt_unmit):
+        if opt_unmit:
+            risk_change_reasons.append(
+                f"Remaining unresolved risk surface(s) ({', '.join(opt_unmit)}) persist and require implementation-level controls beyond prompt wording."
+            )
+        else:
+            risk_change_reasons.append("Risk profile unchanged before and after optimization.")
 
     model_delta_info: Optional[Dict[str, Any]] = None
     if orig_model_report and opt_model_report and orig_model_report.ranked_models and opt_model_report.ranked_models:
@@ -658,13 +709,17 @@ def compute_before_after_comparison(
     elif opt_sens_cnt > 0:
         notes.append(f"Sensitive credential patterns remain in optimized prompt ({opt_sens_cnt} finding(s)).")
     if newly_declared_controls:
-        notes.append(f"Added {len(newly_declared_controls)} explicit defensive control(s) to prompt specification.")
+        notes.append(f"Added {len(newly_declared_controls)} explicit defensive control specification(s) to prompt text (does not verify runtime code implementation).")
     if len(opt_unmit) < len(orig_unmit):
-        notes.append(f"Unmitigated risk surfaces reduced from {len(orig_unmit)} to {len(opt_unmit)}.")
+        notes.append(f"Prompt-level unmitigated risk surfaces reduced from {len(orig_unmit)} to {len(opt_unmit)} via explicit guardrails.")
     elif len(opt_unmit) > len(orig_unmit):
-        notes.append(f"Unmitigated risk surfaces increased from {len(orig_unmit)} to {len(opt_unmit)}.")
+        notes.append(
+            f"Prompt-level unmitigated risk count changed from {len(orig_unmit)} to {len(opt_unmit)} "
+            f"(newly surfaced: {', '.join(newly_unmitigated_risks) or ', '.join(newly_detected_risks)})."
+        )
     else:
         notes.append(f"Unmitigated risk count unchanged ({len(opt_unmit)}).")
+    notes.extend(risk_change_reasons)
     if model_delta_info and model_delta_info["top_token_delta"] > 0:
         notes.append(
             f"Prompt tokens increased by +{model_delta_info['top_token_delta']} on top model due to added security constraints and formatting."
@@ -673,6 +728,9 @@ def compute_before_after_comparison(
         first_c = token_est["comparisons"][0]
         if first_c.get("delta", 0) > 0:
             notes.append(f"Prompt tokens increased (+{first_c['delta']} on {first_c['model_id']}) due to explicit guardrails.")
+
+    orig_tc = orig_analysis.get("task_classification") or {}
+    opt_tc = opt_analysis.get("task_classification") or {}
 
     return {
         "prompt_injection": {
@@ -691,6 +749,10 @@ def compute_before_after_comparison(
         "application_risks": {
             "original_active_risks": orig_risks,
             "optimized_active_risks": opt_risks,
+            "newly_detected_risks": newly_detected_risks,
+            "resolved_or_mitigated_risks": mitigated_in_prompt,
+            "newly_unmitigated_risks": newly_unmitigated_risks,
+            "risk_change_reasons": risk_change_reasons,
             "original_confirmed_vulnerabilities": list(orig_app.get("confirmed_vulnerabilities") or []),
             "optimized_confirmed_vulnerabilities": list(opt_app.get("confirmed_vulnerabilities") or []),
             "original_unmitigated_risks": orig_unmit,
@@ -701,9 +763,43 @@ def compute_before_after_comparison(
             "unmitigated_risk_count_delta": len(opt_unmit) - len(orig_unmit),
             "unmitigated_risks_reduced": len(opt_unmit) < len(orig_unmit),
         },
+        "task_classification": {
+            "original_primary_domain": orig_tc.get("primary_domain"),
+            "optimized_primary_domain": opt_tc.get("primary_domain"),
+            "original_confidence": orig_tc.get("confidence"),
+            "optimized_confidence": opt_tc.get("confidence"),
+        },
         "model_comparison_delta": model_delta_info,
         "measurement_summary": notes,
     }
+
+
+def _build_effective_scope_context(
+    scope_pred: ScopePredictionResult,
+    selected_scope_id: Optional[str],
+    selected_scope_display: Optional[str],
+) -> Any:
+    """
+    Creates the downstream scope context respecting explicit user scope overrides
+    (e.g., Frontend selection clearing contradictory backend/database ML flags) while
+    preserving the raw ML ScopePredictionResult separately for alignment reporting.
+    """
+    if not selected_scope_id:
+        return scope_pred
+    serialized = serialize_scope_prediction(scope_pred)
+    reqs = dict(serialized.get("requirements") or {})
+    norm_id = selected_scope_id.strip().lower()
+    serialized["primary_scope"] = norm_id
+    serialized["selected_scope_override"] = norm_id
+    serialized["selected_scope_display"] = selected_scope_display or norm_id.replace("_", " ").title()
+    if norm_id in {"frontend", "design_only"}:
+        for req_k in ("backend_required", "database_required"):
+            if req_k in reqs and isinstance(reqs[req_k], dict):
+                reqs[req_k] = {**reqs[req_k], "is_required": False, "predicted_flag": 0}
+        if "frontend_required" in reqs and isinstance(reqs["frontend_required"], dict):
+            reqs["frontend_required"] = {**reqs["frontend_required"], "is_required": True, "predicted_flag": 1}
+        serialized["requirements"] = reqs
+    return serialized
 
 
 def _resolve_ranking_preset(preset: Union[RankingPreset, str]) -> RankingPreset:
@@ -749,15 +845,20 @@ def execute_unified_workflow(
     # Step 1: Prepare masked prompt preview (zero raw secret exposure)
     masked_prompt = mask_sensitive_text(prompt)
 
-    # Steps 2-4: Sensitive data scan, prompt-injection analysis, application-risk analysis
+    # Step 1-5: Run Task classification ONCE and reuse across analysis & comparisons
+    active_task_classifier = get_task_classifier(opts.task_version)
+    task_res = active_task_classifier.classify_task(prompt)
+
     orig_analysis = (
         precomputed_orig_analysis
         if precomputed_orig_analysis is not None
-        else analyze_prompt(prompt, analysis_mode=opts.analysis_mode)
+        else analyze_prompt(
+            prompt,
+            analysis_mode=opts.analysis_mode,
+            task_version=opts.task_version,
+            precomputed_task_res=task_res,
+        )
     )
-
-    # Step 5: Task classification
-    task_res = task_classifier.classify_task(prompt)
 
     # Step 6: Implementation-scope prediction (V1 baseline default; explicit V2 preserved)
     if precomputed_scope_pred is not None:
@@ -773,6 +874,11 @@ def execute_unified_workflow(
     scope_alignment = (
         evaluate_scope_alignment(effective_scope_id, effective_scope_display, scope_pred)
         if opts.selected_scope_id else None
+    )
+    effective_scope_context = _build_effective_scope_context(
+        scope_pred=scope_pred,
+        selected_scope_id=opts.selected_scope_id,
+        selected_scope_display=effective_scope_display,
     )
 
     # Step 7: Complexity and architectural features
@@ -805,7 +911,9 @@ def execute_unified_workflow(
                 output_tokens_override=opts.expected_output_tokens,
                 include_deprecated=opts.include_deprecated,
                 include_preview=opts.include_preview,
-                scope_context=scope_pred,
+                scope_context=effective_scope_context,
+                task_version=opts.task_version,
+                precomputed_task_res=task_res,
             )
         except Exception as e:
             errors.append(f"Foundation model comparison failed: {e}")
@@ -822,7 +930,9 @@ def execute_unified_workflow(
                 custom_weights=opts.custom_weights,
                 model_ids=opts.ide_ids,
                 include_deprecated=opts.include_deprecated,
-                scope_context=scope_pred,
+                scope_context=effective_scope_context,
+                task_version=opts.task_version,
+                precomputed_task_res=task_res,
             )
         except Exception as e:
             errors.append(f"IDE comparison failed: {e}")
@@ -839,7 +949,9 @@ def execute_unified_workflow(
                 custom_weights=opts.custom_weights,
                 model_ids=opts.app_builder_ids,
                 include_deprecated=opts.include_deprecated,
-                scope_context=scope_pred,
+                scope_context=effective_scope_context,
+                task_version=opts.task_version,
+                precomputed_task_res=task_res,
             )
         except Exception as e:
             errors.append(f"App builder comparison failed: {e}")
@@ -869,7 +981,7 @@ def execute_unified_workflow(
             security_analysis=orig_analysis,
             task_category=opt_task_cat,
             user_clarification=opts.user_clarification,
-            scope_context=scope_pred,
+            scope_context=effective_scope_context,
             prompt_features=features,
             selected_model=resolved_selected_model,
         )
@@ -888,16 +1000,28 @@ def execute_unified_workflow(
         opt_status = "error"
         errors.append(f"Prompt optimization failed: {e}")
 
+    top_ranked_ids = (
+        [rm.model_id for rm in orig_model_report.ranked_models[:2]]
+        if orig_model_report and orig_model_report.ranked_models else []
+    )
+
     # Step 11: Active-registry multi-provider token & cost estimates (original vs optimized)
     token_cost_est = estimate_active_model_tokens_and_costs(
         orig_text=prompt,
         opt_text=opt_res.optimized_prompt,
         model_ids=opts.model_ids,
         expected_output_tokens=opts.expected_output_tokens,
+        include_model_ids=top_ranked_ids,
     )
 
-    # Step 13: Re-analyze optimized prompt (security, features, foundation model comparison)
-    opt_analysis = analyze_prompt(opt_res.optimized_prompt, analysis_mode=opts.analysis_mode)
+    # Step 13: Re-analyze optimized prompt (classify ONCE and reuse across security + comparison)
+    opt_task_res = active_task_classifier.classify_task(opt_res.optimized_prompt)
+    opt_analysis = analyze_prompt(
+        opt_res.optimized_prompt,
+        analysis_mode=opts.analysis_mode,
+        task_version=opts.task_version,
+        precomputed_task_res=opt_task_res,
+    )
     opt_features = feature_extractor.extract_features(opt_res.optimized_prompt)
 
     opt_model_report: Optional[ModelComparisonReport] = None
@@ -913,7 +1037,9 @@ def execute_unified_workflow(
                 output_tokens_override=opts.expected_output_tokens,
                 include_deprecated=opts.include_deprecated,
                 include_preview=opts.include_preview,
-                scope_context=scope_pred,
+                scope_context=effective_scope_context,
+                task_version=opts.task_version,
+                precomputed_task_res=opt_task_res,
             )
         except Exception as e:
             errors.append(f"Optimized foundation model re-comparison failed: {e}")
@@ -959,6 +1085,7 @@ def execute_unified_workflow(
 def run_optimize_operation(
     prompt: str,
     scope_version: str = "v1",
+    task_version: str = "v1",
     task_category: Optional[str] = None,
     user_clarification: Optional[str] = None,
     selected_model_id: Optional[str] = None,
@@ -973,6 +1100,7 @@ def run_optimize_operation(
             selected_scope_id=task_category if task_category in _SCOPE_TO_TASK_CATEGORY else None,
             task_category_override=task_category,
             scope_version=scope_version,
+            task_version=task_version,
             user_clarification=user_clarification,
             include_foundation_models=bool(selected_model_id),
             model_ids=[selected_model_id] if selected_model_id else None,

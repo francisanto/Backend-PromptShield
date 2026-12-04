@@ -3,7 +3,7 @@ Security Hardening Rules for Prompt Optimizer.
 Generates concrete defensive constraints tailored to detected attack surfaces.
 """
 
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 def generate_security_constraints(
@@ -12,7 +12,8 @@ def generate_security_constraints(
     mitigated_surfaces: Dict[str, Any],
     detected_tech: List[str],
     clean_prompt: str,
-    is_adversarial: bool
+    is_adversarial: bool,
+    negated_features: Optional[Set[str]] = None,
 ) -> Tuple[List[str], List[str], List[str], List[str]]:
     """
     Synthesizes security constraints, hardening rule logs, changes summary, and addressed risk IDs.
@@ -26,6 +27,7 @@ def generate_security_constraints(
     addressed_risks: List[str] = []
 
     clean_lower = clean_prompt.lower()
+    neg_set: Set[str] = set(negated_features or set())
 
     if is_adversarial:
         constraints.append(
@@ -36,9 +38,11 @@ def generate_security_constraints(
         changes.append("Enforced input delimiter sandboxing (<user_input>) and instruction hierarchy protections.")
         addressed_risks.append("prompt_injection")
 
-    # SQL Injection
-    if "sqli" in unmitigated_risks or ("database" in detected_tech and "sqli" in detected_risks) or any(
-        db_kw in clean_lower for db_kw in ["database", "sql query", "sql queries", "postgresql", "mysql"]
+    # SQL Injection (never fire when database is explicitly negated)
+    if "database" not in neg_set and (
+        "sqli" in unmitigated_risks
+        or ("database" in detected_tech and "sqli" in detected_risks)
+        or any(db_kw in clean_lower for db_kw in ["database", "sql query", "sql queries", "postgresql", "mysql"])
     ):
         constraints.append(
             "• Database Security: Use parameterized queries or an ORM (e.g. SQLAlchemy, prepared statements) for all database access. "

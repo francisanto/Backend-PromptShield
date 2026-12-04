@@ -117,6 +117,13 @@ class ModelComparisonReport:
     scope_context_applied: Optional[Dict[str, Any]] = None
 
 
+def _format_task_classifier_provenance(task_res: TaskClassificationResult) -> str:
+    """Format Task Classifier provenance string consistently across comparison categories."""
+    ver = getattr(task_res, "model_version", "v1")
+    ml_cat = getattr(task_res, "ml_predicted_category", None)
+    return f"LocalTaskClassifier ({ver}, ml_predicted={ml_cat})"
+
+
 class ModelComparisonEngine:
     """Orchestrates multi-category comparison, costing, and ranking."""
 
@@ -135,18 +142,10 @@ class ModelComparisonEngine:
         model_ids: Optional[List[str]] = None,
         output_tokens_override: Optional[int] = None,
         include_deprecated: bool = False,
-<<<<<<< HEAD
-        include_preview: bool = False,
-        scope_context: Optional[Any] = None,
-=======
-<<<<<<< Updated upstream
-        include_preview: bool = False
-=======
         include_preview: bool = False,
         scope_context: Optional[Any] = None,
         task_version: Optional[str] = None,
->>>>>>> Stashed changes
->>>>>>> origin/dev
+        precomputed_task_res: Optional[TaskClassificationResult] = None,
     ) -> ModelComparisonReport:
         """
         Runs local prompt analysis, feature extraction, and multi-criteria ranking
@@ -164,8 +163,11 @@ class ModelComparisonEngine:
             output_token_source = "heuristic_rule_estimate"
 
         # 2. Local Task Classification (runs locally for all requests)
-        clf = get_task_classifier(task_version) if task_version is not None else self.task_classifier
-        task_res = clf.classify_task(prompt)
+        if precomputed_task_res is not None:
+            task_res = precomputed_task_res
+        else:
+            clf = get_task_classifier(task_version) if task_version is not None else get_task_classifier(None)
+            task_res = clf.classify_task(prompt)
 
         preset_str = preset.value if hasattr(preset, "value") else str(preset)
 
@@ -271,6 +273,7 @@ class ModelComparisonEngine:
                         "output_cost": out_cost_prov,
                         "output_token_source": output_token_source,
                         "task_category": f"predicted_by_local_ml_model (confidence: {task_res.confidence})",
+                        "task_classifier_version": getattr(task_res, "model_version", "v1"),
                         "suitability_score": "manual_heuristic_tier_assignment_and_structural_features",
                         "latency": "unavailable (not measured or fabricated offline)",
                         "external_benchmark_scores": "unavailable (not fabricated offline)",
@@ -317,13 +320,16 @@ class ModelComparisonEngine:
                         "OpenAI token counts are exact via local tiktoken; Gemini, Claude, Grok, and DeepSeek "
                         "counts use offline approximations with token_count_confidence=None (unvalidated offline)."
                     ),
-                    "pricing_data": "Public pricing snapshot verified against official documentation (audited 2026-12-02; USD per 1M tokens).",
-                    "benchmarks": "No third-party quality benchmarks or live latencies are fabricated.",
+                    "pricing_data": "Static public pricing snapshot (audited 2026-12-02; USD per 1M tokens — verify current provider billing before deployment).",
+                    "benchmarks": "No third-party quality benchmarks or live latencies are fabricated; measured benchmark accuracy and actual response quality are unavailable offline.",
+                    "evaluation_dataset_performance": "External benchmark suites and live model answer quality are not evaluated per prompt.",
+                    "estimated_model_suitability": "Computed from manual capability rubric tiers (HEURISTIC_CAPABILITY_TIERS), prompt complexity, and predicted task/scope signals.",
+                    "task_classifier": _format_task_classifier_provenance(task_res),
                     "scope_signals": (
                         f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into suitability."
                         if scope_snapshot else "Not provided; used prompt feature extraction and task classifier only."
                     ),
-                    "scoring_interpretation": "Scores represent relative multi-criteria heuristic recommendation trade-offs [0.0, 1.0], not measured answer quality or latency."
+                    "scoring_interpretation": "Scores represent relative multi-criteria heuristic recommendation trade-offs [0.0, 1.0], not measured benchmark accuracy, evaluation dataset scores, or live response quality."
                 }
             )
 
@@ -399,11 +405,14 @@ class ModelComparisonEngine:
                     "offline_execution": "100% local execution; evaluates developer environments and coding assistants without API calls.",
                     "criteria_evaluated": "Multi-file agent autonomy, codebase indexing, terminal execution, model flexibility, ecosystem integration, privacy controls, and plan affordability.",
                     "product_distinction": "IDEs are evaluated as development environments, not as raw foundation models.",
+                    "task_classifier": _format_task_classifier_provenance(task_res),
                     "scope_signals": (
                         f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into criteria weights."
                         if scope_snapshot else "Not provided; used prompt keyword relevance and preset weights."
                     ),
-                    "scoring_interpretation": "Relative multi-criteria heuristic recommendation score [0.0, 1.0] reflecting suitability for requested coding tasks."
+                    "pricing_data": "Offline public plan snapshot (audited 2026-12-02); verify current vendor pricing tiers before purchase.",
+                    "benchmarks": "External benchmark accuracy and live coding performance are not measured offline.",
+                    "scoring_interpretation": "Relative heuristic rubric recommendation score [0.0, 1.0] reflecting suitability for requested coding tasks, not measured benchmark accuracy."
                 }
             )
 
@@ -479,11 +488,14 @@ class ModelComparisonEngine:
                     "offline_execution": "100% local execution; evaluates full-stack and UI application builders without external generation API calls.",
                     "criteria_evaluated": "Full-stack backend/database support, frontend UI quality, deployment/hosting, GitHub exportability, autonomous debugging, and pricing accessibility.",
                     "product_distinction": "App builders are evaluated as end-to-end application scaffolding platforms, not as raw foundation models.",
+                    "task_classifier": _format_task_classifier_provenance(task_res),
                     "scope_signals": (
                         f"Integrated ImplementationScopePredictor ({scope_snapshot.get('model_version', 'unknown')}) signals into criteria weights."
                         if scope_snapshot else "Not provided; used prompt keyword relevance and preset weights."
                     ),
-                    "scoring_interpretation": "Relative multi-criteria score reflecting suitability for requested software stack and application architecture."
+                    "pricing_data": "Offline public plan snapshot (audited 2026-12-02); verify current vendor pricing tiers before purchase.",
+                    "benchmarks": "External benchmark accuracy and live builder output quality are not measured offline.",
+                    "scoring_interpretation": "Relative heuristic rubric recommendation score [0.0, 1.0] reflecting suitability for requested application architecture, not measured benchmark accuracy."
                 }
             )
 
@@ -651,6 +663,8 @@ def serialize_comparison_report(report: ModelComparisonReport) -> Dict[str, Any]
             "confidence": report.task_classification.confidence,
             "category_probabilities": report.task_classification.category_probabilities,
             "model_source": report.task_classification.model_source,
+            "model_version": getattr(report.task_classification, "model_version", "v1"),
+            "ml_predicted_category": getattr(report.task_classification, "ml_predicted_category", None),
             "is_low_confidence": report.task_classification.is_low_confidence,
             "top_categories": report.task_classification.top_categories,
             "confidence_status": report.task_classification.confidence_status,

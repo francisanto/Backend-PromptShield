@@ -22,6 +22,7 @@ from analyzers.security_requirements import (
     NEGATION_PATTERNS,
 )
 from analyzers.prompt_understanding import (
+    get_task_classifier,
     task_classifier,
     feature_extractor,
     intent_analyzer,
@@ -49,6 +50,7 @@ __all__ = [
     "extract_declared_negations",
     "CONTROL_PATTERNS",
     "NEGATION_PATTERNS",
+    "get_task_classifier",
     "task_classifier",
     "feature_extractor",
     "intent_analyzer",

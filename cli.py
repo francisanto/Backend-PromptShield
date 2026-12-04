@@ -15,12 +15,11 @@ Unified terminal workspace providing:
 """
 
 import argparse
-import math
 import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Set
 
 # Ensure repository root is on sys.path
 REPO_ROOT = Path(__file__).resolve().parent
@@ -33,23 +32,20 @@ from analyzers.prompt_analyzer import (
     generate_recommendations,
     summarize_risk_confidence,
 )
-from analyzers.sensitive_data_detector import PATTERNS, redact_secret, mask_sensitive_text
+from analyzers.sensitive_data_detector import PATTERNS, mask_sensitive_text
 from analyzers.implementation_scope_predictor import get_scope_predictor
 from analyzers.workflow_orchestrator import WorkflowOptions, execute_unified_workflow
-from analyzers.model_comparison.engine import comparison_engine, ModelComparisonReport
+from analyzers.model_comparison.engine import comparison_engine
 from analyzers.model_comparison.registry import (
     registry,
     ProductCategory,
-    LifecycleStatus,
-    ProductAvailability,
     ModelMetadata,
     IDEProductMetadata,
     AppBuilderMetadata,
 )
-from analyzers.model_comparison.ranker import RankingMethod, RankingPreset, PRESET_WEIGHTS
-from analyzers.model_comparison.task_classifier import task_classifier
+from analyzers.model_comparison.ranker import RankingMethod, RankingPreset
+from analyzers.model_comparison.task_classifier import get_task_classifier, task_classifier
 from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
-from analyzers.prompt_optimizer import prompt_optimizer, OptimizationResult
 
 
 def _fmt_tok_conf(method: str, confidence: Optional[float], compact: bool = False) -> str:
@@ -160,6 +156,13 @@ def format_security_report(
 
     lines.append(f"\n{colors.BOLD}[ PROMPT SUMMARY ]{colors.RESET}")
     lines.append(f"  Length: {char_count} chars | {word_count} words | {line_count} line(s)")
+    task_cls = analysis_result.get("task_classification") or {}
+    if task_cls:
+        tc_domain = task_cls.get("primary_domain") or analysis_result.get("task_type", "unknown")
+        tc_ver = task_cls.get("model_version", "v1")
+        tc_ml = task_cls.get("ml_predicted_category")
+        ml_note = f", ml={tc_ml}" if tc_ml else ""
+        lines.append(f"  Task Domain: {tc_domain} (classifier={tc_ver}{ml_note})")
     lines.append("  Prompt Content (Secrets Redacted for Display):")
     for pline in preview.splitlines():
         lines.append(f"    {pline}")
@@ -481,7 +484,12 @@ def save_prompt_to_file(colors: Colors, text: str) -> None:
 # Option 1: Complete End-to-End Workflow (Analyse, Compare, and Optimize)
 # ===========================================================================
 
-def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[str] = None) -> None:
+def cli_complete_end_to_end_workflow(
+    colors: Colors,
+    preloaded_prompt: Optional[str] = None,
+    task_version: Optional[str] = None,
+    scope_version: str = "v1",
+) -> None:
     """
     Executes the primary sequential PromptShield AI workflow:
     1. Accept original prompt
@@ -554,9 +562,13 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             print(f"{colors.CYAN}Evaluating adversarial malice, 15 application risk surfaces, credentials, and scope (V1)...{colors.RESET}\n")
 
             if cached_orig_analysis is None:
-                cached_orig_analysis = analyze_prompt(prompt, analysis_mode="both")
+                cached_orig_analysis = analyze_prompt(
+                    prompt,
+                    analysis_mode="both",
+                    task_version=task_version,
+                )
             if cached_scope_pred is None:
-                cached_scope_pred = get_scope_predictor("v1").predict(prompt)
+                cached_scope_pred = get_scope_predictor(scope_version).predict(prompt)
             orig_analysis = cached_orig_analysis
             scope_pred = cached_scope_pred
 
@@ -720,12 +732,14 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             if is_single_model:
                 print(f"\n{colors.YELLOW}[NOTE: Single model selected ({selected_ids[0]}). This evaluation is a suitability assessment against your prompt requirements, not a comparative multi-model ranking.]{colors.RESET}")
 
-            print(f"\n{colors.CYAN}Running unified workflow locally ({method.value.upper()}, {preset.value} preset, scope={scope_pred.model_version})...{colors.RESET}")
+            print(f"\n{colors.CYAN}Running unified workflow locally ({method.value.upper()}, {preset.value} preset, scope={scope_pred.model_version}, task={orig_analysis.get('task_classification', {}).get('model_version', task_version or 'v1')})...{colors.RESET}")
             selected_target_id = selected_ids[0] if is_single_model and selected_ids else None
             bundle = execute_unified_workflow(
                 prompt=prompt,
                 options=WorkflowOptions(
                     analysis_mode="both",
+                    scope_version=scope_version,
+                    task_version=task_version,
                     user_clarification=user_clarification,
                     ranking_method=method,
                     ranking_preset=preset,
@@ -872,6 +886,12 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             else:
                 print(f"  • Remaining Attack Surfaces:    {colors.GREEN}[ None unmitigated in prompt ]{colors.RESET}")
 
+            newly_detected_list = sorted(list(opt_risks_set - orig_risks_set))
+            if newly_detected_list:
+                print(f"  • Newly Detected Risks:         {colors.YELLOW}{', '.join(newly_detected_list)}{colors.RESET}")
+            for reason in (bundle.before_after_comparison.get("application_risks", {}).get("risk_change_reasons") or []):
+                print(f"  • Risk Change Explanation:      {colors.DIM}{reason}{colors.RESET}")
+
             print(f"\n  {colors.DIM}Verification Note: Declared mitigations in prompt instructions guide model generation, but static prompt analysis cannot prove an application is secure. Defense-in-depth and runtime verification remain essential.{colors.RESET}")
 
             # ------------------------------------------------------------------
@@ -976,17 +996,17 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
             opt_c_str = f"${opt_top.estimated_cost_usd:.5f}" if (opt_top and opt_top.estimated_cost_usd is not None) else "N/A"
             c_delta_str = f"${(opt_top.estimated_cost_usd - orig_top.estimated_cost_usd):+.5f}" if (orig_top and opt_top and orig_top.estimated_cost_usd is not None and opt_top.estimated_cost_usd is not None) else "N/A"
 
-            print(f"   {'Top Model':<25} {orig_id_str:<22} {opt_id_str:<22} {'Same' if orig_id_str == opt_id_str else 'Changed'}")
-            print(f"   {'Suitability Score':<25} {orig_s_str:<22} {opt_s_str:<22} {s_delta_str}")
+            print(f"   {'Top Model (Heuristic Fit)':<25} {orig_id_str:<22} {opt_id_str:<22} {'Same' if orig_id_str == opt_id_str else 'Changed'}")
+            print(f"   {'Estimated Suitability':<25} {orig_s_str:<22} {opt_s_str:<22} {s_delta_str}")
             print(f"   {'Prompt Tokens':<25} {orig_t_str:<22} {opt_t_str:<22} {t_delta_str}")
-            print(f"   {'Total Est. Cost':<25} {orig_c_str:<22} {opt_c_str:<22} {c_delta_str}")
+            print(f"   {'Est. Snapshot Cost':<25} {orig_c_str:<22} {opt_c_str:<22} {c_delta_str}")
 
             # H. Remaining Risks, Unverified Data, and Limitations
             print(f"\n{colors.BOLD}H. REMAINING RISKS, UNVERIFIED DATA, AND LIMITATIONS{colors.RESET}")
             print("   • Static Analysis Ceiling: Prompt analysis cannot verify downstream runtime execution, server config, or database permissions.")
-            print("   • Tokenizer Calibration: Non-OpenAI models use calibrated offline SentencePiece/BPE estimates.")
-            print("   • Pricing Data: Derived from verified public pricing (2026-10-26); unverified/preview models were excluded from ranking.")
-            print("   • Recommendation Heuristic: Scores reflect relative multi-criteria trade-offs [0.0, 1.0], not empirical benchmark performance.")
+            print("   • Tokenizer Distinction: OpenAI counts use exact local BPE (tiktoken); non-OpenAI counts are unvalidated offline estimates.")
+            print("   • Pricing Data Snapshot: Derived from static public pricing snapshot (audited 2026-12-02); verify current vendor rates before billing.")
+            print("   • Suitability vs. Quality: Suitability and ranking scores are local heuristic rubric estimates [0.0, 1.0], NOT measured benchmark accuracy or actual response quality.")
             print("=" * 80)
 
             # ------------------------------------------------------------------
@@ -1056,7 +1076,11 @@ def cli_complete_end_to_end_workflow(colors: Colors, preloaded_prompt: Optional[
 # Option 2: Standalone Prompt Security Analysis
 # ===========================================================================
 
-def cli_prompt_security_analysis(colors: Colors, preloaded_prompt: Optional[str] = None) -> None:
+def cli_prompt_security_analysis(
+    colors: Colors,
+    preloaded_prompt: Optional[str] = None,
+    task_version: str = "v1",
+) -> None:
     """Runs interactive prompt security and architectural risk analysis."""
     print("\n" + "=" * 80)
     print(f"{colors.BOLD}{colors.CYAN}2. STANDALONE PROMPT SECURITY & ARCHITECTURAL RISK ANALYSIS{colors.RESET}")
@@ -1082,7 +1106,7 @@ def cli_prompt_security_analysis(colors: Colors, preloaded_prompt: Optional[str]
 
     print(f"\n{colors.CYAN}Running unified security analysis (100% offline)...{colors.RESET}")
     try:
-        analysis_result = analyze_prompt(prompt, analysis_mode="both")
+        analysis_result = analyze_prompt(prompt, analysis_mode="both", task_version=task_version)
     except Exception as e:
         print(f"\n{colors.RED}[ERROR] Unexpected error during analysis: {e}{colors.RESET}")
         analysis_result = {
@@ -1109,7 +1133,11 @@ def cli_prompt_security_analysis(colors: Colors, preloaded_prompt: Optional[str]
 # Option 3: Offline Foundation Model Comparison
 # ===========================================================================
 
-def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str] = None) -> None:
+def cli_compare_foundation_models(
+    colors: Colors,
+    preloaded_prompt: Optional[str] = None,
+    task_version: str = "v1",
+) -> None:
     """Interactively compares verified foundation models 100% locally."""
     while True:
         print("\n" + "=" * 80)
@@ -1136,12 +1164,14 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
             return
 
         # 1. Local Task Classification
-        task_res = task_classifier.classify_task(prompt)
+        clf = get_task_classifier(task_version)
+        task_res = clf.classify_task(prompt)
         inferred_task = task_res.predicted_category
         conf = task_res.confidence
 
-        print(f"\n{colors.BOLD}Task Classification (Local Model):{colors.RESET}")
-        print(f"  Inferred Category:   {colors.GREEN}{inferred_task}{colors.RESET} ({conf * 100:.1f}% confidence)")
+        print(f"\n{colors.BOLD}Task Classification (Local Model {task_res.model_version}):{colors.RESET}")
+        ml_note = f", ML raw: {task_res.ml_predicted_category}" if task_res.ml_predicted_category else ""
+        print(f"  Inferred Category:   {colors.GREEN}{inferred_task}{colors.RESET} ({conf * 100:.1f}% confidence{ml_note})")
         print("  Available categories: [1] code_generation  [2] code_explanation  [3] security_analysis")
         print("                        [4] general_instruction  [5] reasoning_math  [6] data_extraction")
 
@@ -1257,7 +1287,8 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
             method=method,
             preset=preset,
             model_ids=selected_ids,
-            include_preview=include_preview
+            include_preview=include_preview,
+            task_version=task_version,
         )
 
         # 7. Display Results Table
@@ -1288,7 +1319,8 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
                 print(f"     Token Disclaimer:     {colors.DIM}{rm.token_count_disclaimer}{colors.RESET}")
             print(f"     Evaluation Rationale: {rm.reasoning}")
 
-        # 9. Excluded Models Explanation
+        print("  • Estimated Suitability Score: Reflects local manual rubric + prompt feature heuristics [0.0–1.0], NOT measured benchmark accuracy or response quality.")
+        print("  • Pricing Snapshot Caveat:     Computed from static public pricing snapshot (audited 2026-12-02); verify current vendor billing rates.")
         print("\n" + "-" * 80)
         print(f"{colors.BOLD}EXCLUDED MODELS & MISSING DATA POLICY:{colors.RESET}")
         print("  • gemini-1.5-pro, gemini-2.5-pro, gemini-2.5-flash: RETIRED (2.5 auto-routes to 3.8-flash / 3.5-flash-lite effective 2026-12-01).")
@@ -1324,7 +1356,11 @@ def cli_compare_foundation_models(colors: Colors, preloaded_prompt: Optional[str
 # Option 4: IDE Coding Assistant Comparison
 # ===========================================================================
 
-def cli_compare_ide_assistants(colors: Colors, preloaded_prompt: Optional[str] = None) -> None:
+def cli_compare_ide_assistants(
+    colors: Colors,
+    preloaded_prompt: Optional[str] = None,
+    task_version: str = "v1",
+) -> None:
     """Compares verified IDE coding assistants using workflow and tooling criteria."""
     print("\n" + "=" * 80)
     print(f"{colors.BOLD}{colors.CYAN}4. IDE CODING ASSISTANT COMPARISON{colors.RESET}")
@@ -1354,7 +1390,8 @@ def cli_compare_ide_assistants(colors: Colors, preloaded_prompt: Optional[str] =
     report = comparison_engine.compare_prompt(
         prompt=prompt,
         category=ProductCategory.IDE_ASSISTANT,
-        method=method
+        method=method,
+        task_version=task_version,
     )
 
     print("\n" + "=" * 80)
@@ -1396,7 +1433,11 @@ def cli_compare_ide_assistants(colors: Colors, preloaded_prompt: Optional[str] =
 # Option 5: AI App Builder Comparison
 # ===========================================================================
 
-def cli_compare_app_builders(colors: Colors, preloaded_prompt: Optional[str] = None) -> None:
+def cli_compare_app_builders(
+    colors: Colors,
+    preloaded_prompt: Optional[str] = None,
+    task_version: str = "v1",
+) -> None:
     """Compares verified AI app builders using full-stack capabilities and deployment."""
     print("\n" + "=" * 80)
     print(f"{colors.BOLD}{colors.CYAN}5. AI APP BUILDER COMPARISON{colors.RESET}")
@@ -1426,7 +1467,8 @@ def cli_compare_app_builders(colors: Colors, preloaded_prompt: Optional[str] = N
     report = comparison_engine.compare_prompt(
         prompt=prompt,
         category=ProductCategory.APP_BUILDER,
-        method=method
+        method=method,
+        task_version=task_version,
     )
 
     print("\n" + "=" * 80)
@@ -1733,7 +1775,7 @@ def cli_inspect_catalogue(colors: Colors) -> None:
 # Option 7: Text File Analysis
 # ===========================================================================
 
-def cli_file_analysis(colors: Colors) -> None:
+def cli_file_analysis(colors: Colors, task_version: str = "v1") -> None:
     """Safely loads a local text file and offers security, comparison, or full workflow."""
     print("\n" + "=" * 80)
     print(f"{colors.BOLD}{colors.CYAN}7. ANALYSE PROMPT FROM FILE{colors.RESET}")
@@ -1818,15 +1860,15 @@ def cli_file_analysis(colors: Colors) -> None:
         return
 
     if action == "1":
-        cli_complete_end_to_end_workflow(colors, preloaded_prompt=content)
+        cli_complete_end_to_end_workflow(colors, preloaded_prompt=content, task_version=task_version)
     elif action == "2":
-        cli_prompt_security_analysis(colors, preloaded_prompt=content)
+        cli_prompt_security_analysis(colors, preloaded_prompt=content, task_version=task_version)
     elif action == "3":
-        cli_compare_foundation_models(colors, preloaded_prompt=content)
+        cli_compare_foundation_models(colors, preloaded_prompt=content, task_version=task_version)
     elif action == "4":
-        cli_compare_ide_assistants(colors, preloaded_prompt=content)
+        cli_compare_ide_assistants(colors, preloaded_prompt=content, task_version=task_version)
     elif action == "5":
-        cli_compare_app_builders(colors, preloaded_prompt=content)
+        cli_compare_app_builders(colors, preloaded_prompt=content, task_version=task_version)
     else:
         print(f"{colors.YELLOW}[i] Operation cancelled.{colors.RESET}")
 
@@ -1888,7 +1930,7 @@ def cli_view_help_and_limitations(colors: Colors) -> None:
 # Main Interactive Menu Loop
 # ===========================================================================
 
-def run_interactive_cli(colors: Colors) -> None:
+def run_interactive_cli(colors: Colors, task_version: Optional[str] = None) -> None:
     """
     Runs the main interactive workspace loop for PromptShield AI.
     The menu remains available after each completed action until option 0 is chosen.
@@ -1918,19 +1960,19 @@ def run_interactive_cli(colors: Colors) -> None:
             sys.exit(0)
 
         if choice in {"1", "flow", "workflow", "optimize", "complete"}:
-            cli_complete_end_to_end_workflow(colors)
+            cli_complete_end_to_end_workflow(colors, task_version=task_version)
         elif choice in {"2", "analyse", "security"}:
-            cli_prompt_security_analysis(colors)
+            cli_prompt_security_analysis(colors, task_version=task_version)
         elif choice in {"3", "compare", "models"}:
-            cli_compare_foundation_models(colors)
+            cli_compare_foundation_models(colors, task_version=task_version)
         elif choice in {"4", "ide", "ides"}:
-            cli_compare_ide_assistants(colors)
+            cli_compare_ide_assistants(colors, task_version=task_version)
         elif choice in {"5", "app", "builder", "builders"}:
-            cli_compare_app_builders(colors)
+            cli_compare_app_builders(colors, task_version=task_version)
         elif choice in {"6", "inspect", "catalogue"}:
             cli_inspect_catalogue(colors)
         elif choice in {"7", "file"}:
-            cli_file_analysis(colors)
+            cli_file_analysis(colors, task_version=task_version)
         elif choice in {"8", "help"}:
             cli_view_help_and_limitations(colors)
         elif choice in {"0", "exit", "quit", "q"}:
@@ -1940,10 +1982,18 @@ def run_interactive_cli(colors: Colors) -> None:
             print(f"{colors.RED}[!] Invalid choice '{choice}'. Please select a number between 0 and 8.{colors.RESET}")
 
 
-def _print_unified_cli_report(prompt: str, scope_version: str, colors: Colors) -> None:
+def _print_unified_cli_report(
+    prompt: str,
+    scope_version: str,
+    colors: Colors,
+    task_version: Optional[str] = None,
+) -> None:
     """Runs the shared unified workflow non-interactively and prints the consolidated report."""
     from workflow_cli import format_consolidated_report, evaluate_scope_alignment
-    bundle = execute_unified_workflow(prompt, options=WorkflowOptions(scope_version=scope_version))
+    bundle = execute_unified_workflow(
+        prompt,
+        options=WorkflowOptions(scope_version=scope_version, task_version=task_version),
+    )
     data = {
         "prompt": prompt,
         "masked_prompt": bundle.masked_prompt,
@@ -2003,13 +2053,26 @@ def main():
         choices=["v1", "v2"],
         help="Implementation Scope Predictor version when running unified workflow (default: v1)."
     )
+    parser.add_argument(
+        "--task-version",
+        type=str,
+        default=None,
+        choices=["v1", "v4"],
+        help="Task Classifier version across analysis, comparison, and workflow (default: v1 unless GUARDVANE_TASK_CLASSIFIER_VERSION is set)."
+    )
 
     args = parser.parse_args()
     colors = Colors(enabled=(not args.no_color and is_color_supported()))
 
     if args.workflow and not args.file and args.prompt is None:
         from workflow_cli import run_workflow_cli
-        sys.exit(run_workflow_cli(interactive=True))
+        sys.exit(
+            run_workflow_cli(
+                interactive=True,
+                scope_version=args.scope_version,
+                task_version=args.task_version,
+            )
+        )
 
     # Direct file input (non-interactive mode)
     if args.file:
@@ -2023,12 +2086,12 @@ def main():
             sys.exit(1)
 
         if args.workflow:
-            _print_unified_cli_report(prompt, args.scope_version, colors)
+            _print_unified_cli_report(prompt, args.scope_version, colors, task_version=args.task_version)
             sys.exit(0)
 
         print(get_banner(colors))
         print(f"Analyzing prompt from file: {file_path}...\n")
-        result = analyze_prompt(prompt, analysis_mode="both")
+        result = analyze_prompt(prompt, analysis_mode="both", task_version=args.task_version)
         print(format_security_report(prompt, result, colors=colors))
         sys.exit(0)
 
@@ -2040,17 +2103,17 @@ def main():
             sys.exit(1)
 
         if args.workflow:
-            _print_unified_cli_report(prompt, args.scope_version, colors)
+            _print_unified_cli_report(prompt, args.scope_version, colors, task_version=args.task_version)
             sys.exit(0)
 
         print(get_banner(colors))
         print("Analyzing provided prompt...\n")
-        result = analyze_prompt(prompt, analysis_mode="both")
+        result = analyze_prompt(prompt, analysis_mode="both", task_version=args.task_version)
         print(format_security_report(prompt, result, colors=colors))
         sys.exit(0)
 
     # Interactive workspace mode
-    run_interactive_cli(colors)
+    run_interactive_cli(colors, task_version=args.task_version)
 
 
 if __name__ == "__main__":
