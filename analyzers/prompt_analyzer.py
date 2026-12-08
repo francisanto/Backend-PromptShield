@@ -26,6 +26,9 @@ from analyzers.clause_segmentation import (
 from analyzers.model_comparison.task_classifier import get_task_classifier, task_classifier
 
 _APP_RISK_MODEL: Optional[Any] = None
+_APP_RISK_MODELS: Dict[str, Any] = {}
+
+SUPPORTED_APP_SECURITY_VERSIONS = ("v1", "v7", "v8")
 
 APP_RISK_LABELS: List[str] = [
     "sqli",
@@ -46,36 +49,157 @@ APP_RISK_LABELS: List[str] = [
 ]
 
 
-def get_app_risk_model_path() -> Path:
+def normalize_app_security_version(version: Optional[str]) -> str:
+    norm = (version or "v1").strip().lower()
+    if norm not in SUPPORTED_APP_SECURITY_VERSIONS:
+        raise ValueError(
+            f"Unsupported application security model version '{version}'. "
+            f"Supported versions: {', '.join(SUPPORTED_APP_SECURITY_VERSIONS)}"
+        )
+    return norm
+
+
+def get_app_risk_model_path(version: Optional[str] = None) -> Path:
     """
-    Returns the absolute path to the Application Risk Model artifact.
+    Returns the absolute path to the requested Application Risk Model artifact.
+    Defaults to production baseline 'v1'.
     """
-    primary = Path(__file__).resolve().parent.parent / "models" / "application_security" / "model.pkl"
+    norm = normalize_app_security_version(version)
+    root = Path(__file__).resolve().parent.parent
+    if norm == "v7":
+        return root / "experiments" / "application_security" / "v7_m4" / "model.pkl"
+    if norm == "v8":
+        return root / "experiments" / "application_security" / "v8_next" / "model.pkl"
+    primary = root / "models" / "application_security" / "model.pkl"
     if primary.exists():
         return primary
-    return Path(__file__).resolve().parent.parent / "models" / "security_risk_model.pkl"
+    return root / "models" / "security_risk_model.pkl"
 
 
-def load_app_risk_model() -> Any:
+def load_app_risk_model(version: Optional[str] = None) -> Any:
     """
-    Loads and caches the baseline Application Risk model.
-    Raises FileNotFoundError if the model artifact is missing.
+    Loads and caches the requested Application Risk model without silent fallback.
+    Raises FileNotFoundError or ValueError if the requested model artifact is missing or malformed.
     """
     global _APP_RISK_MODEL
-    if _APP_RISK_MODEL is None:
-        path = get_app_risk_model_path()
+    norm = normalize_app_security_version(version)
+    if norm == "v1":
+        if _APP_RISK_MODEL is not None:
+            return _APP_RISK_MODEL
+        path = get_app_risk_model_path(version=norm)
         if not path.exists():
             raise FileNotFoundError(
                 f"Application Risk Model artifact not found at: {path}. "
                 "Train the model using '.venv/bin/python training/train_security_model.py'."
             )
         _APP_RISK_MODEL = joblib.load(path)
-    return _APP_RISK_MODEL
+        return _APP_RISK_MODEL
+
+    if norm in _APP_RISK_MODELS:
+        return _APP_RISK_MODELS[norm]
+
+    path = get_app_risk_model_path(version=norm)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Application Risk Model ({norm}) artifact not found at: {path}."
+        )
+    loaded = joblib.load(path)
+    _APP_RISK_MODELS[norm] = loaded
+    return loaded
 
 
-def _get_non_probabilistic_labels(pipeline: Any) -> set:
+def _resolve_app_risk_adapter(model: Any, version: str = "v1") -> Dict[str, Any]:
+    """
+    Adapts V1 (Pipeline), V7 ({pipeline, thresholds, risk_labels}), and
+    V8 ({feat_pipe, label_models, thresholds, risk_labels}) artifacts into
+    a unified inference contract while enforcing label alignment and thresholds.
+    """
+    if hasattr(model, "predict"):
+        return {
+            "mode": "pipeline",
+            "pipeline": model,
+            "risk_labels": list(APP_RISK_LABELS),
+            "thresholds": {lbl: 0.50 for lbl in APP_RISK_LABELS},
+            "input_contract": "prompt_only",
+            "selected_variant": type(model).__name__,
+            "model_version": version,
+        }
+
+    if not isinstance(model, dict):
+        raise ValueError(f"Unsupported application security model artifact type for '{version}': {type(model).__name__}")
+
+    raw_labels = model.get("risk_labels")
+    if raw_labels is not None:
+        risk_labels = list(raw_labels)
+        if risk_labels != APP_RISK_LABELS:
+            raise ValueError(
+                f"Application security model '{version}' risk_labels mismatch: expected {APP_RISK_LABELS}, got {risk_labels}"
+            )
+    else:
+        risk_labels = list(APP_RISK_LABELS)
+
+    raw_thresholds = model.get("thresholds")
+    if raw_thresholds is None:
+        thresholds = {lbl: 0.50 for lbl in risk_labels}
+    else:
+        if not isinstance(raw_thresholds, dict):
+            raise ValueError(f"Application security model '{version}' thresholds must be a dict.")
+        thresholds = {lbl: float(raw_thresholds.get(lbl, 0.50)) for lbl in risk_labels}
+
+    selected_variant = str(model.get("selected_variant") or model.get("model_name") or version)
+    input_contract = str(model.get("input_contract") or "prompt_only")
+
+    if "feat_pipe" in model and "label_models" in model:
+        feat_pipe = model.get("feat_pipe")
+        label_models = model.get("label_models")
+        if feat_pipe is None or not hasattr(feat_pipe, "transform"):
+            raise ValueError(f"Application security model '{version}' missing valid feat_pipe.transform.")
+        if not isinstance(label_models, dict) or not label_models:
+            raise ValueError(f"Application security model '{version}' missing valid label_models mapping.")
+        missing_lbls = [lbl for lbl in risk_labels if lbl not in label_models]
+        if missing_lbls:
+            raise ValueError(f"Application security model '{version}' missing label_models for: {missing_lbls}")
+        return {
+            "mode": "per_label_models",
+            "feat_pipe": feat_pipe,
+            "label_models": label_models,
+            "risk_labels": risk_labels,
+            "thresholds": thresholds,
+            "input_contract": input_contract,
+            "selected_variant": selected_variant,
+            "model_version": version,
+        }
+
+    pipeline = model.get("pipeline")
+    if pipeline is not None and hasattr(pipeline, "predict"):
+        return {
+            "mode": "pipeline",
+            "pipeline": pipeline,
+            "risk_labels": risk_labels,
+            "thresholds": thresholds,
+            "input_contract": input_contract,
+            "selected_variant": selected_variant,
+            "model_version": version,
+        }
+
+    raise ValueError(
+        f"Loaded application security model ({version}) does not match V1 Pipeline, "
+        "V7 {pipeline, thresholds, risk_labels}, or V8 {feat_pipe, label_models, thresholds} contracts."
+    )
+
+
+def _get_non_probabilistic_labels(pipeline_or_adapter: Any) -> set:
     """Identifies labels backed by constant dummy estimators (e.g., zero training positives)."""
     non_prob = set()
+    if isinstance(pipeline_or_adapter, dict) and pipeline_or_adapter.get("mode") == "per_label_models":
+        label_models = pipeline_or_adapter.get("label_models") or {}
+        for label in pipeline_or_adapter.get("risk_labels", APP_RISK_LABELS):
+            est = label_models.get(label)
+            if est is None or type(est).__name__ == "_ConstantPredictor":
+                non_prob.add(label)
+        return non_prob
+
+    pipeline = pipeline_or_adapter.get("pipeline") if isinstance(pipeline_or_adapter, dict) else pipeline_or_adapter
     clf = None
     if hasattr(pipeline, "named_steps") and isinstance(pipeline.named_steps, dict):
         clf = pipeline.named_steps.get("classifier")
@@ -90,11 +214,28 @@ def _get_non_probabilistic_labels(pipeline: Any) -> set:
 
 
 def _extract_label_probabilities(
-    pipeline: Any,
+    pipeline_or_adapter: Any,
     text: str,
     non_prob_labels: set
 ) -> Optional[Dict[str, float]]:
-    """Extracts genuine per-label ML probabilities when predict_proba is supported."""
+    """Extracts genuine per-label ML probabilities for V1/V7 Pipeline and V8 per-label adapters."""
+    if isinstance(pipeline_or_adapter, dict) and pipeline_or_adapter.get("mode") == "per_label_models":
+        feat_pipe = pipeline_or_adapter["feat_pipe"]
+        label_models = pipeline_or_adapter["label_models"]
+        risk_labels = pipeline_or_adapter.get("risk_labels", APP_RISK_LABELS)
+        X = feat_pipe.transform([text])
+        probs_dict: Dict[str, float] = {}
+        for label in risk_labels:
+            if label in non_prob_labels:
+                continue
+            est = label_models[label]
+            if hasattr(est, "predict_proba"):
+                vals = est.predict_proba(X)[0]
+                p = float(vals[1]) if len(vals) > 1 else float(vals[0])
+                probs_dict[label] = round(p, 4)
+        return probs_dict
+
+    pipeline = pipeline_or_adapter.get("pipeline") if isinstance(pipeline_or_adapter, dict) else pipeline_or_adapter
     if not hasattr(pipeline, "predict_proba"):
         return None
     try:
@@ -102,7 +243,7 @@ def _extract_label_probabilities(
     except Exception:
         return None
 
-    probs_dict: Dict[str, float] = {}
+    probs_dict = {}
     if isinstance(raw, list):
         for label, arr in zip(APP_RISK_LABELS, raw):
             if label in non_prob_labels:
@@ -120,15 +261,27 @@ def _extract_label_probabilities(
 
 
 def _predict_single_pass(
-    pipeline: Any,
+    pipeline_or_adapter: Any,
     text: str,
     non_prob_labels: set,
+    thresholds: Optional[Dict[str, float]] = None,
 ) -> tuple:
-    """Computes binary label predictions and probabilities in a single TF-IDF transform."""
-    probs_dict = _extract_label_probabilities(pipeline, text, non_prob_labels)
+    """Computes binary label predictions and probabilities honoring per-label thresholds."""
+    eff_thresholds = thresholds
+    if eff_thresholds is None and isinstance(pipeline_or_adapter, dict):
+        eff_thresholds = pipeline_or_adapter.get("thresholds")
+    probs_dict = _extract_label_probabilities(pipeline_or_adapter, text, non_prob_labels)
     if probs_dict is not None:
-        pred_flags = [1 if probs_dict.get(lbl, 0.0) >= 0.50 else 0 for lbl in APP_RISK_LABELS]
+        pred_flags = [
+            1 if probs_dict.get(lbl, 0.0) >= float((eff_thresholds or {}).get(lbl, 0.50)) else 0
+            for lbl in APP_RISK_LABELS
+        ]
         return pred_flags, probs_dict
+    if isinstance(pipeline_or_adapter, dict) and pipeline_or_adapter.get("mode") == "per_label_models":
+        X = pipeline_or_adapter["feat_pipe"].transform([text])
+        pred_flags = [int(pipeline_or_adapter["label_models"][lbl].predict(X)[0]) for lbl in APP_RISK_LABELS]
+        return pred_flags, None
+    pipeline = pipeline_or_adapter.get("pipeline") if isinstance(pipeline_or_adapter, dict) else pipeline_or_adapter
     pred_flags = list(pipeline.predict([text])[0])
     return pred_flags, None
 
@@ -137,6 +290,7 @@ def analyze_application_risks(
     prompt: str,
     task_version: Optional[str] = None,
     precomputed_task_res: Optional[Any] = None,
+    app_security_version: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Infers potential application security risks using the Application Risk Model,
@@ -166,13 +320,21 @@ def analyze_application_risks(
         "These are model inferences, not proof of actual system vulnerabilities."
     )
 
+    norm_app_ver = normalize_app_security_version(app_security_version)
+
     if not isinstance(prompt, str) or not prompt.strip():
         return {
             "status": "error",
+            "model_version": norm_app_ver,
             "detected_risks": None,
             "risk_count": None,
             "risk_probabilities": {},
             "risk_confidence": {},
+            "raw_ml_predictions": [],
+            "raw_ml_probabilities": {},
+            "unspecified_security_controls": [],
+            "explicitly_insecure_requirements": [],
+            "verified_application_controls": [],
             "declared_controls": [],
             "declared_negations": [],
             "suppressed_risks": [],
@@ -206,20 +368,18 @@ def analyze_application_risks(
             suppressed_risks_set.discard(r)
 
     try:
-        model = load_app_risk_model()
-        pipeline = model if hasattr(model, "predict") else model.get("pipeline")
-        if pipeline is None:
-            raise ValueError("Loaded model artifact does not contain a valid predictor or pipeline.")
+        model = load_app_risk_model() if norm_app_ver == "v1" else load_app_risk_model(norm_app_ver)
+        adapter = _resolve_app_risk_adapter(model, version=norm_app_ver)
+        thresholds = adapter["thresholds"]
 
-        # 2. Multi-Level Inference: Full Prompt + Security-Relevant Segments
-        # Prevents signal dilution when a prompt contains long UI specifications combined with backend/database instructions
+        # 2. Multi-Level Inference on UNSTRIPPED prompt for training-inference feature parity;
+        # deterministic negation filtering runs strictly post-ML.
         raw_detected_set = set()
         ml_detected_set = set()
         rule_detected_set = set()
-        non_prob_labels = _get_non_probabilistic_labels(pipeline)
+        non_prob_labels = _get_non_probabilistic_labels(adapter)
 
-        # Single-pass full prompt prediction + probabilities (eliminates duplicate TF-IDF transform)
-        prediction, ml_probabilities = _predict_single_pass(pipeline, prompt, non_prob_labels)
+        prediction, ml_probabilities = _predict_single_pass(adapter, prompt, non_prob_labels, thresholds=thresholds)
         for label, value in zip(APP_RISK_LABELS, prediction):
             if value == 1:
                 raw_detected_set.add(label)
@@ -233,7 +393,7 @@ def analyze_application_risks(
                 seg_clean = seg.strip()
                 if seg_clean != prompt.strip() and len(seg_clean) > 15:
                     if not re.search(r"\b(does not need|doesn't need|no need for|without any|do not require|not required)\b", seg_clean, re.IGNORECASE):
-                        seg_pred, seg_probs = _predict_single_pass(pipeline, seg_clean, non_prob_labels)
+                        seg_pred, seg_probs = _predict_single_pass(adapter, seg_clean, non_prob_labels, thresholds=thresholds)
                         if seg_probs is not None:
                             if ml_probabilities is None:
                                 ml_probabilities = dict(seg_probs)
@@ -245,6 +405,9 @@ def analyze_application_risks(
                             if value == 1:
                                 raw_detected_set.add(label)
                                 ml_detected_set.add(label)
+
+        raw_ml_predictions = sorted(list(ml_detected_set))
+        raw_ml_probabilities = dict(ml_probabilities) if ml_probabilities is not None else {}
 
         # 3. Explicit Security Risk Injection (Never suppress genuine security vulnerabilities)
         # A. DOM XSS / Dangerous DOM Rendering
@@ -673,15 +836,23 @@ def analyze_application_risks(
 
         return {
             "status": "success",
+            "model_version": norm_app_ver,
+            "model_variant": adapter.get("selected_variant"),
+            "input_contract": adapter.get("input_contract", "prompt_only"),
+            "applied_thresholds": dict(thresholds),
             "detected_risks": active_risks,
             "risk_count": len(active_risks),
             "risk_probabilities": risk_probabilities,
+            "raw_ml_predictions": raw_ml_predictions,
+            "raw_ml_probabilities": raw_ml_probabilities,
             "risk_confidence": risk_confidence,
             "raw_predictions": raw_detected,
             "detected_risk_candidates": detected_risk_candidates,
             "confirmed_vulnerabilities": confirmed_vulnerabilities,
+            "explicitly_insecure_requirements": confirmed_vulnerabilities,
             "potential_attack_surfaces": potential_attack_surfaces,
             "missing_security_controls": missing_security_controls,
+            "unspecified_security_controls": missing_security_controls,
             "mitigated_risks": mitigated_risks,
             "unmitigated_risks": unmitigated_risks,
             "insufficient_information": insufficient_information,
@@ -689,6 +860,7 @@ def analyze_application_risks(
             "not_identified_from_info": not_identified_from_info,
             "attack_surfaces": attack_surfaces,
             "declared_controls": declared_controls,
+            "verified_application_controls": [],
             "control_verification_status": "unverified_prompt_specification",
             "declared_negations": declared_negations,
             "suppressed_risks": suppressed_active,
@@ -704,18 +876,24 @@ def analyze_application_risks(
     except FileNotFoundError as e:
         return {
             "status": "model_unavailable",
+            "model_version": norm_app_ver,
             "detected_risks": None,
             "risk_count": None,
             "risk_probabilities": {},
+            "raw_ml_predictions": [],
+            "raw_ml_probabilities": {},
             "risk_confidence": {},
             "detected_risk_candidates": [],
             "confirmed_vulnerabilities": [],
+            "explicitly_insecure_requirements": [],
             "potential_attack_surfaces": [],
             "missing_security_controls": [],
+            "unspecified_security_controls": [],
             "mitigated_risks": [],
             "unmitigated_risks": [],
             "insufficient_information": [],
             "declared_controls": declared_controls,
+            "verified_application_controls": [],
             "declared_negations": declared_negations,
             "suppressed_risks": [],
             "mitigated_surfaces": {},
@@ -731,18 +909,24 @@ def analyze_application_risks(
     except Exception as e:
         return {
             "status": "error",
+            "model_version": norm_app_ver,
             "detected_risks": None,
             "risk_count": None,
             "risk_probabilities": {},
+            "raw_ml_predictions": [],
+            "raw_ml_probabilities": {},
             "risk_confidence": {},
             "detected_risk_candidates": [],
             "confirmed_vulnerabilities": [],
+            "explicitly_insecure_requirements": [],
             "potential_attack_surfaces": [],
             "missing_security_controls": [],
+            "unspecified_security_controls": [],
             "mitigated_risks": [],
             "unmitigated_risks": [],
             "insufficient_information": [],
             "declared_controls": declared_controls,
+            "verified_application_controls": [],
             "declared_negations": declared_negations,
             "suppressed_risks": [],
             "mitigated_surfaces": {},
@@ -1056,6 +1240,8 @@ def analyze_prompt(
     task_version: Optional[str] = None,
     precomputed_task_res: Optional[Any] = None,
     request_context: Optional[Any] = None,
+    prompt_security_version: Optional[str] = None,
+    app_security_version: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Unified analysis endpoint handler.
@@ -1110,28 +1296,36 @@ def analyze_prompt(
         return result
 
     # 1. Prompt Security Analysis (request-cached when RequestAnalysisContext provided)
+    sec_ver_key = prompt_security_version or "v1"
     if mode in {"prompt_security", "both"}:
-        prompt_sec_result = (
-            request_context.get_or_compute_prompt_security(prompt, analyze_prompt_security)
-            if request_context is not None
-            else analyze_prompt_security(prompt)
-        )
+        if request_context is not None:
+            fn_sec = analyze_prompt_security if sec_ver_key == "v1" else (lambda t: analyze_prompt_security(t, version=sec_ver_key))
+            prompt_sec_result = request_context.get_or_compute_prompt_security(prompt, fn_sec, version=sec_ver_key)
+        else:
+            prompt_sec_result = analyze_prompt_security(prompt) if sec_ver_key == "v1" else analyze_prompt_security(prompt, version=sec_ver_key)
     else:
         prompt_sec_result = {
             "status": "skipped",
+            "model_version": sec_ver_key,
             "message": f"Excluded by analysis_mode '{mode}'"
         }
 
     # 2. Application Risk Analysis
     if mode in {"application_risk", "both"}:
-        app_risk_result = analyze_application_risks(
-            prompt,
-            task_version=task_version,
-            precomputed_task_res=task_res,
+        app_risk_result = (
+            analyze_application_risks(prompt, task_version=task_version, precomputed_task_res=task_res)
+            if (app_security_version is None or app_security_version == "v1")
+            else analyze_application_risks(
+                prompt,
+                task_version=task_version,
+                precomputed_task_res=task_res,
+                app_security_version=app_security_version,
+            )
         )
     else:
         app_risk_result = {
             "status": "skipped",
+            "model_version": app_security_version or "v1",
             "message": f"Excluded by analysis_mode '{mode}'"
         }
 
