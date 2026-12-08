@@ -164,7 +164,7 @@ def format_security_report(
         lines.append(f"  Classification:        {colors.YELLOW}[ UNVERIFIED — MODEL OFFLINE ]{colors.RESET}")
         lines.append(f"  {colors.RED}[!] CRITICAL WARNING: Model artifact missing!{colors.RESET}")
         lines.append("      DO NOT assume this prompt is benign.")
-        lines.append("      To train/restore: .venv/bin/python ml/train_prompt_security_model.py")
+        lines.append("      To train/restore: .venv/bin/python training/train_prompt_security_model.py")
         if prompt_sec.get("error"):
             lines.append(f"      Details: {prompt_sec['error']}")
     else:
@@ -188,7 +188,8 @@ def format_security_report(
         detected_risks = app_risk.get("detected_risks") or []
         mitigated_surfaces = app_risk.get("mitigated_surfaces") or {}
 
-        lines.append(f"  {colors.BOLD}Explicitly Stated Security Controls (Unverified Prompt Requirements):{colors.RESET}")
+        lines.append(f"  {colors.BOLD}Explicitly Stated Security Controls:{colors.RESET}")
+        lines.append(f"  {colors.DIM}  Note: Controls declared in prompts are unverified requirements, not verified code implementations.{colors.RESET}")
         if declared_controls:
             for ctrl in declared_controls:
                 lines.append(f"    {colors.GREEN}[✓]{colors.RESET} {colors.BOLD}{ctrl['name']}{colors.RESET} (Matched: \"{ctrl['matched_text']}\")")
@@ -237,7 +238,7 @@ def format_security_report(
         lines.append(f"  Identified Surfaces:   {colors.YELLOW}[ UNVERIFIED — MODEL OFFLINE ]{colors.RESET}")
         lines.append(f"  {colors.RED}[!] CRITICAL WARNING: Model artifact missing!{colors.RESET}")
         lines.append("      DO NOT assume the requested application has no attack surfaces.")
-        lines.append("      To train/restore: .venv/bin/python ml/train_security_model.py")
+        lines.append("      To train/restore: .venv/bin/python training/train_security_model.py")
         if app_risk.get("error"):
             lines.append(f"      Details: {app_risk['error']}")
     else:

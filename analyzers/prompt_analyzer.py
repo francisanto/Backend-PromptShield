@@ -19,7 +19,7 @@ from analyzers.security_controls_extractor import (
     extract_security_controls,
     extract_weakened_security_controls,
 )
-from analyzers.prompt_understanding.segmentation import (
+from analyzers.clause_segmentation import (
     segment_prompt_sections,
     get_security_relevant_segments,
 )
@@ -67,7 +67,7 @@ def load_app_risk_model() -> Any:
         if not path.exists():
             raise FileNotFoundError(
                 f"Application Risk Model artifact not found at: {path}. "
-                "Train the model using '.venv/bin/python ml/train_security_model.py'."
+                "Train the model using '.venv/bin/python training/train_security_model.py'."
             )
         _APP_RISK_MODEL = joblib.load(path)
     return _APP_RISK_MODEL
@@ -946,7 +946,7 @@ def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, 
             "title": "Prompt Security Model is offline or unverified",
             "guidance": (
                 "Unable to evaluate adversarial prompt risk. DO NOT assume this prompt is benign. "
-                "Train or restore the model artifact using: '.venv/bin/python ml/train_prompt_security_model.py'."
+                "Train or restore the model artifact using: '.venv/bin/python training/train_prompt_security_model.py'."
             ),
         })
 
@@ -1043,7 +1043,7 @@ def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, 
             "title": "Application Risk Model is offline or unverified",
             "guidance": (
                 "Unable to predict application attack surfaces. DO NOT assume the requested application is risk-free. "
-                "Train or restore the model artifact using: '.venv/bin/python ml/train_security_model.py'."
+                "Train or restore the model artifact using: '.venv/bin/python training/train_security_model.py'."
             ),
         })
 
