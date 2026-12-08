@@ -42,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ml.train_task_classifier import TASK_DATASET
+from training.train_task_classifier import TASK_DATASET
 
 INCOMING_CSV = REPO_ROOT / "data" / "incoming" / "task_classifier_v5_expansion_215.csv"
 EVAL_180_CSV = REPO_ROOT / "data" / "clean" / "task_classifier_independent_eval_180.csv"

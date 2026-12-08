@@ -1,6 +1,6 @@
 import pandas as pd
 
-DATASET_PATH = "data/security_risk_dataset.csv"
+DATASET_PATH = "data/raw/security_risk_dataset.csv"
 
 data = pd.read_csv(DATASET_PATH)
 

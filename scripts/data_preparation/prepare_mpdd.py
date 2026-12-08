@@ -1,6 +1,6 @@
 """
 MPDD Data Preprocessing Pipeline for PromptShield AI.
-Cleans and normalizes the MPDD dataset and saves the processed dataset to data/processed/mpdd_clean.csv.
+Cleans and normalizes the MPDD dataset and saves the processed dataset to data/clean/mpdd_clean.csv.
 """
 
 import os
@@ -128,6 +128,6 @@ def prepare_dataset(
 if __name__ == "__main__":
     base_dir = Path(__file__).resolve().parent.parent
     raw_path = get_raw_mpdd_path()
-    processed_file = base_dir / "data" / "processed" / "mpdd_clean.csv"
+    processed_file = base_dir / "data" / "clean" / "mpdd_clean.csv"
 
     prepare_dataset(raw_path, processed_file)
