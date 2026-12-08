@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.DS_Store
+scratch
+_quarantine
+*_backup.csv
+documentation
+scripts
+experiments
+tests/
