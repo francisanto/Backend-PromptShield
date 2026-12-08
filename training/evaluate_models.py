@@ -306,7 +306,7 @@ def evaluate_implementation_scope(repo_root: Path) -> Dict[str, Any]:
             continue
         entry: Dict[str, Any] = {
             "status": "success",
-            "model_version": pred.model_version,
+            "model_version": pred._default_model_version_label(),
             "splits_test_131": _eval_scope_dataset(pred, df_test, "enhanced_prompt"),
         }
         if df_indep is not None:
