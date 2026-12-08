@@ -1,3 +1,4 @@
+
 name: PromptShield AI CI
 
 on:
@@ -8,15 +9,16 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.9
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.9"
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
@@ -46,4 +48,3 @@ jobs:
             echo "Gitignored .pkl model artifacts not present in clean checkout; running non-binary core checks only."
             python -c "from analyzers.model_comparison.registry import registry; assert len(registry.list_models()) >= 1; print('Registry OK')"
           fi
-
