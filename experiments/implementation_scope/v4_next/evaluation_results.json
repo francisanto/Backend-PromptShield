@@ -1,0 +1,1602 @@
+{
+  "experiment_id": "implementation_scope_v4_next",
+  "training_metadata": {
+    "model_version": "v4.0-next-candidate",
+    "random_state": 42,
+    "train_existing_rows": 667,
+    "incoming_train_accepted_rows": 200,
+    "combined_train_rows": 867,
+    "auth_ext_supplement_rows": 200,
+    "val_combined_rows": 179,
+    "training_time_seconds": 5.24,
+    "selection_log": {
+      "primary_scope_selected": "svc_cal_c0.6",
+      "primary_scope_candidates": {
+        "lr_c1.5_bal": {
+          "val_comb_acc": 0.7598,
+          "val_comb_macro_f1": 0.7321
+        },
+        "lr_c3.0_bal": {
+          "val_comb_acc": 0.7654,
+          "val_comb_macro_f1": 0.7354
+        },
+        "lr_c5.0_bal": {
+          "val_comb_acc": 0.7542,
+          "val_comb_macro_f1": 0.719
+        },
+        "svc_cal_c0.6": {
+          "val_comb_acc": 0.7877,
+          "val_comb_macro_f1": 0.7772
+        },
+        "svc_cal_c1.0": {
+          "val_comb_acc": 0.7877,
+          "val_comb_macro_f1": 0.7764
+        }
+      },
+      "requirements": {
+        "frontend_required": {
+          "estimator": "lr_c1.5_none",
+          "supp_weight": 0.0,
+          "drop_inc_design_fe": false,
+          "val_f1": 0.8254,
+          "thr": 0.45
+        },
+        "backend_required": {
+          "estimator": "lr_c3.0_bal",
+          "supp_weight": 0.0,
+          "drop_inc_design_fe": false,
+          "val_f1": 0.9211,
+          "thr": 0.45
+        },
+        "database_required": {
+          "estimator": "svc_c0.6_bal",
+          "supp_weight": 0.0,
+          "drop_inc_design_fe": false,
+          "val_f1": 0.8769,
+          "thr": 0.35
+        },
+        "api_required": {
+          "estimator": "lr_c1.5_none",
+          "supp_weight": 0.0,
+          "drop_inc_design_fe": false,
+          "val_f1": 0.8462,
+          "thr": 0.35
+        },
+        "authentication_required": {
+          "estimator": "lr_c3.0_bal",
+          "supp_weight": 0.45,
+          "drop_inc_design_fe": false,
+          "val_f1": 0.5366,
+          "thr": 0.3
+        },
+        "external_integration_required": {
+          "estimator": "lr_c3.0_bal",
+          "supp_weight": 0.0,
+          "drop_inc_design_fe": false,
+          "val_f1": 0.5135,
+          "thr": 0.3
+        }
+      },
+      "secondary": {
+        "complexity": {
+          "estimator": "lr_c2.5_bal",
+          "val_acc": 0.648,
+          "val_macro_f1": 0.5952
+        },
+        "design_emphasis": {
+          "estimator": "svc_c0.6_bal",
+          "val_acc": 0.7674,
+          "val_macro_f1": 0.5272
+        },
+        "task_intent": {
+          "estimator": "lr_c2.5_bal",
+          "val_acc": 0.8101,
+          "val_macro_f1": 0.7521
+        }
+      }
+    }
+  },
+  "train_existing_primary_accuracy": 0.9985,
+  "ablation_existing_only_validation": {
+    "primary_scope_selected": "svc_cal_c0.6",
+    "primary_scope_candidates": {
+      "lr_c1.5_bal": {
+        "val_comb_acc": 0.7039,
+        "val_comb_macro_f1": 0.5183
+      },
+      "lr_c3.0_bal": {
+        "val_comb_acc": 0.7095,
+        "val_comb_macro_f1": 0.5405
+      },
+      "lr_c5.0_bal": {
+        "val_comb_acc": 0.7151,
+        "val_comb_macro_f1": 0.543
+      },
+      "svc_cal_c0.6": {
+        "val_comb_acc": 0.743,
+        "val_comb_macro_f1": 0.5804
+      },
+      "svc_cal_c1.0": {
+        "val_comb_acc": 0.743,
+        "val_comb_macro_f1": 0.5804
+      }
+    },
+    "requirements": {
+      "frontend_required": {
+        "estimator": "lr_c3.0_bal",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": true,
+        "val_f1": 0.7883,
+        "thr": 0.5
+      },
+      "backend_required": {
+        "estimator": "lr_c1.5_none",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.9035,
+        "thr": 0.65
+      },
+      "database_required": {
+        "estimator": "svc_c0.6_bal",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.864,
+        "thr": 0.4
+      },
+      "api_required": {
+        "estimator": "lr_c1.5_none",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.8411,
+        "thr": 0.3
+      },
+      "authentication_required": {
+        "estimator": "svc_c0.6_bal",
+        "supp_weight": 0.45,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.5333,
+        "thr": 0.5
+      },
+      "external_integration_required": {
+        "estimator": "lr_c3.0_bal",
+        "supp_weight": 0.45,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.4912,
+        "thr": 0.45
+      }
+    },
+    "secondary": {
+      "complexity": {
+        "estimator": "lr_c2.5_bal",
+        "val_acc": 0.6369,
+        "val_macro_f1": 0.5608
+      },
+      "design_emphasis": {
+        "estimator": "svc_c0.6_bal",
+        "val_acc": 0.7674,
+        "val_macro_f1": 0.5421
+      },
+      "task_intent": {
+        "estimator": "lr_c2.5_bal",
+        "val_acc": 0.7263,
+        "val_macro_f1": 0.6281
+      }
+    }
+  },
+  "ablation_existing_only_test131": {
+    "n": 131,
+    "primary_scope_accuracy": 0.855,
+    "primary_scope_macro_precision": 0.2783,
+    "primary_scope_macro_recall": 0.3158,
+    "primary_scope_macro_f1": 0.2956,
+    "primary_scope_labels": [
+      "backend",
+      "design_only",
+      "frontend",
+      "full_stack",
+      "security_only",
+      "unclear"
+    ],
+    "primary_scope_confusion_matrix": [
+      [
+        86,
+        0,
+        2,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        26,
+        1,
+        0,
+        0
+      ],
+      [
+        3,
+        0,
+        4,
+        0,
+        0,
+        0
+      ],
+      [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        3,
+        0,
+        1,
+        0,
+        0,
+        0
+      ]
+    ],
+    "primary_scope_per_class": {
+      "backend": {
+        "precision": 0.9053,
+        "recall": 0.9663,
+        "f1-score": 0.9348,
+        "support": 89.0
+      },
+      "design_only": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 1.0
+      },
+      "frontend": {
+        "precision": 0.7647,
+        "recall": 0.9286,
+        "f1-score": 0.8387,
+        "support": 28.0
+      },
+      "full_stack": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 7.0
+      },
+      "security_only": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 2.0
+      },
+      "unclear": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 4.0
+      }
+    },
+    "requirement_f1": {
+      "frontend_required": 0.8857,
+      "backend_required": 0.9381,
+      "database_required": 0.8632,
+      "api_required": 0.8571,
+      "authentication_required": 0.3529,
+      "external_integration_required": 0.4138
+    },
+    "requirement_details": {
+      "frontend_required": {
+        "precision": 0.9118,
+        "recall": 0.8611,
+        "f1": 0.8857,
+        "support": 36
+      },
+      "backend_required": {
+        "precision": 0.9479,
+        "recall": 0.9286,
+        "f1": 0.9381,
+        "support": 98
+      },
+      "database_required": {
+        "precision": 0.8542,
+        "recall": 0.8723,
+        "f1": 0.8632,
+        "support": 47
+      },
+      "api_required": {
+        "precision": 0.8571,
+        "recall": 0.8571,
+        "f1": 0.8571,
+        "support": 35
+      },
+      "authentication_required": {
+        "precision": 0.75,
+        "recall": 0.2308,
+        "f1": 0.3529,
+        "support": 13
+      },
+      "external_integration_required": {
+        "precision": 0.75,
+        "recall": 0.2857,
+        "f1": 0.4138,
+        "support": 21
+      }
+    },
+    "mean_requirement_f1": 0.7185,
+    "complexity_accuracy": 0.6718,
+    "complexity_macro_f1": 0.6034,
+    "design_emphasis_accuracy": 0.9084,
+    "design_emphasis_macro_f1": 0.7572,
+    "task_intent_accuracy": 0.8015,
+    "task_intent_macro_f1": 0.5993
+  },
+  "ablation_existing_only_indep36": {
+    "n": 36,
+    "primary_scope_accuracy": 0.6389,
+    "primary_scope_macro_precision": 0.744,
+    "primary_scope_macro_recall": 0.6389,
+    "primary_scope_macro_f1": 0.6175,
+    "primary_scope_labels": [
+      "backend",
+      "design_only",
+      "frontend",
+      "full_stack",
+      "security_only",
+      "unclear"
+    ],
+    "primary_scope_confusion_matrix": [
+      [
+        5,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        3,
+        2,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        1,
+        5,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        1,
+        4,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        0,
+        5,
+        0
+      ],
+      [
+        3,
+        0,
+        2,
+        0,
+        0,
+        1
+      ]
+    ],
+    "primary_scope_per_class": {
+      "backend": {
+        "precision": 0.5,
+        "recall": 0.8333,
+        "f1-score": 0.625,
+        "support": 6.0
+      },
+      "design_only": {
+        "precision": 0.75,
+        "recall": 0.5,
+        "f1-score": 0.6,
+        "support": 6.0
+      },
+      "frontend": {
+        "precision": 0.5,
+        "recall": 0.8333,
+        "f1-score": 0.625,
+        "support": 6.0
+      },
+      "full_stack": {
+        "precision": 1.0,
+        "recall": 0.6667,
+        "f1-score": 0.8,
+        "support": 6.0
+      },
+      "security_only": {
+        "precision": 0.7143,
+        "recall": 0.8333,
+        "f1-score": 0.7692,
+        "support": 6.0
+      },
+      "unclear": {
+        "precision": 1.0,
+        "recall": 0.1667,
+        "f1-score": 0.2857,
+        "support": 6.0
+      }
+    },
+    "requirement_f1": {
+      "frontend_required": 0.7143,
+      "backend_required": 0.7333,
+      "database_required": 0.8,
+      "api_required": 0.8,
+      "authentication_required": 0.8889,
+      "external_integration_required": 0.5714
+    },
+    "requirement_details": {
+      "frontend_required": {
+        "precision": 0.625,
+        "recall": 0.8333,
+        "f1": 0.7143,
+        "support": 12
+      },
+      "backend_required": {
+        "precision": 0.6111,
+        "recall": 0.9167,
+        "f1": 0.7333,
+        "support": 12
+      },
+      "database_required": {
+        "precision": 0.7273,
+        "recall": 0.8889,
+        "f1": 0.8,
+        "support": 9
+      },
+      "api_required": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "support": 10
+      },
+      "authentication_required": {
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1": 0.8889,
+        "support": 4
+      },
+      "external_integration_required": {
+        "precision": 0.4,
+        "recall": 1.0,
+        "f1": 0.5714,
+        "support": 2
+      }
+    },
+    "mean_requirement_f1": 0.7513,
+    "complexity_accuracy": 0.4444,
+    "complexity_macro_f1": 0.4307,
+    "design_emphasis_accuracy": 0.6944,
+    "design_emphasis_macro_f1": 0.5699,
+    "task_intent_accuracy": 0.5833,
+    "task_intent_macro_f1": 0.3835
+  },
+  "candidate_v4_next": {
+    "splits_test_131": {
+      "n": 131,
+      "primary_scope_accuracy": 0.8779,
+      "primary_scope_macro_precision": 0.4492,
+      "primary_scope_macro_recall": 0.3612,
+      "primary_scope_macro_f1": 0.3664,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          88,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          26,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          4,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          1,
+          0,
+          0,
+          1
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.9072,
+          "recall": 0.9888,
+          "f1-score": 0.9462,
+          "support": 89.0
+        },
+        "design_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        },
+        "frontend": {
+          "precision": 0.7879,
+          "recall": 0.9286,
+          "f1-score": 0.8525,
+          "support": 28.0
+        },
+        "full_stack": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 7.0
+        },
+        "security_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 2.0
+        },
+        "unclear": {
+          "precision": 1.0,
+          "recall": 0.25,
+          "f1-score": 0.4,
+          "support": 4.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.8986,
+        "backend_required": 0.95,
+        "database_required": 0.8776,
+        "api_required": 0.8696,
+        "authentication_required": 0.3448,
+        "external_integration_required": 0.5385
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 0.9394,
+          "recall": 0.8611,
+          "f1": 0.8986,
+          "support": 36
+        },
+        "backend_required": {
+          "precision": 0.9314,
+          "recall": 0.9694,
+          "f1": 0.95,
+          "support": 98
+        },
+        "database_required": {
+          "precision": 0.8431,
+          "recall": 0.9149,
+          "f1": 0.8776,
+          "support": 47
+        },
+        "api_required": {
+          "precision": 0.8824,
+          "recall": 0.8571,
+          "f1": 0.8696,
+          "support": 35
+        },
+        "authentication_required": {
+          "precision": 0.3125,
+          "recall": 0.3846,
+          "f1": 0.3448,
+          "support": 13
+        },
+        "external_integration_required": {
+          "precision": 0.4516,
+          "recall": 0.6667,
+          "f1": 0.5385,
+          "support": 21
+        }
+      },
+      "mean_requirement_f1": 0.7465,
+      "complexity_accuracy": 0.6718,
+      "complexity_macro_f1": 0.5944,
+      "design_emphasis_accuracy": 0.9084,
+      "design_emphasis_macro_f1": 0.7572,
+      "task_intent_accuracy": 0.8321,
+      "task_intent_macro_f1": 0.6872
+    },
+    "independent_eval_36": {
+      "n": 36,
+      "primary_scope_accuracy": 0.8056,
+      "primary_scope_macro_precision": 0.8258,
+      "primary_scope_macro_recall": 0.8056,
+      "primary_scope_macro_f1": 0.7961,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          5,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          6,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          5,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          3,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          6,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0,
+          0,
+          4
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.8333,
+          "recall": 0.8333,
+          "f1-score": 0.8333,
+          "support": 6.0
+        },
+        "design_only": {
+          "precision": 0.8571,
+          "recall": 1.0,
+          "f1-score": 0.9231,
+          "support": 6.0
+        },
+        "frontend": {
+          "precision": 0.7143,
+          "recall": 0.8333,
+          "f1-score": 0.7692,
+          "support": 6.0
+        },
+        "full_stack": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6667,
+          "support": 6.0
+        },
+        "security_only": {
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1-score": 0.8571,
+          "support": 6.0
+        },
+        "unclear": {
+          "precision": 0.8,
+          "recall": 0.6667,
+          "f1-score": 0.7273,
+          "support": 6.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.8571,
+        "backend_required": 0.7407,
+        "database_required": 0.7619,
+        "api_required": 0.8421,
+        "authentication_required": 0.7273,
+        "external_integration_required": 0.4
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 1.0,
+          "recall": 0.75,
+          "f1": 0.8571,
+          "support": 12
+        },
+        "backend_required": {
+          "precision": 0.6667,
+          "recall": 0.8333,
+          "f1": 0.7407,
+          "support": 12
+        },
+        "database_required": {
+          "precision": 0.6667,
+          "recall": 0.8889,
+          "f1": 0.7619,
+          "support": 9
+        },
+        "api_required": {
+          "precision": 0.8889,
+          "recall": 0.8,
+          "f1": 0.8421,
+          "support": 10
+        },
+        "authentication_required": {
+          "precision": 0.5714,
+          "recall": 1.0,
+          "f1": 0.7273,
+          "support": 4
+        },
+        "external_integration_required": {
+          "precision": 0.25,
+          "recall": 1.0,
+          "f1": 0.4,
+          "support": 2
+        }
+      },
+      "mean_requirement_f1": 0.7215,
+      "complexity_accuracy": 0.5,
+      "complexity_macro_f1": 0.4827,
+      "design_emphasis_accuracy": 0.7222,
+      "design_emphasis_macro_f1": 0.6316,
+      "task_intent_accuracy": 0.6667,
+      "task_intent_macro_f1": 0.4566
+    },
+    "incoming_val_50": {
+      "n": 50,
+      "primary_scope_accuracy": 0.84,
+      "primary_scope_macro_precision": 0.7992,
+      "primary_scope_macro_recall": 0.7833,
+      "primary_scope_macro_f1": 0.7884,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          1,
+          0,
+          0,
+          0,
+          3,
+          1
+        ],
+        [
+          0,
+          10,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          4,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          7,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          10
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.25,
+          "recall": 0.2,
+          "f1-score": 0.2222,
+          "support": 5.0
+        },
+        "design_only": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0
+        },
+        "frontend": {
+          "precision": 1.0,
+          "recall": 0.8,
+          "f1-score": 0.8889,
+          "support": 5.0
+        },
+        "full_stack": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0
+        },
+        "security_only": {
+          "precision": 0.6364,
+          "recall": 0.7,
+          "f1-score": 0.6667,
+          "support": 10.0
+        },
+        "unclear": {
+          "precision": 0.9091,
+          "recall": 1.0,
+          "f1-score": 0.9524,
+          "support": 10.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.9091,
+        "backend_required": 0.85,
+        "database_required": 0.9697,
+        "api_required": 0.8696,
+        "authentication_required": 0.7368,
+        "external_integration_required": 0.4211
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 0.8333,
+          "recall": 1.0,
+          "f1": 0.9091,
+          "support": 15
+        },
+        "backend_required": {
+          "precision": 0.8095,
+          "recall": 0.8947,
+          "f1": 0.85,
+          "support": 19
+        },
+        "database_required": {
+          "precision": 1.0,
+          "recall": 0.9412,
+          "f1": 0.9697,
+          "support": 17
+        },
+        "api_required": {
+          "precision": 0.8,
+          "recall": 0.9524,
+          "f1": 0.8696,
+          "support": 21
+        },
+        "authentication_required": {
+          "precision": 0.5833,
+          "recall": 1.0,
+          "f1": 0.7368,
+          "support": 7
+        },
+        "external_integration_required": {
+          "precision": 0.2667,
+          "recall": 1.0,
+          "f1": 0.4211,
+          "support": 4
+        }
+      },
+      "mean_requirement_f1": 0.7927,
+      "complexity_accuracy": 0.58,
+      "complexity_macro_f1": 0.511,
+      "design_emphasis_accuracy": 0.0,
+      "design_emphasis_macro_f1": 0.0,
+      "task_intent_accuracy": 0.84,
+      "task_intent_macro_f1": 0.68
+    }
+  },
+  "baselines": {
+    "v1_test_131": {
+      "n": 131,
+      "primary_scope_accuracy": 0.855,
+      "primary_scope_macro_precision": 0.3655,
+      "primary_scope_macro_recall": 0.3255,
+      "primary_scope_macro_f1": 0.3283,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          88,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          23,
+          1,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          3,
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.8713,
+          "recall": 0.9888,
+          "f1-score": 0.9263,
+          "support": 89.0
+        },
+        "design_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        },
+        "frontend": {
+          "precision": 0.8214,
+          "recall": 0.8214,
+          "f1-score": 0.8214,
+          "support": 28.0
+        },
+        "full_stack": {
+          "precision": 0.5,
+          "recall": 0.1429,
+          "f1-score": 0.2222,
+          "support": 7.0
+        },
+        "security_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 2.0
+        },
+        "unclear": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 4.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.9167,
+        "backend_required": 0.936,
+        "database_required": 0.8119,
+        "api_required": 0.8451,
+        "authentication_required": 0.3902,
+        "external_integration_required": 0.507
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 0.9167,
+          "recall": 0.9167,
+          "f1": 0.9167,
+          "support": 36
+        },
+        "backend_required": {
+          "precision": 0.9048,
+          "recall": 0.9694,
+          "f1": 0.936,
+          "support": 98
+        },
+        "database_required": {
+          "precision": 0.7593,
+          "recall": 0.8723,
+          "f1": 0.8119,
+          "support": 47
+        },
+        "api_required": {
+          "precision": 0.8333,
+          "recall": 0.8571,
+          "f1": 0.8451,
+          "support": 35
+        },
+        "authentication_required": {
+          "precision": 0.2857,
+          "recall": 0.6154,
+          "f1": 0.3902,
+          "support": 13
+        },
+        "external_integration_required": {
+          "precision": 0.36,
+          "recall": 0.8571,
+          "f1": 0.507,
+          "support": 21
+        }
+      },
+      "mean_requirement_f1": 0.7345,
+      "complexity_accuracy": 0.6412,
+      "complexity_macro_f1": 0.5338,
+      "design_emphasis_accuracy": 0.8855,
+      "design_emphasis_macro_f1": 0.6987,
+      "task_intent_accuracy": 0.8015,
+      "task_intent_macro_f1": 0.6436
+    },
+    "v1_indep_36": {
+      "n": 36,
+      "primary_scope_accuracy": 0.3056,
+      "primary_scope_macro_precision": 0.1218,
+      "primary_scope_macro_recall": 0.3056,
+      "primary_scope_macro_f1": 0.1667,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          6,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          4,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          5,
+          0,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.2308,
+          "recall": 1.0,
+          "f1-score": 0.375,
+          "support": 6.0
+        },
+        "design_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 6.0
+        },
+        "frontend": {
+          "precision": 0.5,
+          "recall": 0.8333,
+          "f1-score": 0.625,
+          "support": 6.0
+        },
+        "full_stack": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 6.0
+        },
+        "security_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 6.0
+        },
+        "unclear": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 6.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.5333,
+        "backend_required": 0.5641,
+        "database_required": 0.6364,
+        "api_required": 0.5714,
+        "authentication_required": 0.6667,
+        "external_integration_required": 0.4
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 0.4444,
+          "recall": 0.6667,
+          "f1": 0.5333,
+          "support": 12
+        },
+        "backend_required": {
+          "precision": 0.4074,
+          "recall": 0.9167,
+          "f1": 0.5641,
+          "support": 12
+        },
+        "database_required": {
+          "precision": 0.5385,
+          "recall": 0.7778,
+          "f1": 0.6364,
+          "support": 9
+        },
+        "api_required": {
+          "precision": 1.0,
+          "recall": 0.4,
+          "f1": 0.5714,
+          "support": 10
+        },
+        "authentication_required": {
+          "precision": 0.6,
+          "recall": 0.75,
+          "f1": 0.6667,
+          "support": 4
+        },
+        "external_integration_required": {
+          "precision": 0.25,
+          "recall": 1.0,
+          "f1": 0.4,
+          "support": 2
+        }
+      },
+      "mean_requirement_f1": 0.562,
+      "complexity_accuracy": 0.5278,
+      "complexity_macro_f1": 0.4867,
+      "design_emphasis_accuracy": 0.6667,
+      "design_emphasis_macro_f1": 0.4888,
+      "task_intent_accuracy": 0.4722,
+      "task_intent_macro_f1": 0.2684
+    },
+    "v3_m4_test_131": {
+      "n": 131,
+      "primary_scope_accuracy": 0.8702,
+      "primary_scope_macro_precision": 0.5098,
+      "primary_scope_macro_recall": 0.3731,
+      "primary_scope_macro_f1": 0.3972,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          88,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          24,
+          2,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          3,
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          0,
+          1
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.898,
+          "recall": 0.9888,
+          "f1-score": 0.9412,
+          "support": 89.0
+        },
+        "design_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        },
+        "frontend": {
+          "precision": 0.8276,
+          "recall": 0.8571,
+          "f1-score": 0.8421,
+          "support": 28.0
+        },
+        "full_stack": {
+          "precision": 0.3333,
+          "recall": 0.1429,
+          "f1-score": 0.2,
+          "support": 7.0
+        },
+        "security_only": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 2.0
+        },
+        "unclear": {
+          "precision": 1.0,
+          "recall": 0.25,
+          "f1-score": 0.4,
+          "support": 4.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.8857,
+        "backend_required": 0.9453,
+        "database_required": 0.8462,
+        "api_required": 0.8333,
+        "authentication_required": 0.359,
+        "external_integration_required": 0.5
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 0.9118,
+          "recall": 0.8611,
+          "f1": 0.8857,
+          "support": 36
+        },
+        "backend_required": {
+          "precision": 0.9223,
+          "recall": 0.9694,
+          "f1": 0.9453,
+          "support": 98
+        },
+        "database_required": {
+          "precision": 0.7719,
+          "recall": 0.9362,
+          "f1": 0.8462,
+          "support": 47
+        },
+        "api_required": {
+          "precision": 0.8108,
+          "recall": 0.8571,
+          "f1": 0.8333,
+          "support": 35
+        },
+        "authentication_required": {
+          "precision": 0.2692,
+          "recall": 0.5385,
+          "f1": 0.359,
+          "support": 13
+        },
+        "external_integration_required": {
+          "precision": 0.3846,
+          "recall": 0.7143,
+          "f1": 0.5,
+          "support": 21
+        }
+      },
+      "mean_requirement_f1": 0.7283,
+      "complexity_accuracy": 0.6565,
+      "complexity_macro_f1": 0.5684,
+      "design_emphasis_accuracy": 0.8855,
+      "design_emphasis_macro_f1": 0.7065,
+      "task_intent_accuracy": 0.8092,
+      "task_intent_macro_f1": 0.6083
+    },
+    "v3_m4_indep_36": {
+      "n": 36,
+      "primary_scope_accuracy": 0.5556,
+      "primary_scope_macro_precision": 0.8148,
+      "primary_scope_macro_recall": 0.5556,
+      "primary_scope_macro_f1": 0.5476,
+      "primary_scope_labels": [
+        "backend",
+        "design_only",
+        "frontend",
+        "full_stack",
+        "security_only",
+        "unclear"
+      ],
+      "primary_scope_confusion_matrix": [
+        [
+          6,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          3,
+          2,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          5,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          1,
+          2,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          3,
+          0
+        ],
+        [
+          4,
+          0,
+          1,
+          0,
+          0,
+          1
+        ]
+      ],
+      "primary_scope_per_class": {
+        "backend": {
+          "precision": 0.3333,
+          "recall": 1.0,
+          "f1-score": 0.5,
+          "support": 6.0
+        },
+        "design_only": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6667,
+          "support": 6.0
+        },
+        "frontend": {
+          "precision": 0.5556,
+          "recall": 0.8333,
+          "f1-score": 0.6667,
+          "support": 6.0
+        },
+        "full_stack": {
+          "precision": 1.0,
+          "recall": 0.3333,
+          "f1-score": 0.5,
+          "support": 6.0
+        },
+        "security_only": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6667,
+          "support": 6.0
+        },
+        "unclear": {
+          "precision": 1.0,
+          "recall": 0.1667,
+          "f1-score": 0.2857,
+          "support": 6.0
+        }
+      },
+      "requirement_f1": {
+        "frontend_required": 0.7692,
+        "backend_required": 0.6286,
+        "database_required": 0.7273,
+        "api_required": 0.8,
+        "authentication_required": 0.4706,
+        "external_integration_required": 0.2857
+      },
+      "requirement_details": {
+        "frontend_required": {
+          "precision": 0.7143,
+          "recall": 0.8333,
+          "f1": 0.7692,
+          "support": 12
+        },
+        "backend_required": {
+          "precision": 0.4783,
+          "recall": 0.9167,
+          "f1": 0.6286,
+          "support": 12
+        },
+        "database_required": {
+          "precision": 0.6154,
+          "recall": 0.8889,
+          "f1": 0.7273,
+          "support": 9
+        },
+        "api_required": {
+          "precision": 0.8,
+          "recall": 0.8,
+          "f1": 0.8,
+          "support": 10
+        },
+        "authentication_required": {
+          "precision": 0.3077,
+          "recall": 1.0,
+          "f1": 0.4706,
+          "support": 4
+        },
+        "external_integration_required": {
+          "precision": 0.1667,
+          "recall": 1.0,
+          "f1": 0.2857,
+          "support": 2
+        }
+      },
+      "mean_requirement_f1": 0.6136,
+      "complexity_accuracy": 0.4167,
+      "complexity_macro_f1": 0.3878,
+      "design_emphasis_accuracy": 0.75,
+      "design_emphasis_macro_f1": 0.6171,
+      "task_intent_accuracy": 0.6111,
+      "task_intent_macro_f1": 0.4011
+    }
+  },
+  "inference_latency_ms_per_prompt": 3.6384,
+  "artifact_bundle_size_mb": 7.616,
+  "artifact_hashes": {
+    "feature_pipeline.joblib": "5b717d26ee64aad5b0cf093a5f87d02c153a5d8cdeee72e6457dcca95deecd4f",
+    "primary_scope_model.joblib": "370ce594d85a31c5aaddd083fe45e700ff3f40688a8758d1120bb49ed0dc9431",
+    "requirement_models.joblib": "90dea462f7abaa7d35714970595498cf5f973505e8317f1c88ce78fdf8da4104",
+    "secondary_models.joblib": "129f70553499e826e06d2960f03a859a93c058f1803ea000932d00cd5f9dcb87"
+  }
+}

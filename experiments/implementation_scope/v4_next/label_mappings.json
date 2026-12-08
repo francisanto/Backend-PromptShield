@@ -1,0 +1,44 @@
+{
+  "primary_scope": [
+    "backend",
+    "design_only",
+    "frontend",
+    "full_stack",
+    "security_only",
+    "unclear"
+  ],
+  "requirements": [
+    "frontend_required",
+    "backend_required",
+    "database_required",
+    "api_required",
+    "authentication_required",
+    "external_integration_required"
+  ],
+  "secondary": {
+    "complexity": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "design_emphasis": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "task_intent": [
+      "audit",
+      "create",
+      "debug",
+      "explain",
+      "modify",
+      "optimize"
+    ]
+  },
+  "incoming_mappings": {
+    "auth_required": "authentication_required",
+    "fix": "debug",
+    "review": "audit",
+    "unclear_intent": "masked"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "experiment_id": "implementation_scope_v4_next",
+  "feature_config": {
+    "word_tfidf": [
+      1,
+      2,
+      10000
+    ],
+    "char_wb_tfidf": [
+      3,
+      5,
+      15000
+    ],
+    "min_df": 2
+  },
+  "random_state": 42,
+  "validation_split": "data/splits/val.csv (129) + incoming_scope_val.csv (50)"
+}
