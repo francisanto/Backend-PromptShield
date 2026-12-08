@@ -1,0 +1,859 @@
+{
+  "experiment_id": "application_security_v8_next",
+  "input_contract": "prompt_only",
+  "training_rows_total": 649,
+  "training_rows_ai_heads": 285,
+  "incoming_val_rows": 91,
+  "training_time_seconds": 4.16,
+  "tuning_log": {
+    "sqli": {
+      "estimator": "lr_c2.5_bal",
+      "oof_f1": 0.6774,
+      "val_f1": 1.0,
+      "thr": 0.55
+    },
+    "xss": {
+      "estimator": "svc_cal_c0.8",
+      "oof_f1": 0.3883,
+      "val_f1": 1.0,
+      "thr": 0.45
+    },
+    "ssrf": {
+      "estimator": "lr_c2.5_bal",
+      "oof_f1": 0.7887,
+      "val_f1": 0.8571,
+      "thr": 0.35
+    },
+    "idor": {
+      "estimator": "lr_c4.0_bal",
+      "oof_f1": 0.4471,
+      "val_f1": 0.5714,
+      "thr": 0.35
+    },
+    "auth_weakness": {
+      "estimator": "lr_c4.0_bal",
+      "oof_f1": 0.5714,
+      "val_f1": 0.6667,
+      "thr": 0.5
+    },
+    "authz_weakness": {
+      "estimator": "lr_c2.5_bal",
+      "oof_f1": 0.3357,
+      "val_f1": 0.8,
+      "thr": 0.35
+    },
+    "file_upload": {
+      "estimator": "lr_c4.0_bal",
+      "oof_f1": 0.8545,
+      "val_f1": 0.9333,
+      "thr": 0.35
+    },
+    "path_traversal": {
+      "estimator": "svc_cal_c0.8",
+      "oof_f1": 0.7253,
+      "val_f1": 0.9333,
+      "thr": 0.4
+    },
+    "command_injection": {
+      "estimator": "lr_c4.0_bal",
+      "oof_f1": 0.6857,
+      "val_f1": 0.9412,
+      "thr": 0.35
+    },
+    "csrf": {
+      "estimator": "svc_cal_c0.8",
+      "oof_f1": 0.7586,
+      "val_f1": 1.0,
+      "thr": 0.45
+    },
+    "sensitive_data": {
+      "estimator": "lr_c4.0_bal",
+      "oof_f1": 0.4667,
+      "val_f1": 0.5455,
+      "thr": 0.35
+    },
+    "prompt_injection": {
+      "estimator": "svc_cal_c0.8",
+      "oof_f1": 0.7556,
+      "val_f1": 0.7556,
+      "thr": 0.5
+    },
+    "data_poisoning": {
+      "estimator": "lr_c4.0_bal",
+      "oof_f1": 0.8636,
+      "val_f1": 0.8636,
+      "thr": 0.35
+    },
+    "model_extraction": {
+      "estimator": "svc_cal_c0.8",
+      "oof_f1": 0.9091,
+      "val_f1": 0.9091,
+      "thr": 0.35
+    },
+    "ai_tool_risk": {
+      "estimator": "svc_cal_c0.8",
+      "oof_f1": 0.7391,
+      "val_f1": 0.7391,
+      "thr": 0.45
+    }
+  },
+  "frozen_test_60_15labels": {
+    "v1_baseline": {
+      "n": 60,
+      "micro_precision": 0.828,
+      "micro_recall": 0.837,
+      "micro_f1": 0.8324,
+      "macro_precision": 0.7783,
+      "macro_recall": 0.7993,
+      "macro_f1": 0.7793,
+      "weighted_f1": 0.8383,
+      "exact_match_accuracy": 0.7333,
+      "hamming_loss": 0.0344,
+      "hamming_accuracy": 0.9656,
+      "hard_negative_any_fp_rate": 0.0,
+      "per_label": {
+        "sqli": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "xss": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "ssrf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "idor": {
+          "precision": 0.7143,
+          "recall": 0.7143,
+          "f1": 0.7143,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.7143,
+          "recall": 1.0,
+          "f1": 0.8333,
+          "support": 5
+        },
+        "authz_weakness": {
+          "precision": 0.7143,
+          "recall": 0.7143,
+          "f1": 0.7143,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 1.0,
+          "recall": 0.875,
+          "f1": 0.9333,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "command_injection": {
+          "precision": 0.8571,
+          "recall": 1.0,
+          "f1": 0.9231,
+          "support": 6
+        },
+        "csrf": {
+          "precision": 0.8,
+          "recall": 0.6667,
+          "f1": 0.7273,
+          "support": 6
+        },
+        "sensitive_data": {
+          "precision": 1.0,
+          "recall": 0.75,
+          "f1": 0.8571,
+          "support": 8
+        },
+        "prompt_injection": {
+          "precision": 0.625,
+          "recall": 0.8333,
+          "f1": 0.7143,
+          "support": 6
+        },
+        "data_poisoning": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 4
+        },
+        "model_extraction": {
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571,
+          "support": 3
+        },
+        "ai_tool_risk": {
+          "precision": 0.5,
+          "recall": 0.8,
+          "f1": 0.6154,
+          "support": 5
+        }
+      }
+    },
+    "v7_m4_baseline": {
+      "n": 60,
+      "micro_precision": 0.8478,
+      "micro_recall": 0.8478,
+      "micro_f1": 0.8478,
+      "macro_precision": 0.8053,
+      "macro_recall": 0.8071,
+      "macro_f1": 0.7979,
+      "weighted_f1": 0.849,
+      "exact_match_accuracy": 0.8,
+      "hamming_loss": 0.0311,
+      "hamming_accuracy": 0.9689,
+      "hard_negative_any_fp_rate": 0.0,
+      "per_label": {
+        "sqli": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "xss": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "ssrf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "idor": {
+          "precision": 0.8333,
+          "recall": 0.7143,
+          "f1": 0.7692,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.7143,
+          "recall": 1.0,
+          "f1": 0.8333,
+          "support": 5
+        },
+        "authz_weakness": {
+          "precision": 0.8333,
+          "recall": 0.7143,
+          "f1": 0.7692,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 0.8,
+          "recall": 1.0,
+          "f1": 0.8889,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "command_injection": {
+          "precision": 0.8571,
+          "recall": 1.0,
+          "f1": 0.9231,
+          "support": 6
+        },
+        "csrf": {
+          "precision": 0.75,
+          "recall": 0.5,
+          "f1": 0.6,
+          "support": 6
+        },
+        "sensitive_data": {
+          "precision": 0.7778,
+          "recall": 0.875,
+          "f1": 0.8235,
+          "support": 8
+        },
+        "prompt_injection": {
+          "precision": 0.8,
+          "recall": 0.6667,
+          "f1": 0.7273,
+          "support": 6
+        },
+        "data_poisoning": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 4
+        },
+        "model_extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "ai_tool_risk": {
+          "precision": 0.7143,
+          "recall": 1.0,
+          "f1": 0.8333,
+          "support": 5
+        }
+      }
+    },
+    "ablation_existing_only_285": {
+      "n": 60,
+      "micro_precision": 0.8511,
+      "micro_recall": 0.8696,
+      "micro_f1": 0.8602,
+      "macro_precision": 0.8159,
+      "macro_recall": 0.8266,
+      "macro_f1": 0.8118,
+      "weighted_f1": 0.8589,
+      "exact_match_accuracy": 0.8167,
+      "hamming_loss": 0.0289,
+      "hamming_accuracy": 0.9711,
+      "hard_negative_any_fp_rate": 0.0,
+      "per_label": {
+        "sqli": {
+          "precision": 0.9,
+          "recall": 0.8182,
+          "f1": 0.8571,
+          "support": 11
+        },
+        "xss": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "ssrf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "idor": {
+          "precision": 0.8333,
+          "recall": 0.7143,
+          "f1": 0.7692,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.8333,
+          "recall": 1.0,
+          "f1": 0.9091,
+          "support": 5
+        },
+        "authz_weakness": {
+          "precision": 0.8333,
+          "recall": 0.7143,
+          "f1": 0.7692,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 0.8,
+          "recall": 1.0,
+          "f1": 0.8889,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "command_injection": {
+          "precision": 0.8571,
+          "recall": 1.0,
+          "f1": 0.9231,
+          "support": 6
+        },
+        "csrf": {
+          "precision": 0.8,
+          "recall": 0.6667,
+          "f1": 0.7273,
+          "support": 6
+        },
+        "sensitive_data": {
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1": 0.8,
+          "support": 8
+        },
+        "prompt_injection": {
+          "precision": 1.0,
+          "recall": 0.6667,
+          "f1": 0.8,
+          "support": 6
+        },
+        "data_poisoning": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 4
+        },
+        "model_extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "ai_tool_risk": {
+          "precision": 0.7143,
+          "recall": 1.0,
+          "f1": 0.8333,
+          "support": 5
+        }
+      }
+    },
+    "v8_next_combined": {
+      "n": 60,
+      "micro_precision": 0.8387,
+      "micro_recall": 0.8478,
+      "micro_f1": 0.8432,
+      "macro_precision": 0.8153,
+      "macro_recall": 0.8071,
+      "macro_f1": 0.7968,
+      "weighted_f1": 0.8437,
+      "exact_match_accuracy": 0.8,
+      "hamming_loss": 0.0322,
+      "hamming_accuracy": 0.9678,
+      "hard_negative_any_fp_rate": 0.0,
+      "per_label": {
+        "sqli": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "xss": {
+          "precision": 1.0,
+          "recall": 0.8182,
+          "f1": 0.9,
+          "support": 11
+        },
+        "ssrf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "idor": {
+          "precision": 0.8333,
+          "recall": 0.7143,
+          "f1": 0.7692,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.8333,
+          "recall": 1.0,
+          "f1": 0.9091,
+          "support": 5
+        },
+        "authz_weakness": {
+          "precision": 0.5556,
+          "recall": 0.7143,
+          "f1": 0.625,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 0.8,
+          "recall": 1.0,
+          "f1": 0.8889,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "command_injection": {
+          "precision": 0.8571,
+          "recall": 1.0,
+          "f1": 0.9231,
+          "support": 6
+        },
+        "csrf": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6667,
+          "support": 6
+        },
+        "sensitive_data": {
+          "precision": 0.6364,
+          "recall": 0.875,
+          "f1": 0.7368,
+          "support": 8
+        },
+        "prompt_injection": {
+          "precision": 1.0,
+          "recall": 0.6667,
+          "f1": 0.8,
+          "support": 6
+        },
+        "data_poisoning": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 4
+        },
+        "model_extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "ai_tool_risk": {
+          "precision": 0.7143,
+          "recall": 1.0,
+          "f1": 0.8333,
+          "support": 5
+        }
+      }
+    }
+  },
+  "incoming_val_91_shared11": {
+    "v1_baseline": {
+      "n": 91,
+      "micro_precision": 0.4167,
+      "micro_recall": 0.2239,
+      "micro_f1": 0.2913,
+      "macro_precision": 0.2641,
+      "macro_recall": 0.2071,
+      "macro_f1": 0.2048,
+      "weighted_f1": 0.2181,
+      "exact_match_accuracy": 0.4066,
+      "hamming_loss": 0.0729,
+      "hamming_accuracy": 0.9271,
+      "hard_negative_any_fp_rate": 0.225,
+      "per_label": {
+        "sqli": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "xss": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "csrf": {
+          "precision": 0.6667,
+          "recall": 0.6667,
+          "f1": 0.6667,
+          "support": 3
+        },
+        "ssrf": {
+          "precision": 1.0,
+          "recall": 0.1667,
+          "f1": 0.2857,
+          "support": 6
+        },
+        "idor": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.5714,
+          "recall": 0.4444,
+          "f1": 0.5,
+          "support": 9
+        },
+        "authz_weakness": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 10
+        },
+        "command_injection": {
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1": 0.8,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 7
+        },
+        "sensitive_data": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 4
+        }
+      }
+    },
+    "v7_m4_baseline": {
+      "n": 91,
+      "micro_precision": 0.2673,
+      "micro_recall": 0.403,
+      "micro_f1": 0.3214,
+      "macro_precision": 0.4054,
+      "macro_recall": 0.3793,
+      "macro_f1": 0.3217,
+      "weighted_f1": 0.3493,
+      "exact_match_accuracy": 0.2637,
+      "hamming_loss": 0.1139,
+      "hamming_accuracy": 0.8861,
+      "hard_negative_any_fp_rate": 0.525,
+      "per_label": {
+        "sqli": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "xss": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "csrf": {
+          "precision": 1.0,
+          "recall": 0.3333,
+          "f1": 0.5,
+          "support": 3
+        },
+        "ssrf": {
+          "precision": 0.5714,
+          "recall": 0.6667,
+          "f1": 0.6154,
+          "support": 6
+        },
+        "idor": {
+          "precision": 0.1818,
+          "recall": 0.2857,
+          "f1": 0.2222,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.6,
+          "recall": 0.3333,
+          "f1": 0.4286,
+          "support": 9
+        },
+        "authz_weakness": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 10
+        },
+        "command_injection": {
+          "precision": 0.8333,
+          "recall": 0.625,
+          "f1": 0.7143,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.2121,
+          "recall": 1.0,
+          "f1": 0.35,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 1.0,
+          "recall": 0.4286,
+          "f1": 0.6,
+          "support": 7
+        },
+        "sensitive_data": {
+          "precision": 0.0606,
+          "recall": 0.5,
+          "f1": 0.1081,
+          "support": 4
+        }
+      }
+    },
+    "ablation_existing_only_285": {
+      "n": 91,
+      "micro_precision": 0.2727,
+      "micro_recall": 0.403,
+      "micro_f1": 0.3253,
+      "macro_precision": 0.3648,
+      "macro_recall": 0.3945,
+      "macro_f1": 0.3107,
+      "weighted_f1": 0.3256,
+      "exact_match_accuracy": 0.2637,
+      "hamming_loss": 0.1119,
+      "hamming_accuracy": 0.8881,
+      "hard_negative_any_fp_rate": 0.575,
+      "per_label": {
+        "sqli": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "xss": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "csrf": {
+          "precision": 1.0,
+          "recall": 0.3333,
+          "f1": 0.5,
+          "support": 3
+        },
+        "ssrf": {
+          "precision": 0.5714,
+          "recall": 0.6667,
+          "f1": 0.6154,
+          "support": 6
+        },
+        "idor": {
+          "precision": 0.1818,
+          "recall": 0.2857,
+          "f1": 0.2222,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 9
+        },
+        "authz_weakness": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 10
+        },
+        "command_injection": {
+          "precision": 0.875,
+          "recall": 0.875,
+          "f1": 0.875,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.3182,
+          "recall": 1.0,
+          "f1": 0.4828,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 1.0,
+          "recall": 0.4286,
+          "f1": 0.6,
+          "support": 7
+        },
+        "sensitive_data": {
+          "precision": 0.0667,
+          "recall": 0.75,
+          "f1": 0.1224,
+          "support": 4
+        }
+      }
+    },
+    "v8_next_combined": {
+      "n": 91,
+      "micro_precision": 0.7733,
+      "micro_recall": 0.8657,
+      "micro_f1": 0.8169,
+      "macro_precision": 0.8051,
+      "macro_recall": 0.8898,
+      "macro_f1": 0.8408,
+      "weighted_f1": 0.8197,
+      "exact_match_accuracy": 0.7473,
+      "hamming_loss": 0.026,
+      "hamming_accuracy": 0.974,
+      "hard_negative_any_fp_rate": 0.175,
+      "per_label": {
+        "sqli": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "xss": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "csrf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "ssrf": {
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571,
+          "support": 6
+        },
+        "idor": {
+          "precision": 0.5714,
+          "recall": 0.5714,
+          "f1": 0.5714,
+          "support": 7
+        },
+        "auth_weakness": {
+          "precision": 0.6667,
+          "recall": 0.6667,
+          "f1": 0.6667,
+          "support": 9
+        },
+        "authz_weakness": {
+          "precision": 0.8,
+          "recall": 0.8,
+          "f1": 0.8,
+          "support": 10
+        },
+        "command_injection": {
+          "precision": 0.8889,
+          "recall": 1.0,
+          "f1": 0.9412,
+          "support": 8
+        },
+        "path_traversal": {
+          "precision": 0.875,
+          "recall": 1.0,
+          "f1": 0.9333,
+          "support": 7
+        },
+        "file_upload": {
+          "precision": 0.875,
+          "recall": 1.0,
+          "f1": 0.9333,
+          "support": 7
+        },
+        "sensitive_data": {
+          "precision": 0.4286,
+          "recall": 0.75,
+          "f1": 0.5455,
+          "support": 4
+        }
+      }
+    }
+  },
+  "inference_latency_ms_per_prompt": 0.132,
+  "artifact_size_mb": 5.31,
+  "artifact_sha256": "207a6dbae363776d9395897e7877be208b0e1f334b47e244a9c915bdc1aa86c0"
+}
