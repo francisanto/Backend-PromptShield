@@ -264,6 +264,208 @@
         "tags": ["experimental", "appsec"]
       },
       "provenance_notes": "Preserved untracked artifact with no committed training script and runtime feature-contract mismatch; NOT promoted."
+    },
+    {
+      "model_id": "prompt-security-v2",
+      "display_name": "Prompt Security Classifier v2 (Calibrated LinearSVC Candidate)",
+      "task_type": "binary_text_classification",
+      "runtime_status": "experimental_selectable",
+      "version": "2.2.0-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/prompt_security/v2_m4/model.pkl",
+      "size_bytes": 2168019,
+      "sha256": "77be50c6b564e7f39b961a2cb72004ec7ab0bb3fc55e496828d8e453935acee4",
+      "classes": ["benign", "malicious"],
+      "label_mapping": {"0": "benign", "1": "malicious"},
+      "decision_thresholds": {"malicious": 0.55},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["mpdd_clean", "prompt_security_splits_train", "prompt_security_splits_val"],
+      "training_script": "experiments/prompt_security/v2_m4/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/prompt_security/v2_m4/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "prompt-security-v2",
+        "license": "mit",
+        "tags": ["security", "prompt-injection", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable experimental candidate (linsvc_cal_union, threshold=0.55). Trained on staged MPDD+clean prompt security splits; preserved non-default pending technical independent benchmark."
+    },
+    {
+      "model_id": "task-classifier-v5",
+      "display_name": "Task Domain Classifier v5 (Experimental Candidate)",
+      "task_type": "multiclass_text_classification",
+      "runtime_status": "experimental_selectable",
+      "version": "5.0.0-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/task_classification/v5_m4/model.pkl",
+      "size_bytes": 2479413,
+      "sha256": "4a2f423e6954ab011ee6077891ecf470a84ba7641ee0d0b705c3cd37336677a0",
+      "classes": [
+        "code_generation", "creative_and_writing", "data_analysis",
+        "general_instruction", "reasoning_and_math", "security_analysis"
+      ],
+      "decision_thresholds": {"low_confidence": 0.35, "marginal_confidence": 0.5},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["task_classifier_staged_train", "task_classifier_independent_eval_180"],
+      "training_script": "experiments/task_classification/v5_m4/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/task_classification/v5_m4/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "task-classifier-v5",
+        "license": "mit",
+        "tags": ["nlp", "task-classification", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable experimental candidate (lr_union_c3__w_orig_boost) selectable via --task-version v5 / task_version='v5'; NOT production default."
+    },
+    {
+      "model_id": "implementation-scope-v4",
+      "display_name": "Implementation Scope Multi-Head Predictor v4 (Next Candidate)",
+      "task_type": "multihead_architectural_prediction",
+      "runtime_status": "experimental_selectable",
+      "version": "v4.0-next-candidate",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/implementation_scope/v4_next/primary_scope_model.joblib",
+      "component_artifacts": {
+        "feature_pipeline": {
+          "path": "experiments/implementation_scope/v4_next/feature_pipeline.joblib",
+          "size_bytes": 729983,
+          "sha256": "5b717d26ee64aad5b0cf093a5f87d02c153a5d8cdeee72e6457dcca95deecd4f"
+        },
+        "primary_scope_model": {
+          "path": "experiments/implementation_scope/v4_next/primary_scope_model.joblib",
+          "size_bytes": 2967158,
+          "sha256": "370ce594d85a31c5aaddd083fe45e700ff3f40688a8758d1120bb49ed0dc9431"
+        },
+        "requirement_models": {
+          "path": "experiments/implementation_scope/v4_next/requirement_models.joblib",
+          "size_bytes": 1320977,
+          "sha256": "90dea462f7abaa7d35714970595498cf5f973505e8317f1c88ce78fdf8da4104"
+        },
+        "secondary_models": {
+          "path": "experiments/implementation_scope/v4_next/secondary_models.joblib",
+          "size_bytes": 2967482,
+          "sha256": "129f70553499e826e06d2960f03a859a93c058f1803ea000932d00cd5f9dcb87"
+        },
+        "metadata_file": {
+          "path": "experiments/implementation_scope/v4_next/model_metadata.json",
+          "size_bytes": 2431,
+          "sha256": "cd83837f78045958d595e13546a0d3afd950bc9993bdce25db84acb4052173aa"
+        }
+      },
+      "decision_thresholds": {
+        "frontend_required": 0.45,
+        "backend_required": 0.45,
+        "database_required": 0.35,
+        "api_required": 0.35,
+        "authentication_required": 0.3,
+        "external_integration_required": 0.3
+      },
+      "classes": ["backend", "design_only", "frontend", "full_stack", "security_only", "unclear"],
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["implementation_scope_splits_train", "implementation_scope_expansion_01", "auth_integration_clean"],
+      "training_script": "experiments/implementation_scope/v4_next/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/implementation_scope/v4_next/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "implementation-scope-v4",
+        "license": "mit",
+        "tags": ["architecture-scope", "multi-head", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable experimental Scope v4 candidate with 25,000-feature TF-IDF pipeline and per-head requirement thresholds; supports independent head routing while keeping v1 as default."
+    },
+    {
+      "model_id": "complexity-v4",
+      "display_name": "3-Tier Prompt Complexity Classifier v4 (Next Candidate)",
+      "task_type": "multiclass_text_classification",
+      "runtime_status": "experimental_selectable",
+      "version": "4.0.0-next-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/complexity/v4_next/model.pkl",
+      "size_bytes": 2944049,
+      "sha256": "4eb29369914801b086b76699ff0bc9e5c92487f994d5f090fce014a4b516ff09",
+      "classes": ["high", "low", "medium"],
+      "decision_thresholds": {"argmax": true},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["implementation_scope_splits_train", "prompt_complexity_expansion_01"],
+      "training_script": "experiments/complexity/v4_next/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/complexity/v4_next/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "complexity-v4",
+        "license": "mit",
+        "tags": ["prompt-complexity", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable 3-tier complexity candidate (low/medium/high); review candidates excluded during training."
+    },
+    {
+      "model_id": "application-security-v7",
+      "display_name": "Application Risk Multi-Label Classifier v7 (M4 Candidate)",
+      "task_type": "multilabel_text_classification",
+      "runtime_status": "experimental_selectable",
+      "version": "7.0.0-m4-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/application_security/v7_m4/model.pkl",
+      "size_bytes": 992668,
+      "sha256": "043199f95633a667d0ba1b840d66214a26cc48e7fb72994649591b676759df20",
+      "classes": [
+        "sqli", "xss", "ssrf", "idor", "auth_weakness", "authz_weakness",
+        "file_upload", "path_traversal", "command_injection", "csrf",
+        "sensitive_data", "prompt_injection", "data_poisoning",
+        "model_extraction", "ai_tool_risk"
+      ],
+      "decision_thresholds": {
+        "sqli": 0.5, "xss": 0.5, "ssrf": 0.35, "idor": 0.35, "auth_weakness": 0.4,
+        "authz_weakness": 0.55, "file_upload": 0.4, "path_traversal": 0.35,
+        "command_injection": 0.55, "csrf": 0.5, "sensitive_data": 0.45,
+        "prompt_injection": 0.55, "data_poisoning": 0.35, "model_extraction": 0.5,
+        "ai_tool_risk": 0.55
+      },
+      "input_schema": {"prompt": "string", "input_contract": "prompt_only"},
+      "dataset_refs": ["application_security_risk_dataset", "application_security_splits_train"],
+      "training_script": "experiments/application_security/v7_m4/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/application_security/v7_m4/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "application-security-v7",
+        "license": "mit",
+        "tags": ["appsec", "owasp", "multilabel", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable M4 candidate stored as {pipeline, thresholds, risk_labels} with prompt_only input contract; NOT production default."
+    },
+    {
+      "model_id": "application-security-v8",
+      "display_name": "Application Risk Multi-Label Classifier v8 (Next Candidate)",
+      "task_type": "multilabel_text_classification",
+      "runtime_status": "experimental_selectable",
+      "version": "8.0.0-next-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/application_security/v8_next/model.pkl",
+      "size_bytes": 5567806,
+      "sha256": "207a6dbae363776d9395897e7877be208b0e1f334b47e244a9c915bdc1aa86c0",
+      "classes": [
+        "sqli", "xss", "ssrf", "idor", "auth_weakness", "authz_weakness",
+        "file_upload", "path_traversal", "command_injection", "csrf",
+        "sensitive_data", "prompt_injection", "data_poisoning",
+        "model_extraction", "ai_tool_risk"
+      ],
+      "decision_thresholds": {
+        "sqli": 0.55, "xss": 0.45, "ssrf": 0.35, "idor": 0.35, "auth_weakness": 0.5,
+        "authz_weakness": 0.35, "file_upload": 0.35, "path_traversal": 0.4,
+        "command_injection": 0.35, "csrf": 0.45, "sensitive_data": 0.35,
+        "prompt_injection": 0.5, "data_poisoning": 0.35, "model_extraction": 0.35,
+        "ai_tool_risk": 0.45
+      },
+      "input_schema": {"prompt": "string", "input_contract": "prompt_only"},
+      "dataset_refs": ["application_security_splits_train", "application_security_expansion_01"],
+      "training_script": "experiments/application_security/v8_next/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/application_security/v8_next/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "application-security-v8",
+        "license": "mit",
+        "tags": ["appsec", "owasp", "multilabel", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable Next candidate stored as {feat_pipe, label_models, thresholds, risk_labels} with masked AI label training; NOT production default."
     }
   ]
 }
