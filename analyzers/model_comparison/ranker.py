@@ -624,6 +624,42 @@ APP_BUILDER_PRESET_WEIGHTS: Dict[str, Dict[str, float]] = {
 }
 
 
+_PRODUCT_PRESET_ALIASES: Dict[str, Dict[str, str]] = {
+    "ide_assistant": {
+        "balanced": "balanced",
+        "agentic_power": "agentic_power",
+        "ecosystem_integration": "ecosystem_integration",
+        "privacy_enterprise": "privacy_enterprise",
+        "privacy_focused": "privacy_enterprise",
+        "cost_optimized": "balanced",
+        "quality_optimized": "agentic_power",
+        "long_context": "agentic_power",
+    },
+    "app_builder": {
+        "balanced": "balanced",
+        "full_stack": "full_stack",
+        "frontend_ui": "frontend_ui",
+        "code_ownership": "code_ownership",
+        "cost_optimized": "balanced",
+        "quality_optimized": "full_stack",
+        "long_context": "full_stack",
+    },
+}
+
+
+def resolve_product_preset(category: str, preset: str = "balanced") -> str:
+    """Resolves category-specific or cross-category preset names without silent mismatches."""
+    norm = (preset or "balanced").strip().lower()
+    catalog = IDE_PRESET_WEIGHTS if category == "ide_assistant" else APP_BUILDER_PRESET_WEIGHTS
+    if norm in catalog:
+        return norm
+    aliases = _PRODUCT_PRESET_ALIASES.get(category, {})
+    if norm in aliases and aliases[norm] in catalog:
+        return aliases[norm]
+    supported = ", ".join(sorted(list(catalog.keys()) + list(aliases.keys())))
+    raise ValueError(f"Unsupported ranking preset '{preset}' for category '{category}'. Supported: {supported}")
+
+
 def validate_and_normalize_product_weights(
     weights: Optional[Dict[str, float]],
     category: str,
@@ -631,7 +667,8 @@ def validate_and_normalize_product_weights(
 ) -> Dict[str, float]:
     """Validates and normalizes weights for IDEs or App Builders."""
     catalog = IDE_PRESET_WEIGHTS if category == "ide_assistant" else APP_BUILDER_PRESET_WEIGHTS
-    default_w = catalog.get(preset, catalog["balanced"])
+    resolved_preset = resolve_product_preset(category, preset)
+    default_w = catalog[resolved_preset]
 
     if not weights:
         return dict(default_w)

@@ -114,6 +114,7 @@ def get_suitability_breakdown(
     task_result: Optional[TaskClassificationResult] = None,
     weights: Optional[Dict[str, float]] = None,
     scope_context: Optional[Any] = None,
+    input_token_count: Optional[int] = None,
 ) -> SuitabilityBreakdown:
     """
     Computes component sub-scores and returns a detailed SuitabilityBreakdown.
@@ -151,12 +152,13 @@ def get_suitability_breakdown(
         )
     )
 
-    if predicted_task in capabilities or (is_coding_domain and "code_generation" in capabilities):
+    coding_caps = {"code_generation", "agentic_coding"}
+    if predicted_task in capabilities or (is_coding_domain and bool(coding_caps & capabilities)):
         task_score = 0.88 + (0.12 * min(1.0, task_confidence))
     elif task_result and any(c in capabilities for c in task_result.top_categories):
         # Confidence-aware fallback: if classifier is uncertain, give partial credit to top-2 classes
         task_score = 0.80
-    elif "general_instruction" in capabilities:
+    elif "general_instruction" in capabilities or is_coding_domain:
         task_score = 0.70
     else:
         task_score = 0.55
@@ -179,7 +181,7 @@ def get_suitability_breakdown(
     if is_coding_task:
         if tier_entry is not None:
             code_score = tier_entry[0]
-        elif "code_generation" in capabilities:
+        elif bool({"code_generation", "agentic_coding"} & capabilities):
             code_score = 0.85
         else:
             code_score = 0.70
@@ -218,8 +220,9 @@ def get_suitability_breakdown(
     else:
         complexity_fit = 0.90 if is_flagship else 0.85
 
-    # 4. Context Headroom Score
-    total_tokens = features.word_count * 1.35 + features.estimated_output_tokens
+    # 4. Context Headroom Score (prefer exact/adapter token count when available)
+    effective_input_tokens = float(input_token_count) if (input_token_count is not None and input_token_count >= 0) else (features.word_count * 1.35)
+    total_tokens = effective_input_tokens + features.estimated_output_tokens
     utilization_ratio = total_tokens / max(1, model.context_window_tokens)
     if utilization_ratio > 0.90:
         context_score = 0.20  # Risk of context overflow
@@ -266,6 +269,7 @@ def calculate_suitability(
     task_result: Optional[TaskClassificationResult] = None,
     weights: Optional[Dict[str, float]] = None,
     scope_context: Optional[Any] = None,
+    input_token_count: Optional[int] = None,
 ) -> float:
     """
     Computes a multi-factor suitability score in [0.0, 1.0].
@@ -279,5 +283,6 @@ def calculate_suitability(
         task_result=task_result,
         weights=weights,
         scope_context=scope_context,
+        input_token_count=input_token_count,
     )
     return breakdown.final_suitability_score
