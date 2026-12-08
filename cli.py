@@ -1063,8 +1063,11 @@ def cli_compare_foundation_models(
         ]
         if excluded_models:
             for m in excluded_models:
-                note = (m.deprecation_notes or "").strip() or m.lifecycle_status.value.upper()
-                print(f"  • {m.model_id:<30} {m.lifecycle_status.value.upper()}: {note}")
+                repl = f" -> superseded by {m.replacement_model_id}" if m.replacement_model_id else ""
+                eff = m.retirement_date or m.deprecation_date
+                when = f" (effective {eff})" if eff else ""
+                note = f"{m.lifecycle_status.value.upper()}{repl}{when}"
+                print(f"  • {m.model_id:<30} {note}")
         else:
             print("  • No preview, deprecated, or retired models in registry.")
         print("  Policy: Default rankings strictly exclude unverified, preview, deprecated, and retired models.")
@@ -2336,7 +2339,10 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         )
         reports: Dict[str, Any] = {}
         for cat in categories:
-            resolved_preset = resolve_product_preset(args.preset, category=cat.value)
+            if cat == ProductCategory.FOUNDATION_MODEL:
+                resolved_preset = RankingPreset(args.preset).value
+            else:
+                resolved_preset = resolve_product_preset(category=cat.value, preset=args.preset)
             rep = comparison_engine.compare_prompt(
                 prompt=prompt,
                 category=cat,
