@@ -1,0 +1,17 @@
+{
+  "experiment_id": "complexity_v4_next",
+  "feature_config": {
+    "word_tfidf": [
+      1,
+      2,
+      12000
+    ],
+    "char_wb_tfidf": [
+      3,
+      5,
+      15000
+    ]
+  },
+  "random_state": 42,
+  "validation_split": "data/splits/val.csv (129) + incoming_complexity_val.csv (60)"
+}
