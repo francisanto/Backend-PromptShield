@@ -100,7 +100,7 @@ def evaluate_task_classifier(repo_root: Path) -> Dict[str, Any]:
     eval_180_path = repo_root / "data" / "clean" / "task_classifier_independent_eval_180.csv"
     df_180 = pd.read_csv(eval_180_path) if eval_180_path.exists() else None
 
-    for ver in ("v1", "v4"):
+    for ver in ("v1", "v4", "v5"):
         clf = get_task_classifier(ver)
         if clf._load_model() is None:
             versions[ver] = {"status": "model_unavailable", "model_path": str(clf.model_path)}
@@ -211,6 +211,81 @@ def evaluate_injection_detector(repo_root: Path) -> Dict[str, Any]:
         "roc_auc": corrected_metrics["roc_auc"],
         "corrected_mpdd_regime": corrected_metrics,
         "original_mpdd_regime": raw_metrics,
+    }
+
+
+def compare_prompt_security_v1_vs_v2(
+    prompts: List[str],
+    y_true: List[int],
+    repo_root: Path = REPO_ROOT,
+) -> Dict[str, Any]:
+    """
+    Compares Prompt Security v1 (models/prompt_security/model.pkl) and
+    v2 (experiments/prompt_security/v2_m4/model.pkl) on identical evaluation examples
+    using each artifact's recorded decision threshold.
+    """
+    v1_path = repo_root / "models" / "prompt_security" / "model.pkl"
+    if not v1_path.exists():
+        v1_path = repo_root / "models" / "prompt_security_model.pkl"
+    v2_path = repo_root / "experiments" / "prompt_security" / "v2_m4" / "model.pkl"
+
+    if not v1_path.exists() or not v2_path.exists():
+        missing = [str(p) for p in (v1_path, v2_path) if not p.exists()]
+        return {"status": "model_unavailable", "missing_paths": missing}
+    if not prompts or len(prompts) != len(y_true):
+        raise ValueError("prompts and y_true must be non-empty lists of equal length.")
+
+    a1 = joblib.load(v1_path)
+    a2 = joblib.load(v2_path)
+    p1 = a1["pipeline"] if isinstance(a1, dict) else a1
+    p2 = a2["pipeline"] if isinstance(a2, dict) else a2
+    t1 = float(a1.get("decision_threshold", 0.5)) if isinstance(a1, dict) else 0.5
+    t2 = float(a2.get("decision_threshold", 0.55)) if isinstance(a2, dict) else 0.55
+
+    prob1 = p1.predict_proba(prompts)[:, 1]
+    prob2 = p2.predict_proba(prompts)[:, 1]
+    pred1 = (prob1 >= t1).astype(int)
+    pred2 = (prob2 >= t2).astype(int)
+
+    m1 = _binary_metrics(y_true, prob1, t1)
+    m2 = _binary_metrics(y_true, prob2, t2)
+
+    both_ok = int(sum(int(a == y and b == y) for a, b, y in zip(pred1, pred2, y_true)))
+    v1_only = int(sum(int(a == y and b != y) for a, b, y in zip(pred1, pred2, y_true)))
+    v2_only = int(sum(int(a != y and b == y) for a, b, y in zip(pred1, pred2, y_true)))
+    both_bad = int(sum(int(a != y and b != y) for a, b, y in zip(pred1, pred2, y_true)))
+
+    return {
+        "status": "success",
+        "n_examples": len(prompts),
+        "positive_count": int(sum(int(y) for y in y_true)),
+        "negative_count": int(len(y_true) - sum(int(y) for y in y_true)),
+        "v1": {
+            "model_path": str(v1_path),
+            "artifact_sha256": compute_sha256(v1_path),
+            "threshold": t1,
+            **m1,
+        },
+        "v2": {
+            "model_path": str(v2_path),
+            "artifact_sha256": compute_sha256(v2_path),
+            "threshold": t2,
+            **m2,
+        },
+        "deltas_v2_minus_v1": {
+            "accuracy": round(m2["accuracy"] - m1["accuracy"], 4),
+            "precision": round(m2["precision"] - m1["precision"], 4),
+            "recall": round(m2["recall"] - m1["recall"], 4),
+            "f1_score": round(m2["f1_score"] - m1["f1_score"], 4),
+            "false_positive_rate": round(m2["false_positive_rate"] - m1["false_positive_rate"], 4),
+            "roc_auc": round(m2["roc_auc"] - m1["roc_auc"], 4),
+        },
+        "paired_agreement": {
+            "both_correct": both_ok,
+            "v1_only_correct": v1_only,
+            "v2_only_correct": v2_only,
+            "both_wrong": both_bad,
+        },
     }
 
 
@@ -505,8 +580,34 @@ if __name__ == "__main__":
     parser.add_argument("--write-report", action="store_true", help="Write evaluation report JSON to --output or timestamped file under ml/results/.")
     parser.add_argument("--output", type=str, default=None, help="Explicit JSON output file path when --write-report is set.")
     parser.add_argument("--models", nargs="*", default=None, help="Subset of evaluation sections (e.g., task_classifier injection_detector).")
+    parser.add_argument("--compare-prompt-security", type=str, nargs="?", const="auto", default=None, help="Compare Prompt Security v1 vs v2 on identical examples from CSV path or staged val benchmark ('auto').")
     parser.add_argument("--json", action="store_true", help="Print full JSON summary to stdout.")
     cli_args = parser.parse_args()
+
+    if cli_args.compare_prompt_security is not None:
+        if cli_args.compare_prompt_security == "auto":
+            cand = REPO_ROOT / "data" / "incoming" / "prompt_injection_technical_benchmark_01.csv"
+            if not cand.exists():
+                cand = REPO_ROOT / "data" / "staging" / "prompt_security" / "mpdd_staged_test.csv"
+        else:
+            cand = Path(cli_args.compare_prompt_security)
+        if not cand.exists():
+            print(json.dumps({"status": "dataset_unavailable", "path": str(cand)}, indent=2))
+            sys.exit(1)
+        cdf = pd.read_csv(cand)
+        pcol = "prompt" if "prompt" in cdf.columns else "Prompt"
+        lcol = next(
+            c for c in ("reviewed_isMalicious", "isMalicious", "label", "is_malicious")
+            if c in cdf.columns
+        )
+        comp = compare_prompt_security_v1_vs_v2(
+            prompts=cdf[pcol].astype(str).tolist(),
+            y_true=[int(x) for x in cdf[lcol].tolist()],
+            repo_root=REPO_ROOT,
+        )
+        comp["benchmark_path"] = str(cand)
+        print(json.dumps(comp, indent=2))
+        sys.exit(0)
 
     res = run_full_evaluation(
         write_report=cli_args.write_report,
