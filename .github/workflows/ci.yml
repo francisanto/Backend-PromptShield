@@ -33,6 +33,7 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_cli.py \
+            tests/test_model_comparison.py \
             tests/test_ui_prompt_understanding.py \
             tests/test_v6_task_integration.py \
             tests/test_m1_regressions.py \
