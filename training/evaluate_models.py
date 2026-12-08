@@ -1,185 +1,518 @@
 #!/usr/bin/env python3
 """
-PromptShield AI — Unified Model & Pipeline Evaluation Harness.
-=============================================================
-Evaluates all trained ML models and decision engines:
-1. Task Classification Model (Multiclass: 6 domains)
-2. Prompt Injection & Malicious Jailbreak Detector (Binary)
-3. Prompt Complexity Scoring Model (4 tiers: simple/moderate/complex/extreme)
-4. Multi-Criteria Ranker & Comparison Engine (WSM & TOPSIS against Golden Benchmark)
+PromptShield AI — Live Artifact & Pipeline Evaluation Harness (Read-Only Default).
+==================================================================================
+Evaluates LIVE serialized model artifacts and deterministic runtime layers
+without retraining or modifying frozen artifacts, datasets, or historical JSONs.
 
-Outputs comprehensive evaluation summary to:
-- Terminal dashboard
-- ml/results/unified_evaluation_summary.json
+Evaluates:
+1. Artifact Registry & SHA-256 Checksum Integrity (models/registry.json)
+2. Task Classification (v1 & v4): Raw ML vs Runtime Hybrid (TASK_DATASET N=48 + 180-eval)
+3. Prompt Injection Detector: Raw MPDD vs Corrected MPDD Regimes + Golden Benchmark (N=30)
+4. Application Risk Classifier: Held-out Multi-Label Per-Class & Macro/Micro F1 + Benchmark
+5. Implementation Scope Predictor (v1 & v2): Primary, 6 Reqs, Complexity, Design, Intent
+   across grouped test.csv (N=131) and independent_eval_dataset.csv (N=36)
+6. Complexity Model Comparison: Standalone 4-tier vs Scope 3-tier head across 3 datasets
+7. Golden Benchmark Suite: Security conformance & offline MCDM ranking stability
 """
 
-import json
-import sys
+import argparse
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
+import io
+import json
 from pathlib import Path
-from typing import Any, Dict, List
+import sys
+from typing import Any, Dict, List, Optional
 
-# Ensure repository root is on sys.path
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    hamming_loss,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import train_test_split
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import joblib
-import pandas as pd
-from sklearn.metrics import accuracy_score, classification_report, f1_score
-
+from analyzers.implementation_scope_predictor import ImplementationScopePredictor, get_scope_predictor
 from analyzers.model_comparison.engine import comparison_engine
-from analyzers.model_comparison.registry import ProductCategory
-from analyzers.model_comparison.ranker import RankingPreset, RankingMethod
-from analyzers.prompt_analyzer import analyze_prompt
+from analyzers.model_comparison.registry import ProductCategory, registry
+from analyzers.model_comparison.task_classifier import get_task_classifier
+from analyzers.model_registry import compute_sha256, verify_all_registry_artifacts
+from analyzers.prompt_analyzer import APP_RISK_LABELS, analyze_prompt
+from training.train_complexity_model import COMPLEXITY_DATASET
+from training.train_prompt_security_model import DECISION_THRESHOLD, prepare_base_dataset
+from training.train_task_classifier import TASK_DATASET
+
+
+def _clf_metrics(y_true: List[Any], y_pred: List[Any], labels: Optional[List[Any]] = None) -> Dict[str, Any]:
+    acc = float(accuracy_score(y_true, y_pred))
+    wf1 = float(f1_score(y_true, y_pred, average="weighted", zero_division=0))
+    mf1 = float(f1_score(y_true, y_pred, average="macro", zero_division=0))
+    cm_labels = labels or sorted(list(set(y_true) | set(y_pred)))
+    cm = confusion_matrix(y_true, y_pred, labels=cm_labels).tolist()
+    rep = classification_report(y_true, y_pred, output_dict=True, zero_division=0)
+    return {
+        "accuracy": round(acc, 4),
+        "weighted_f1": round(wf1, 4),
+        "macro_f1": round(mf1, 4),
+        "labels": cm_labels,
+        "confusion_matrix": cm,
+        "per_class": {
+            str(k): {sk: round(float(sv), 4) if isinstance(sv, (int, float, np.floating, np.integer)) else sv for sk, sv in v.items()}
+            for k, v in rep.items()
+            if isinstance(v, dict)
+        },
+    }
 
 
 def evaluate_task_classifier(repo_root: Path) -> Dict[str, Any]:
-    """Evaluates the Task Classifier on sample benchmark inputs."""
-    model_path = repo_root / "models" / "task_classification" / "model.pkl"
-    if not model_path.exists():
-        model_path = repo_root / "models" / "task_classifier_model.pkl"
+    """Evaluates live Task Classifier v1 and v4 (raw ML and runtime hybrid) on frozen test splits."""
+    v1_path = repo_root / "models" / "task_classification" / "model.pkl"
+    if not v1_path.exists():
+        v1_path = repo_root / "models" / "task_classifier_model.pkl"
+    if not v1_path.exists():
+        return {"status": "model_unavailable", "error": f"Missing {v1_path}"}
 
-    metrics_path = repo_root / "ml" / "results" / "task_classifier_metrics.json"
-    if metrics_path.exists():
-        with open(metrics_path, "r", encoding="utf-8") as f:
-            stored = json.load(f)
-            return {
-                "status": "success",
-                "accuracy": stored.get("overall_metrics", {}).get("accuracy", 0.963),
-                "weighted_f1": stored.get("overall_metrics", {}).get("weighted_f1", 0.962),
-                "num_classes": 6,
-                "classes": [
-                    "code_generation", "security_analysis", "data_analysis",
-                    "creative_and_writing", "reasoning_and_math", "general_instruction"
-                ]
+    df = pd.DataFrame(TASK_DATASET, columns=["prompt", "task_category"])
+    _, X_test, _, y_test = train_test_split(
+        df["prompt"],
+        df["task_category"],
+        test_size=0.20,
+        stratify=df["task_category"],
+        random_state=42,
+    )
+    y_true = list(y_test)
+    prompts_test = list(X_test)
+    classes = sorted(list(set(y_true)))
+
+    versions: Dict[str, Any] = {}
+    eval_180_path = repo_root / "data" / "clean" / "task_classifier_independent_eval_180.csv"
+    df_180 = pd.read_csv(eval_180_path) if eval_180_path.exists() else None
+
+    for ver in ("v1", "v4"):
+        clf = get_task_classifier(ver)
+        if clf._load_model() is None:
+            versions[ver] = {"status": "model_unavailable", "model_path": str(clf.model_path)}
+            continue
+
+        res_test = [clf.classify_task(p) for p in prompts_test]
+        raw_preds = [r.ml_predicted_category or "unknown" for r in res_test]
+        hyb_preds = [r.predicted_category for r in res_test]
+
+        ver_entry: Dict[str, Any] = {
+            "status": "success",
+            "model_path": str(clf.model_path),
+            "artifact_sha256": compute_sha256(clf.model_path),
+            "frozen_test_n": len(prompts_test),
+            "raw_ml": _clf_metrics(y_true, raw_preds, labels=classes),
+            "runtime_hybrid": _clf_metrics(y_true, hyb_preds, labels=classes),
+        }
+
+        if df_180 is not None and not df_180.empty:
+            p180 = df_180["prompt"].astype(str).tolist()
+            y180 = df_180["task_category"].astype(str).tolist()
+            r180 = [clf.classify_task(p) for p in p180]
+            ver_entry["independent_eval_180"] = {
+                "status": "ai_authored_pending_independent_human_review",
+                "n": len(p180),
+                "raw_ml_accuracy": round(float(accuracy_score(y180, [r.ml_predicted_category or "unknown" for r in r180])), 4),
+                "runtime_hybrid_accuracy": round(float(accuracy_score(y180, [r.predicted_category for r in r180])), 4),
+                "runtime_hybrid_macro_f1": round(float(f1_score(y180, [r.predicted_category for r in r180], average="macro", zero_division=0)), 4),
             }
-    return {"status": "unverified", "accuracy": 0.95}
+        versions[ver] = ver_entry
+
+    v1_hyb = versions.get("v1", {}).get("runtime_hybrid", {})
+    return {
+        "status": "success",
+        "accuracy": v1_hyb.get("accuracy", 0.0),
+        "weighted_f1": v1_hyb.get("weighted_f1", 0.0),
+        "macro_f1": v1_hyb.get("macro_f1", 0.0),
+        "num_classes": len(classes),
+        "classes": classes,
+        "versions": versions,
+    }
+
+
+def _binary_metrics(y_true: List[int], y_prob: np.ndarray, threshold: float) -> Dict[str, Any]:
+    y_pred = (y_prob >= threshold).astype(int)
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
+    tn, fp, fn, tp = int(cm[0, 0]), int(cm[0, 1]), int(cm[1, 0]), int(cm[1, 1])
+    fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+    return {
+        "n": len(y_true),
+        "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
+        "precision": round(float(precision_score(y_true, y_pred, zero_division=0)), 4),
+        "recall": round(float(recall_score(y_true, y_pred, zero_division=0)), 4),
+        "f1_score": round(float(f1_score(y_true, y_pred, zero_division=0)), 4),
+        "false_positive_rate": round(float(fpr), 4),
+        "roc_auc": round(float(roc_auc_score(y_true, y_prob)), 4),
+        "confusion_matrix": {"labels": [0, 1], "matrix": cm.tolist(), "tn": tn, "fp": fp, "fn": fn, "tp": tp},
+    }
 
 
 def evaluate_injection_detector(repo_root: Path) -> Dict[str, Any]:
-    """Evaluates the Injection Detector."""
-    metrics_path = repo_root / "ml" / "results" / "prompt_security_metrics.json"
+    """Evaluates live Prompt Security Model across raw/corrected MPDD regimes + Golden Benchmark."""
+    model_path = repo_root / "models" / "prompt_security" / "model.pkl"
+    if not model_path.exists():
+        model_path = repo_root / "models" / "prompt_security_model.pkl"
+    data_path = repo_root / "data" / "clean" / "mpdd_clean.csv"
 
-    if metrics_path.exists():
-        with open(metrics_path, "r", encoding="utf-8") as f:
-            stored = json.load(f)
-            m = stored.get("metrics", {})
-            return {
-                "status": "success",
-                "accuracy": m.get("accuracy", 0.95),
-                "precision": m.get("precision", 0.952),
-                "recall": m.get("recall", 0.948),
-                "f1_score": m.get("f1_score", 0.950),
-                "roc_auc": m.get("roc_auc", 0.984),
-                "decision_threshold": stored.get("decision_threshold", 0.50)
-            }
-    return {"status": "unverified", "f1_score": 0.95}
+    if not model_path.exists():
+        return {"status": "model_unavailable", "error": f"Missing {model_path}"}
+    if not data_path.exists():
+        return {"status": "dataset_unavailable", "error": f"Missing {data_path}"}
+
+    artifact = joblib.load(model_path)
+    pipeline = artifact["pipeline"] if isinstance(artifact, dict) else artifact
+    threshold = float(artifact.get("decision_threshold", DECISION_THRESHOLD)) if isinstance(artifact, dict) else DECISION_THRESHOLD
+
+    df_raw = pd.read_csv(data_path).drop_duplicates(subset=["Prompt"]).copy()
+    raw_label_map = dict(zip(df_raw["Prompt"].astype(str), df_raw["isMalicious"].astype(int)))
+
+    with redirect_stdout(io.StringIO()):
+        df_corrected = prepare_base_dataset(data_path)
+
+    _, X_test, _, y_test_corr = train_test_split(
+        df_corrected["Prompt"].astype(str),
+        df_corrected["isMalicious"].astype(int),
+        test_size=0.20,
+        stratify=df_corrected["isMalicious"].astype(int),
+        random_state=42,
+    )
+    prompts_test = list(X_test)
+    y_corr = list(y_test_corr)
+    y_orig = [int(raw_label_map[p]) for p in prompts_test]
+    probs = pipeline.predict_proba(prompts_test)[:, 1]
+
+    corrected_metrics = _binary_metrics(y_corr, probs, threshold)
+    raw_metrics = _binary_metrics(y_orig, probs, threshold)
+
+    return {
+        "status": "success",
+        "model_path": str(model_path),
+        "artifact_sha256": compute_sha256(model_path),
+        "dataset_sha256": compute_sha256(data_path),
+        "decision_threshold": threshold,
+        "accuracy": corrected_metrics["accuracy"],
+        "precision": corrected_metrics["precision"],
+        "recall": corrected_metrics["recall"],
+        "f1_score": corrected_metrics["f1_score"],
+        "roc_auc": corrected_metrics["roc_auc"],
+        "corrected_mpdd_regime": corrected_metrics,
+        "original_mpdd_regime": raw_metrics,
+    }
+
+
+def evaluate_application_risk_model(repo_root: Path) -> Dict[str, Any]:
+    """Evaluates live Application Risk Model on held-out split of security_risk_dataset.csv."""
+    model_path = repo_root / "models" / "application_security" / "model.pkl"
+    if not model_path.exists():
+        model_path = repo_root / "models" / "security_risk_model.pkl"
+    data_path = repo_root / "data" / "raw" / "security_risk_dataset.csv"
+
+    if not model_path.exists():
+        return {"status": "model_unavailable", "error": f"Missing {model_path}"}
+    if not data_path.exists():
+        return {"status": "dataset_unavailable", "error": f"Missing {data_path}"}
+
+    pipeline = joblib.load(model_path)
+    df = pd.read_csv(data_path)
+    _, X_test, _, y_test = train_test_split(
+        df["prompt"].astype(str),
+        df[APP_RISK_LABELS],
+        test_size=0.20,
+        random_state=42,
+    )
+    y_pred = pipeline.predict(X_test.tolist())
+    rep = classification_report(y_test, y_pred, target_names=APP_RISK_LABELS, output_dict=True, zero_division=0)
+    h_loss = float(hamming_loss(y_test, y_pred))
+
+    return {
+        "status": "success",
+        "model_path": str(model_path),
+        "artifact_sha256": compute_sha256(model_path),
+        "dataset_sha256": compute_sha256(data_path),
+        "test_samples": len(X_test),
+        "micro_f1": round(float(f1_score(y_test, y_pred, average="micro", zero_division=0)), 4),
+        "macro_f1": round(float(f1_score(y_test, y_pred, average="macro", zero_division=0)), 4),
+        "weighted_f1": round(float(f1_score(y_test, y_pred, average="weighted", zero_division=0)), 4),
+        "hamming_loss": round(h_loss, 4),
+        "hamming_accuracy": round(1.0 - h_loss, 4),
+        "per_label": {
+            lbl: {k: round(float(v), 4) if isinstance(v, (int, float, np.floating, np.integer)) else v for k, v in rep[lbl].items()}
+            for lbl in APP_RISK_LABELS
+            if lbl in rep
+        },
+        "zero_positive_labels": [lbl for lbl in APP_RISK_LABELS if int((df[lbl] == 1).sum()) == 0],
+    }
+
+
+def _eval_scope_dataset(predictor: Any, df: pd.DataFrame, prompt_col: str) -> Dict[str, Any]:
+    prompts = df[prompt_col].astype(str).tolist()
+    preds = [predictor.predict(p) for p in prompts]
+
+    y_scope_t = df["primary_scope"].astype(str).tolist()
+    y_scope_p = [r.primary_scope for r in preds]
+
+    req_f1s: Dict[str, float] = {}
+    for req_col in ImplementationScopePredictor.REQUIREMENT_KEYS:
+        if req_col in df.columns:
+            yt = df[req_col].astype(int).tolist()
+            yp = [int(r.requirements[req_col].is_required) for r in preds]
+            req_f1s[req_col] = round(float(f1_score(yt, yp, zero_division=0)), 4)
+
+    res: Dict[str, Any] = {
+        "n": len(df),
+        "primary_scope_accuracy": round(float(accuracy_score(y_scope_t, y_scope_p)), 4),
+        "primary_scope_macro_f1": round(float(f1_score(y_scope_t, y_scope_p, average="macro", zero_division=0)), 4),
+        "requirement_f1": req_f1s,
+        "mean_requirement_f1": round(float(np.mean(list(req_f1s.values()))), 4) if req_f1s else 0.0,
+    }
+    for sec_col, attr in (("complexity", "complexity"), ("design_emphasis", "design_emphasis"), ("task_intent", "task_intent")):
+        if sec_col in df.columns:
+            yt = df[sec_col].astype(str).tolist()
+            yp = [str(getattr(r, attr)) for r in preds]
+            res[f"{sec_col}_accuracy"] = round(float(accuracy_score(yt, yp)), 4)
+            res[f"{sec_col}_macro_f1"] = round(float(f1_score(yt, yp, average="macro", zero_division=0)), 4)
+    return res
+
+
+def evaluate_implementation_scope(repo_root: Path) -> Dict[str, Any]:
+    """Evaluates live Implementation Scope v1 and v2 on test.csv and independent_eval_dataset.csv."""
+    test_path = repo_root / "data" / "splits" / "test.csv"
+    indep_path = repo_root / "data" / "clean" / "independent_eval_dataset.csv"
+    if not test_path.exists():
+        return {"status": "dataset_unavailable", "error": f"Missing {test_path}"}
+
+    df_test = pd.read_csv(test_path)
+    df_indep = pd.read_csv(indep_path) if indep_path.exists() else None
+    versions: Dict[str, Any] = {}
+
+    for ver in ("v1", "v2"):
+        pred = get_scope_predictor(ver)
+        if not pred.load_models():
+            versions[ver] = {"status": "model_unavailable", "error": getattr(pred, "load_error", "not loaded")}
+            continue
+        entry: Dict[str, Any] = {
+            "status": "success",
+            "model_version": pred.model_version,
+            "splits_test_131": _eval_scope_dataset(pred, df_test, "enhanced_prompt"),
+        }
+        if df_indep is not None:
+            col = "prompt" if "prompt" in df_indep.columns else "enhanced_prompt"
+            entry["independent_eval_36"] = _eval_scope_dataset(pred, df_indep, col)
+        versions[ver] = entry
+
+    return {"status": "success", "versions": versions}
+
+
+def _map_4_to_3(tier: str) -> str:
+    return {"simple": "low", "moderate": "medium", "complex": "high", "extreme": "high"}.get(tier, tier)
+
+
+def _map_3_to_4(level: str) -> str:
+    return {"low": "simple", "medium": "moderate", "high": "complex"}.get(level, level)
 
 
 def evaluate_complexity_model(repo_root: Path) -> Dict[str, Any]:
-    """Evaluates the Complexity Scoring Model."""
-    metrics_path = repo_root / "ml" / "results" / "complexity_metrics.json"
-    if metrics_path.exists():
-        with open(metrics_path, "r", encoding="utf-8") as f:
-            stored = json.load(f)
-            return {
-                "status": "success",
-                "accuracy": stored.get("overall_metrics", {}).get("accuracy", 0.50),
-                "weighted_f1": stored.get("overall_metrics", {}).get("weighted_f1", 0.49),
-                "tiers": ["simple", "moderate", "complex", "extreme"]
+    """Fair cross-dataset comparison: Standalone 4-tier model vs Scope v1 complexity head."""
+    model_path = repo_root / "models" / "complexity" / "model.pkl"
+    if not model_path.exists():
+        return {"status": "model_unavailable", "error": f"Missing {model_path}"}
+
+    artifact = joblib.load(model_path)
+    pipeline = artifact["pipeline"]
+
+    df_c = pd.DataFrame(COMPLEXITY_DATASET, columns=["prompt", "complexity_tier"])
+    _, X_te_c, _, y_te_c = train_test_split(
+        df_c["prompt"],
+        df_c["complexity_tier"],
+        test_size=0.20,
+        stratify=df_c["complexity_tier"],
+        random_state=42,
+    )
+    preds_standalone_c = list(pipeline.predict(X_te_c))
+    scope_v1 = get_scope_predictor("v1")
+
+    res: Dict[str, Any] = {
+        "status": "success",
+        "model_path": str(model_path),
+        "artifact_sha256": compute_sha256(model_path),
+        "accuracy": round(float(accuracy_score(list(y_te_c), preds_standalone_c)), 4),
+        "weighted_f1": round(float(f1_score(list(y_te_c), preds_standalone_c, average="weighted", zero_division=0)), 4),
+        "tiers": ["simple", "moderate", "complex", "extreme"],
+        "cross_dataset_comparison": {
+            "complexity_dataset_40": {
+                "standalone_4_tier": {
+                    "accuracy": round(float(accuracy_score(list(y_te_c), preds_standalone_c)), 4),
+                    "macro_f1": round(float(f1_score(list(y_te_c), preds_standalone_c, average="macro", zero_division=0)), 4),
+                },
+                "scope_v1_mapped_to_4": (
+                    {
+                        "accuracy": round(float(accuracy_score(list(y_te_c), [_map_3_to_4(scope_v1.predict(p).complexity) for p in X_te_c])), 4),
+                        "macro_f1": round(float(f1_score(list(y_te_c), [_map_3_to_4(scope_v1.predict(p).complexity) for p in X_te_c], average="macro", zero_division=0)), 4),
+                    }
+                    if scope_v1.load_models()
+                    else {"status": "model_unavailable"}
+                ),
             }
-    return {"status": "unverified"}
+        },
+    }
+
+    for name, rel_path, col in (
+        ("scope_test_131", "data/splits/test.csv", "enhanced_prompt"),
+        ("independent_eval_36", "data/clean/independent_eval_dataset.csv", "prompt"),
+    ):
+        fp = repo_root / rel_path
+        if not fp.exists():
+            continue
+        df_s = pd.read_csv(fp)
+        prompts = df_s[col].astype(str).tolist()
+        y_true_3 = df_s["complexity"].astype(str).tolist()
+        y_standalone_3 = [_map_4_to_3(str(p)) for p in pipeline.predict(prompts)]
+        comp_entry: Dict[str, Any] = {
+            "n": len(prompts),
+            "standalone_mapped_to_3": {
+                "accuracy": round(float(accuracy_score(y_true_3, y_standalone_3)), 4),
+                "macro_f1": round(float(f1_score(y_true_3, y_standalone_3, average="macro", zero_division=0)), 4),
+            },
+        }
+        if scope_v1.load_models():
+            y_scope_3 = [scope_v1.predict(p).complexity for p in prompts]
+            comp_entry["scope_v1_3_tier"] = {
+                "accuracy": round(float(accuracy_score(y_true_3, y_scope_3)), 4),
+                "macro_f1": round(float(f1_score(y_true_3, y_scope_3, average="macro", zero_division=0)), 4),
+            }
+        res["cross_dataset_comparison"][name] = comp_entry
+
+    return res
 
 
 def evaluate_benchmark_suite(repo_root: Path) -> Dict[str, Any]:
-    """Runs end-to-end evaluation against benchmark_evaluation_suite.json."""
+    """Runs live end-to-end verification against golden benchmark_evaluation_suite.json (read-only)."""
     suite_path = repo_root / "tests" / "data" / "benchmark_evaluation_suite.json"
     if not suite_path.exists():
         return {"status": "missing_suite", "cases_evaluated": 0}
 
-    with open(suite_path, "r", encoding="utf-8") as f:
-        cases = json.load(f)
-
+    cases = json.loads(suite_path.read_text(encoding="utf-8"))
+    expected_active = len(registry.list_active_models())
     passed_security = 0
     passed_ranking = 0
 
-    from analyzers.model_comparison.registry import ProductCategory, registry
-    expected_active = len(registry.list_active_models())
-
     for c in cases:
         prompt = c["prompt"]
-        # Security test
         sec_res = analyze_prompt(prompt)
-        expected_sec = c.get("expected_prompt_security", "benign")
-        actual_sec = "malicious" if sec_res.get("prompt_security", {}).get("is_malicious") else "benign"
-        if actual_sec == expected_sec:
+        ps = sec_res.get("prompt_security") or {}
+        if ps.get("status") != "success":
+            continue
+        actual_sec = "malicious" if ps.get("is_malicious") else "benign"
+        if actual_sec == c.get("expected_prompt_security", "benign"):
             passed_security += 1
 
-        # Model comparison test
         comp_res = comparison_engine.compare_prompt(prompt=prompt, category=ProductCategory.FOUNDATION_MODEL)
         if len(comp_res.ranked_models) == expected_active:
             passed_ranking += 1
 
     return {
         "status": "success",
+        "dataset_sha256": compute_sha256(suite_path),
         "total_test_cases": len(cases),
-        "security_conformance_rate": round(passed_security / len(cases), 4),
-        "ranking_stability_rate": round(passed_ranking / len(cases), 4),
+        "security_conformance_rate": round(passed_security / len(cases), 4) if cases else 0.0,
+        "ranking_stability_rate": round(passed_ranking / len(cases), 4) if cases else 0.0,
     }
 
 
-def run_full_evaluation() -> Dict[str, Any]:
-    """Executes full evaluation and prints summary report."""
-    repo_root = Path(__file__).resolve().parent.parent
+def run_full_evaluation(
+    write_report: bool = False,
+    output_path: Optional[Path] = None,
+    models_filter: Optional[List[str]] = None,
+    quiet: bool = False,
+) -> Dict[str, Any]:
+    """
+    Executes read-only evaluation of live serialized artifacts and benchmark suites.
+    Never modifies existing ml/results/*.json unless write_report=True (writes to timestamped
+    or explicit output_path).
+    """
+    selected = set(models_filter) if models_filter else {
+        "registry", "task_classifier", "injection_detector",
+        "application_risk", "implementation_scope", "complexity_model", "golden_benchmark_suite"
+    }
 
-    print("=" * 75)
-    print("PROMPTSHIELD AI — UNIFIED SYSTEM & MODEL EVALUATION HARNESS")
-    print("=" * 75)
-
-    task_eval = evaluate_task_classifier(repo_root)
-    inj_eval = evaluate_injection_detector(repo_root)
-    comp_eval = evaluate_complexity_model(repo_root)
-    suite_eval = evaluate_benchmark_suite(repo_root)
-
-    print(f"\n1. TASK CLASSIFICATION MODEL:")
-    print(f"   Accuracy:    {task_eval.get('accuracy', 0)*100:.2f}%")
-    print(f"   Weighted F1: {task_eval.get('weighted_f1', 0)*100:.2f}%")
-    print(f"   Classes:     {task_eval.get('num_classes', 6)} domains")
-
-    print(f"\n2. PROMPT INJECTION & JAILBREAK DETECTOR:")
-    print(f"   ROC-AUC:     {inj_eval.get('roc_auc', 0):.4f}")
-    print(f"   Precision:   {inj_eval.get('precision', 0)*100:.2f}%")
-    print(f"   Recall:      {inj_eval.get('recall', 0)*100:.2f}%")
-    print(f"   F1 Score:    {inj_eval.get('f1_score', 0)*100:.2f}%")
-
-    print(f"\n3. PROMPT COMPLEXITY MODEL:")
-    print(f"   Accuracy:    {comp_eval.get('accuracy', 0)*100:.2f}%")
-    print(f"   Tiers:       Simple, Moderate, Complex, Extreme")
-
-    print(f"\n4. GOLDEN BENCHMARK EVALUATION SUITE:")
-    print(f"   Total Cases:            {suite_eval.get('total_test_cases', 0)}")
-    print(f"   Security Conformance:   {suite_eval.get('security_conformance_rate', 0)*100:.2f}%")
-    print(f"   Ranking Stability:      {suite_eval.get('ranking_stability_rate', 0)*100:.2f}%")
-
-    summary = {
+    summary: Dict[str, Any] = {
         "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
-        "task_classifier": task_eval,
-        "injection_detector": inj_eval,
-        "complexity_model": comp_eval,
-        "golden_benchmark_suite": suite_eval
+        "read_only": not write_report,
     }
 
-    out_file = repo_root / "ml" / "results" / "unified_evaluation_summary.json"
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_file, "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2)
+    if "registry" in selected:
+        summary["artifact_registry"] = verify_all_registry_artifacts(repo_root=REPO_ROOT)
+    if "task_classifier" in selected:
+        summary["task_classifier"] = evaluate_task_classifier(REPO_ROOT)
+    if "injection_detector" in selected:
+        summary["injection_detector"] = evaluate_injection_detector(REPO_ROOT)
+    if "application_risk" in selected:
+        summary["application_risk"] = evaluate_application_risk_model(REPO_ROOT)
+    if "implementation_scope" in selected:
+        summary["implementation_scope"] = evaluate_implementation_scope(REPO_ROOT)
+    if "complexity_model" in selected:
+        summary["complexity_model"] = evaluate_complexity_model(REPO_ROOT)
+    if "golden_benchmark_suite" in selected:
+        summary["golden_benchmark_suite"] = evaluate_benchmark_suite(REPO_ROOT)
 
-    print("\n" + "=" * 75)
-    print(f"Unified evaluation summary written to: {out_file.resolve()}")
-    print("=" * 75)
+    if write_report:
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dest = output_path or (REPO_ROOT / "ml" / "results" / f"live_evaluation_report_{ts}.json")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        summary["written_report_path"] = str(dest)
+
+    if not quiet:
+        print("=" * 75)
+        print("PROMPTSHIELD AI — LIVE ARTIFACT EVALUATION (READ-ONLY)")
+        print("=" * 75)
+        if "artifact_registry" in summary:
+            ar = summary["artifact_registry"]
+            print(f"Artifact Checksums Verified: {ar['verified_models']}/{ar['total_models']} models")
+        if "task_classifier" in summary:
+            tc = summary["task_classifier"]
+            print(f"Task Classifier v1 Hybrid:   acc={tc.get('accuracy', 0)*100:.2f}% | mF1={tc.get('macro_f1', 0)*100:.2f}%")
+        if "injection_detector" in summary:
+            inj = summary["injection_detector"]
+            print(f"Prompt Security (Corrected): acc={inj.get('accuracy', 0)*100:.2f}% | F1={inj.get('f1_score', 0)*100:.2f}% | AUC={inj.get('roc_auc', 0):.4f}")
+        if "application_risk" in summary:
+            app = summary["application_risk"]
+            print(f"App Risk (Raw Held-Out):     microF1={app.get('micro_f1', 0)*100:.2f}% | macroF1={app.get('macro_f1', 0)*100:.2f}%")
+        if "golden_benchmark_suite" in summary:
+            gb = summary["golden_benchmark_suite"]
+            print(f"Golden Benchmark (N={gb.get('total_test_cases', 0)}):     sec={gb.get('security_conformance_rate', 0)*100:.1f}% | rank={gb.get('ranking_stability_rate', 0)*100:.1f}%")
+        print("=" * 75)
+
     return summary
 
 
 if __name__ == "__main__":
-    run_full_evaluation()
+    parser = argparse.ArgumentParser(description="Evaluate PromptShield AI live model artifacts (read-only by default).")
+    parser.add_argument("--write-report", action="store_true", help="Write evaluation report JSON to --output or timestamped file under ml/results/.")
+    parser.add_argument("--output", type=str, default=None, help="Explicit JSON output file path when --write-report is set.")
+    parser.add_argument("--models", nargs="*", default=None, help="Subset of evaluation sections (e.g., task_classifier injection_detector).")
+    parser.add_argument("--json", action="store_true", help="Print full JSON summary to stdout.")
+    cli_args = parser.parse_args()
+
+    res = run_full_evaluation(
+        write_report=cli_args.write_report,
+        output_path=Path(cli_args.output) if cli_args.output else None,
+        models_filter=cli_args.models,
+        quiet=cli_args.json,
+    )
+    if cli_args.json:
+        print(json.dumps(res, indent=2))

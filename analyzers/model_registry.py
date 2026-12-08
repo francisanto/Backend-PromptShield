@@ -75,14 +75,14 @@ def _verify_single_file(
     actual_size = fp.stat().st_size
     actual_sha = compute_sha256(fp)
     size_ok = (expected_size is None) or (actual_size == int(expected_size))
-    sha_ok = (expected_sha is None) or (actual_sha == expected_sha)
+    sha_ok = (expected_sha256 is None) or (actual_sha == expected_sha256)
     return {
         "path": rel_path,
         "exists": True,
         "actual_size_bytes": actual_size,
         "expected_size_bytes": expected_size,
         "actual_sha256": actual_sha,
-        "expected_sha256": expected_sha,
+        "expected_sha256": expected_sha256,
         "size_valid": size_ok,
         "checksum_valid": sha_ok,
         "status": "verified" if (size_ok and sha_ok) else "checksum_mismatch",
