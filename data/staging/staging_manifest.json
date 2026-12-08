@@ -1,0 +1,50 @@
+{
+  "created_at": "2026-12-08T04:44:58.464353+00:00",
+  "isolated_staging_root": "/Users/francisanto/backend/backendprompt/data/staging",
+  "frozen_originals_unmodified": true,
+  "prompt_security": {
+    "source_rows": 39116,
+    "normalized_unique_rows": 39107,
+    "corrections_total": 3283,
+    "corrections_applied_to_benign": 3282,
+    "corrections_kept_malicious": 1,
+    "train_rows": 27374,
+    "val_rows": 3911,
+    "test_rows": 7822,
+    "augmented_train_rows": 28034,
+    "leakage_verified_zero": true
+  },
+  "task_classification": {
+    "staged_771_rows": 771,
+    "v5_unflagged_rows": 179,
+    "v5_quarantined_pending_human_review": 36,
+    "merged_unique_rows": 950,
+    "train_rows": 807,
+    "val_rows": 143,
+    "class_distribution": {
+      "general_instruction": 206,
+      "creative_and_writing": 160,
+      "data_analysis": 153,
+      "code_generation": 151,
+      "reasoning_and_math": 148,
+      "security_analysis": 132
+    }
+  },
+  "application_security": {
+    "baseline_train_rows": 236,
+    "frozen_test_rows": 60,
+    "staged_expanded_train_rows": 285,
+    "path_traversal_positives_in_staged_train": 21,
+    "ssrf_positives_in_staged_train": 15,
+    "zero_test_overlap_verified": true
+  },
+  "implementation_scope": {
+    "train_baseline_609": 609,
+    "batch_01_added": 50,
+    "organic_minority_added": 8,
+    "staged_scope_train_rows": 667,
+    "auth_ext_downsampled_rows": 200,
+    "adaption_labs_rows_in_train_split": 609,
+    "zero_val_test_indep_overlap": true
+  }
+}
