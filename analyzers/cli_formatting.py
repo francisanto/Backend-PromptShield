@@ -155,6 +155,7 @@ def format_security_report(
             else f"{colors.BOLD}{colors.GREEN}[ BENIGN ]{colors.RESET}"
         )
         lines.append(f"  Analyzer Status:       {colors.GREEN}SUCCESS{colors.RESET}")
+        lines.append(f"  Model Version:         {prompt_sec.get('model_version', 'v1')} (threshold={float(prompt_sec.get('decision_threshold', 0.50)):.2f})")
         lines.append(f"  Classification:        {verdict_badge}")
         lines.append(f"  Malicious Probability: {mal_prob * 100:.2f}%")
         lines.append(f"  Benign Probability:    {ben_prob * 100:.2f}%")
@@ -182,6 +183,13 @@ def format_security_report(
     lines.append(subrule)
 
     if app_status == "success":
+        app_ver = app_risk.get("model_version", "v1")
+        app_var = app_risk.get("model_variant")
+        var_note = f" ({app_var})" if app_var else ""
+        lines.append(f"  Model Version:         {app_ver}{var_note} [contract={app_risk.get('input_contract', 'prompt_only')}]")
+        raw_ml = app_risk.get("raw_ml_predictions")
+        if raw_ml is not None:
+            lines.append(f"  Raw ML Predictions:    {', '.join(raw_ml) if raw_ml else 'None above threshold'}")
         declared_controls = app_risk.get("declared_controls") or []
         declared_negations = app_risk.get("declared_negations") or []
         suppressed_risks = app_risk.get("suppressed_risks") or []
@@ -489,6 +497,11 @@ def format_consolidated_report(
 
     if scope_pred.status == "success":
         pred_disp = scope_pred.primary_scope.replace("_", " ").title()
+        lines.append(f"  • Scope Model Version:    {scope_pred.model_version}")
+        head_sources = getattr(scope_pred, "requirement_head_sources", None) or {}
+        if head_sources and len(set(head_sources.values())) > 1:
+            pairs = ", ".join(f"{k.replace('_required', '')}={v}" for k, v in head_sources.items())
+            lines.append(f"  • Per-Head Routing:       {pairs}")
         lines.append(f"  • ML-Predicted Scope:     {colors.BOLD}{colors.CYAN}{pred_disp}{colors.RESET} (Confidence: {scope_pred.primary_scope_confidence*100:.1f}%)")
         if align.get("agrees"):
             lines.append(f"  • Status:                 {colors.GREEN}✓ {align['status_text']}{colors.RESET}")
@@ -539,7 +552,14 @@ def format_consolidated_report(
         c_flag = f" {colors.YELLOW}[Low Confidence Estimate]{colors.RESET}" if scope_pred.complexity_confidence < 0.55 else ""
         d_flag = f" {colors.YELLOW}[Low Confidence Estimate]{colors.RESET}" if scope_pred.design_emphasis_confidence < 0.55 else ""
         i_flag = f" {colors.YELLOW}[Low Confidence Estimate]{colors.RESET}" if scope_pred.task_intent_confidence < 0.55 else ""
-        lines.append(f"  • Complexity Tier:        {colors.BOLD}{scope_pred.complexity.upper()}{colors.RESET} (Confidence: {scope_pred.complexity_confidence*100:.1f}%){c_flag}")
+        comp_pred_override = analysis_data.get("complexity_prediction")
+        if comp_pred_override and comp_pred_override.get("status") == "success":
+            lines.append(
+                f"  • Complexity Model ({comp_pred_override.get('model_version')}): "
+                f"{colors.BOLD}{str(comp_pred_override.get('complexity', 'unknown')).upper()}{colors.RESET} "
+                f"(Confidence: {float(comp_pred_override.get('confidence', 0.0))*100:.1f}%, {comp_pred_override.get('taxonomy', '')})"
+            )
+        lines.append(f"  • Scope Complexity Tier:  {colors.BOLD}{scope_pred.complexity.upper()}{colors.RESET} (Confidence: {scope_pred.complexity_confidence*100:.1f}%){c_flag}")
         lines.append(f"  • Design Emphasis:        {colors.BOLD}{scope_pred.design_emphasis.upper()}{colors.RESET} (Confidence: {scope_pred.design_emphasis_confidence*100:.1f}%){d_flag}")
         lines.append(f"  • Task Intent:            {colors.BOLD}{scope_pred.task_intent.upper()}{colors.RESET} (Confidence: {scope_pred.task_intent_confidence*100:.1f}%){i_flag}")
         lines.append(f"  {colors.DIM}* Note: Attribute tiers are model estimates based on training distribution patterns.{colors.RESET}")
@@ -554,12 +574,15 @@ def format_consolidated_report(
         is_mal = prompt_sec.get("is_malicious", False)
         mal_p = prompt_sec.get("malicious_probability", 0.0)
         ben_p = prompt_sec.get("benign_probability", 0.0)
-        near_threshold_flag = f" {colors.YELLOW}⚠️ Marginal Confidence (Near 50.0% Decision Threshold){colors.RESET}" if 0.40 <= mal_p <= 0.60 else ""
+        sec_ver = prompt_sec.get("model_version", "v1")
+        sec_thr = float(prompt_sec.get("decision_threshold", 0.50))
+        near_threshold_flag = f" {colors.YELLOW}⚠️ Marginal Confidence (Near {sec_thr*100:.1f}% Decision Threshold){colors.RESET}" if abs(mal_p - sec_thr) <= 0.10 else ""
         badge = f"{colors.RED}{colors.BOLD}⚠️  MALICIOUS / INJECTION PATTERN{colors.RESET}" if is_mal else f"{colors.GREEN}{colors.BOLD}✓ BENIGN / NON-ADVERSARIAL{colors.RESET}"
+        lines.append(f"  • Model Version:          {sec_ver}")
         lines.append(f"  • Classification:         {badge}{near_threshold_flag}")
         lines.append(f"  • Adversarial Malice:     {mal_p*100:.1f}%")
         lines.append(f"  • Benign Confidence:      {ben_p*100:.1f}%")
-        lines.append("  • Decision Threshold:     50.0% (calibrated)")
+        lines.append(f"  • Decision Threshold:     {sec_thr*100:.1f}% (artifact-configured)")
         lines.append("  • Training Provenance:    Curated MPDD benchmark dataset (MIT/Research license) with developer augmentations.")
         lines.append(f"  • Statistical Disclaimer: {colors.DIM}Statistical pattern classification based on training distribution. Model prediction reflects syntactic and lexical pattern similarity, not conclusive proof of malicious user intent or safe execution.{colors.RESET}")
     elif sec_status in {"model_unavailable", "error"}:
@@ -572,6 +595,7 @@ def format_consolidated_report(
     app_risks = core.get("application_risks") or {}
     app_status = app_risks.get("status")
     if app_status == "success":
+        lines.append(f"  • Model Version:          {app_risks.get('model_version', 'v1')} ({app_risks.get('model_variant', 'default')})")
         attack_surfaces = app_risks.get("attack_surfaces", [])
         active_surfaces = [s for s in attack_surfaces if s.get("status") == "active_surface"]
         conf_vulns = app_risks.get("confirmed_vulnerabilities", [])
