@@ -20,7 +20,7 @@ import pytest
 
 from analyzers.model_comparison.task_classifier import LocalTaskClassifier
 from analyzers.prompt_analyzer import analyze_prompt, analyze_application_risks
-from analyzers.prompt_understanding.segmentation import (
+from analyzers.clause_segmentation import (
     segment_prompt_sections,
     get_security_relevant_segments,
     PromptSegment
