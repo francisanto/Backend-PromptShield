@@ -1,0 +1,141 @@
+{
+  "created_at": "2026-12-08T05:46:22.743767+00:00",
+  "staging_root": "data/staging/phase_next",
+  "incoming_immutable": true,
+  "review_candidates": {
+    "source_file": "data/incoming/review_candidates_excluded_from_training.csv",
+    "total_rows": 10,
+    "included_in_training_or_val": 0,
+    "excluded_rows": 10,
+    "reason": "Flagged borderline/disputed review candidates excluded until explicit human approval."
+  },
+  "implementation_scope": {
+    "source_file": "data/incoming/implementation_scope_expansion_01.csv",
+    "source_rows": 250,
+    "accepted_rows": 250,
+    "excluded_rows": 0,
+    "incoming_train_rows": 200,
+    "incoming_val_rows": 50,
+    "intent_masked_unclear_rows": 6,
+    "label_mappings": {
+      "auth_required": "authentication_required",
+      "intent.fix": "debug",
+      "intent.review": "audit",
+      "intent.unclear": "masked_from_task_intent_head",
+      "design_emphasis": "absent_masked_from_head"
+    },
+    "primary_scope_distribution": {
+      "design_only": 50,
+      "security_only": 50,
+      "unclear": 50,
+      "full_stack": 50,
+      "frontend": 25,
+      "backend": 25
+    }
+  },
+  "prompt_complexity": {
+    "source_file": "data/incoming/prompt_complexity_expansion_01.csv",
+    "source_rows": 300,
+    "accepted_rows": 300,
+    "excluded_rows": 0,
+    "incoming_train_rows": 240,
+    "incoming_val_rows": 60,
+    "taxonomy": "3-tier (low/medium/high) aligned with ImplementationScopePredictor",
+    "class_distribution": {
+      "medium": 100,
+      "high": 100,
+      "low": 100
+    }
+  },
+  "application_security": {
+    "source_file": "data/incoming/application_security_expansion_01.csv",
+    "source_rows": 500,
+    "accepted_rows": 455,
+    "excluded_rows": 45,
+    "incoming_train_rows": 364,
+    "incoming_val_rows": 91,
+    "shared_labels_mapped": [
+      "sqli",
+      "xss",
+      "csrf",
+      "ssrf",
+      "idor",
+      "auth_weakness",
+      "authz_weakness",
+      "command_injection",
+      "path_traversal",
+      "file_upload",
+      "sensitive_data_exposure->sensitive_data"
+    ],
+    "ai_labels_masked_as_minus1": [
+      "prompt_injection",
+      "data_poisoning",
+      "model_extraction",
+      "ai_tool_risk"
+    ],
+    "positive_counts_accepted": {
+      "sqli": 21,
+      "xss": 23,
+      "ssrf": 30,
+      "idor": 34,
+      "auth_weakness": 37,
+      "authz_weakness": 40,
+      "file_upload": 34,
+      "path_traversal": 33,
+      "command_injection": 21,
+      "csrf": 31,
+      "sensitive_data": 35
+    },
+    "hard_negative_zero_rows": 200
+  },
+  "staged_file_hashes": {
+    "data/staging/phase_next/application_security/incoming_appsec_accepted_455.csv": {
+      "size_bytes": 105289,
+      "sha256": "10384dcc0bd7a62b5239adf803f649b9f53df968b0247da59253c3c8c2f021af"
+    },
+    "data/staging/phase_next/application_security/incoming_appsec_excluded.csv": {
+      "size_bytes": 10902,
+      "sha256": "be9baceee29ee4789d28027fdbccbf365a0368e235e66db418c6495e89b811b7"
+    },
+    "data/staging/phase_next/application_security/incoming_appsec_train.csv": {
+      "size_bytes": 84320,
+      "sha256": "14438d90b745c57631bfbcb50dfc0a8fd004fbcff37fcb2d5f6ab2946776b241"
+    },
+    "data/staging/phase_next/application_security/incoming_appsec_val.csv": {
+      "size_bytes": 21202,
+      "sha256": "fae865e1d1d87114dc322eb8a41d83265bc354e0e038b54f84fa5b78d2943beb"
+    },
+    "data/staging/phase_next/complexity/incoming_complexity_accepted_300.csv": {
+      "size_bytes": 134251,
+      "sha256": "248bd5a9e55b6cb9eb5ca99fc70db4921dbc7090a8961bd157fe976e18b4535a"
+    },
+    "data/staging/phase_next/complexity/incoming_complexity_train.csv": {
+      "size_bytes": 108236,
+      "sha256": "5e29d0cb351ebd639a326979f00e630ed784e06a4f643b697efbb80007c1b5d8"
+    },
+    "data/staging/phase_next/complexity/incoming_complexity_val.csv": {
+      "size_bytes": 26053,
+      "sha256": "1e1065b9c7820bc6a6b119eb79e2ef26835466bd684f8506aa6d14258387d109"
+    },
+    "data/staging/phase_next/implementation_scope/incoming_scope_accepted_250.csv": {
+      "size_bytes": 56348,
+      "sha256": "f34b8ca621f92e9dd287950be6279d923c06f0abec67f9e75661d2a4f3688bd5"
+    },
+    "data/staging/phase_next/implementation_scope/incoming_scope_excluded.csv": {
+      "size_bytes": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "data/staging/phase_next/implementation_scope/incoming_scope_train.csv": {
+      "size_bytes": 45124,
+      "sha256": "d6e2305e4c5a5220875dd371eb10e4be77d98bcc5bae0d5c28fe1510a9fb4c1c"
+    },
+    "data/staging/phase_next/implementation_scope/incoming_scope_val.csv": {
+      "size_bytes": 11437,
+      "sha256": "9c62b6fc63b9a21d0db6a3346af98317f3276849d5e680150bb48291950a5cb8"
+    },
+    "data/staging/phase_next/review_candidates_quarantined.csv": {
+      "size_bytes": 2501,
+      "sha256": "2c0a0d4c5d7446d192ee84db4e1e1544dbf0a7e8dee7afac9d6b07a83f0bd1b2"
+    }
+  }
+}
