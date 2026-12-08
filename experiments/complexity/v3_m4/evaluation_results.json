@@ -1,0 +1,67 @@
+{
+  "experiment_id": "complexity_v3_m4",
+  "selected_variant": "svc_cal",
+  "validation_129": {
+    "lr_c2_bal": {
+      "accuracy": 0.6667,
+      "macro_f1": 0.5791
+    },
+    "lr_c1.5_unbal": {
+      "accuracy": 0.6744,
+      "macro_f1": 0.5286
+    },
+    "svc_cal": {
+      "accuracy": 0.6744,
+      "macro_f1": 0.5988
+    }
+  },
+  "cross_dataset_comparison": {
+    "complexity_test_40_mapped3": {
+      "n": 40,
+      "v3_m4_unified": {
+        "accuracy": 0.85,
+        "macro_f1": 0.8312
+      },
+      "standalone_4to3": {
+        "accuracy": 0.925,
+        "macro_f1": 0.9182
+      },
+      "scope_v1": {
+        "accuracy": 0.5,
+        "macro_f1": 0.4656
+      }
+    },
+    "scope_test_131": {
+      "n": 131,
+      "v3_m4_unified": {
+        "accuracy": 0.7023,
+        "macro_f1": 0.6092
+      },
+      "standalone_4to3": {
+        "accuracy": 0.5878,
+        "macro_f1": 0.4472
+      },
+      "scope_v1": {
+        "accuracy": 0.6412,
+        "macro_f1": 0.5338
+      }
+    },
+    "independent_eval_36": {
+      "n": 36,
+      "v3_m4_unified": {
+        "accuracy": 0.5,
+        "macro_f1": 0.4777
+      },
+      "standalone_4to3": {
+        "accuracy": 0.5556,
+        "macro_f1": 0.5492
+      },
+      "scope_v1": {
+        "accuracy": 0.5278,
+        "macro_f1": 0.4867
+      }
+    }
+  },
+  "inference_latency_ms_per_prompt": 2.2897,
+  "artifact_size_mb": 2.287
+}

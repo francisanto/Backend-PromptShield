@@ -26,7 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from workflow_cli import (
+from cli import (
     Colors,
     get_cli_banner,
     read_multiline_prompt,
@@ -42,7 +42,8 @@ from workflow_cli import (
     format_consolidated_report,
     run_workflow_cli,
 )
-from analyzers.ide_comparison.engine import ide_comparison_engine
+from analyzers.model_comparison.engine import comparison_engine
+from analyzers.model_comparison.registry import ProductCategory
 from analyzers.implementation_scope_predictor import (
     scope_predictor,
     ScopePredictionResult,
@@ -671,7 +672,7 @@ def test_full_workflow_end_to_end_with_ide_comparison():
         selected_scope_id="frontend",
         selected_scope_display="Frontend"
     )
-    ide_report = ide_comparison_engine.compare(prompt=prompt)
+    ide_report = comparison_engine.compare_prompt(prompt=prompt, category=ProductCategory.IDE_ASSISTANT)
 
     report = format_consolidated_report(
         analysis_data=analysis_data,
@@ -696,7 +697,7 @@ def test_full_workflow_end_to_end_with_both_comparisons():
         selected_scope_id="full_stack",
         selected_scope_display="Full Stack"
     )
-    ide_report = ide_comparison_engine.compare(prompt=prompt)
+    ide_report = comparison_engine.compare_prompt(prompt=prompt, category=ProductCategory.IDE_ASSISTANT)
     model_report = run_model_comparison(prompt=prompt)
 
     report = format_consolidated_report(

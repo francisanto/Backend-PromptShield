@@ -758,8 +758,15 @@ def compute_before_after_comparison(
             "original_unmitigated_risks": orig_unmit,
             "optimized_unmitigated_risks": opt_unmit,
             "mitigated_surfaces_in_prompt": mitigated_in_prompt,
+            "user_declared_controls": orig_ctrls,
+            "optimizer_added_controls": newly_declared_controls,
+            "verified_application_controls": [],
+            "control_verification_status": opt_app.get(
+                "control_verification_status", "unverified_prompt_specification"
+            ),
             "newly_declared_controls": newly_declared_controls,
             "remaining_unmitigated_risks": opt_unmit,
+            "remaining_unresolved_application_risks": opt_risks,
             "unmitigated_risk_count_delta": len(opt_unmit) - len(orig_unmit),
             "unmitigated_risks_reduced": len(opt_unmit) < len(orig_unmit),
         },

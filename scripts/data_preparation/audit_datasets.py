@@ -3,9 +3,9 @@
 PromptShield AI — Dataset Quality Audit Script
 =============================================
 Performs a comprehensive, read-only dataset quality audit across:
-1. data/processed/mpdd_clean.csv (Prompt Security Classification)
-2. data/security_risk_dataset.csv (Application Security Risk Assessment)
-3. data/processed/web_security_payloads.csv (Web Security Payloads)
+1. data/clean/mpdd_clean.csv (Prompt Security Classification)
+2. data/raw/security_risk_dataset.csv (Application Security Risk Assessment)
+3. data/clean/web_security_payloads.csv (Web Security Payloads)
 
 Preserves all original datasets. Does not modify, relabel, clean, or overwrite data.
 Saves audit outputs to:
@@ -241,7 +241,7 @@ def find_templated_and_near_duplicates(
 
 def audit_mpdd_dataset(file_path: Path) -> Dict[str, Any]:
     """
-    Audits data/processed/mpdd_clean.csv.
+    Audits data/clean/mpdd_clean.csv.
     """
     print(f"\n[1/3] Auditing MPDD Security Classification Dataset: {file_path}")
     if not file_path.exists():
@@ -412,7 +412,7 @@ def audit_mpdd_dataset(file_path: Path) -> Dict[str, Any]:
 
 def audit_security_risk_dataset(file_path: Path) -> Dict[str, Any]:
     """
-    Audits data/security_risk_dataset.csv.
+    Audits data/raw/security_risk_dataset.csv.
     """
     print(f"\n[2/3] Auditing Application Security Risk Dataset: {file_path}")
     if not file_path.exists():
@@ -587,7 +587,7 @@ def audit_security_risk_dataset(file_path: Path) -> Dict[str, Any]:
 
 def audit_web_payloads_dataset(file_path: Path) -> Dict[str, Any]:
     """
-    Audits data/processed/web_security_payloads.csv.
+    Audits data/clean/web_security_payloads.csv.
     """
     print(f"\n[3/3] Auditing Web Security Payloads Dataset: {file_path}")
     if not file_path.exists():
@@ -821,7 +821,7 @@ def audit_training_pipeline_alignment(repo_root: Path) -> Dict[str, Any]:
         content = prompt_sec_script.read_text(encoding="utf-8")
         pipeline_info["prompt_security_model"] = {
             "script_path": str(prompt_sec_script),
-            "dataset_loaded": "data/processed/mpdd_clean.csv",
+            "dataset_loaded": "data/clean/mpdd_clean.csv",
             "text_column_used": "Prompt",
             "label_column_used": "isMalicious",
             "uses_web_security_payloads": "web_security_payloads" in content,
@@ -842,7 +842,7 @@ def audit_training_pipeline_alignment(repo_root: Path) -> Dict[str, Any]:
         content = app_risk_script.read_text(encoding="utf-8")
         pipeline_info["application_risk_model"] = {
             "script_path": str(app_risk_script),
-            "dataset_loaded": "data/security_risk_dataset.csv",
+            "dataset_loaded": "data/raw/security_risk_dataset.csv",
             "text_column_used": "prompt",
             "risk_labels_count": 15,
             "uses_web_security_payloads": "web_security_payloads" in content,
@@ -853,7 +853,7 @@ def audit_training_pipeline_alignment(repo_root: Path) -> Dict[str, Any]:
         }
 
     pipeline_info["web_security_payloads_usage"] = {
-        "dataset": "data/processed/web_security_payloads.csv",
+        "dataset": "data/clean/web_security_payloads.csv",
         "used_in_prompt_security_training": False,
         "used_in_application_risk_training": False,
         "finding": (
@@ -912,7 +912,7 @@ def generate_markdown_report(audit_result: Dict[str, Any], output_path: Path) ->
         "",
         "---",
         "",
-        "## 1. Dataset 1: `data/processed/mpdd_clean.csv` (Prompt Security Classification)",
+        "## 1. Dataset 1: `data/clean/mpdd_clean.csv` (Prompt Security Classification)",
         "",
         "- **Purpose:** Binary prompt security classification (0 = Benign, 1 = Malicious).",
         f"- **Shape:** {mpdd['shape']['rows']:,} rows, {mpdd['shape']['columns']} columns.",
@@ -958,7 +958,7 @@ def generate_markdown_report(audit_result: Dict[str, Any], output_path: Path) ->
         "",
         "---",
         "",
-        "## 2. Dataset 2: `data/security_risk_dataset.csv` (Application Security Risk Assessment)",
+        "## 2. Dataset 2: `data/raw/security_risk_dataset.csv` (Application Security Risk Assessment)",
         "",
         "- **Purpose:** Multi-label classification across 15 application-level security risks.",
         f"- **Shape:** {risk['shape']['rows']} rows, {risk['shape']['columns']} columns.",
@@ -1014,7 +1014,7 @@ def generate_markdown_report(audit_result: Dict[str, Any], output_path: Path) ->
         "",
         "---",
         "",
-        "## 3. Dataset 3: `data/processed/web_security_payloads.csv` (Web Security Payloads)",
+        "## 3. Dataset 3: `data/clean/web_security_payloads.csv` (Web Security Payloads)",
         "",
         "- **Purpose:** Technical web security exploit payloads across 5 vulnerability families.",
         f"- **Shape:** {payloads['shape']['rows']} rows, {payloads['shape']['columns']} columns.",
@@ -1065,14 +1065,14 @@ def generate_markdown_report(audit_result: Dict[str, Any], output_path: Path) ->
         "",
         "### Training Pipeline Verification",
         "1. **Prompt Security Model (`ml/train_prompt_security_model.py`):**",
-        "   - Consumes `data/processed/mpdd_clean.csv` (`Prompt`, `isMalicious`).",
+        "   - Consumes `data/clean/mpdd_clean.csv` (`Prompt`, `isMalicious`).",
         "   - Implements hardcoded in-memory re-labeling of 3,284 records.",
         "   - Does NOT use `web_security_payloads.csv` or `security_risk_dataset.csv`.",
         "2. **Application Risk Model (`ml/train_security_model.py`):**",
-        "   - Consumes `data/security_risk_dataset.csv` (`prompt`, 15 risk labels).",
+        "   - Consumes `data/raw/security_risk_dataset.csv` (`prompt`, 15 risk labels).",
         "   - Detects `path_traversal` as unlearnable (0 positives).",
         "   - Does NOT use `mpdd_clean.csv` or `web_security_payloads.csv`.",
-        "3. **Web Security Payloads (`data/processed/web_security_payloads.csv`):**",
+        "3. **Web Security Payloads (`data/clean/web_security_payloads.csv`):**",
         "   - **Completely unlinked.** Neither existing model trains on or evaluates against this dataset.",
         "",
         "---",
@@ -1170,9 +1170,9 @@ def main():
     print(f"Timestamp:       {datetime.now(timezone.utc).isoformat()}")
 
     # Dataset paths
-    mpdd_path = base_dir / "data" / "processed" / "mpdd_clean.csv"
-    security_risk_path = base_dir / "data" / "security_risk_dataset.csv"
-    payloads_path = base_dir / "data" / "processed" / "web_security_payloads.csv"
+    mpdd_path = base_dir / "data" / "clean" / "mpdd_clean.csv"
+    security_risk_path = base_dir / "data" / "raw" / "security_risk_dataset.csv"
+    payloads_path = base_dir / "data" / "clean" / "web_security_payloads.csv"
 
     # Execute audits
     mpdd_audit = audit_mpdd_dataset(mpdd_path)

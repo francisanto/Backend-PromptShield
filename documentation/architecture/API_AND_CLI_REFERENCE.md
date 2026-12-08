@@ -16,7 +16,8 @@ Start locally:
 
 | Method & Path | Response Schema | Purpose |
 | :--- | :--- | :--- |
-| `GET /` | JSON message | Health check (`{"message": "PromptShield AI backend is running"}`). |
+| `GET /` | JSON message | Root banner (`{"message": "PromptShield AI backend is running"}`). |
+| `GET /health` | JSON readiness | Verifies all required production model artifacts on disk (HTTP `200` when ready, `503` if degraded). |
 | `POST /analyze` | `Dict[str, Any]` | Runs secret scan, prompt injection classifier, application risk analyzer, controls/negations, and task classifier. |
 | `GET /models` | `List[ModelMetadataSchema]` | Lists registered items filtered by `category`, `provider`, `include_deprecated`, `include_preview`, and `status`. |
 | `GET /models/{model_id}` | `ModelMetadataSchema` | Fetches metadata, capabilities, lifecycle dates, and pricing for any foundation model, IDE, or app builder (404 if unknown). |
@@ -64,17 +65,18 @@ Accepts `prompt`, `scope_version` (`"v1"`/`"v2"`), `task_version` (`"v1"`/`"v4"`
 
 ## 2. Terminal CLIs
 
-### A. Main Interactive Workspace (`cli.py` / `./run_cli.sh`)
+### A. Unified Terminal CLI (`cli.py` / `./run_cli.sh`)
 
-Interactive Menu Options (`0–8`):
+Interactive Menu Options (`0–9`):
 1. Analyse, compare and optimize a prompt (Complete Workflow via `execute_unified_workflow`, including post-opt re-analysis & token/cost/rank deltas)
 2. Standalone security analysis (`analyze_prompt`)
-3. Compare foundation models for a task (`WSM` or `TOPSIS`, presets, preview opt-in, subset selection)
+3. Compare foundation models for a task (`WSM` or `TOPSIS`, presets, preview opt-in, subset selection, overrides via `precomputed_task_res`)
 4. Compare IDE coding assistants
 5. Compare AI app builders
 6. Inspect model/product catalogue
-7. Analyse a prompt from a file (UTF-8 text files; pre-scans for secrets before dispatch)
+7. Analyse a prompt from a file (UTF-8 text files; forwards `--scope-version` & `--task-version`)
 8. View help and limitations
+9. Guided scope-first workflow (`run_workflow_cli`, consolidated from former `workflow_cli.py`)
 0. Exit cleanly
 
 **Command-Line Flags (`cli.py`):**
@@ -83,25 +85,14 @@ Interactive Menu Options (`0–8`):
 .venv/bin/python cli.py --prompt "Build a FastAPI REST API with PostgreSQL."
 .venv/bin/python cli.py --file path/to/prompt.txt --no-color
 
-# Unified workflow report (scope + task + security + comparison + optimization)
-.venv/bin/python cli.py --workflow --prompt "Build a React + FastAPI app" --scope-version v1 --task-version v4
+# Unified workflow report (text or JSON)
+.venv/bin/python cli.py --workflow --prompt "Build a React + FastAPI app" --scope-version v1 --task-version v4 --json
 
-# Interactive workflow mode directly via cli.py
-.venv/bin/python cli.py --workflow --scope-version v2 --task-version v4
+# Subcommand modes
+.venv/bin/python cli.py --mode {workflow,analyze,prompt-security,app-security,task,scope,complexity,secrets,compare,optimize,batch} \
+  --prompt "..." [--compare {none,foundation_model,ide_assistant,app_builder,all}] [--category {foundation_model,ide_assistant,app_builder}] \
+  [--preset balanced] [--method {wsm,topsis}] [--scope {frontend,backend,full_stack}] [--clarify "..."] [--json]
 ```
-
-### B. Dedicated Workflow CLI (`workflow_cli.py` / `./run_workflow_cli.sh`)
-
-Drives a guided 5-step session:
-1. Multiline prompt entry
-2. Implementation scope prediction (`scope_predictor.predict()`) & user confirmation (`Frontend UI`, `Backend API`, `Full Stack App`, or auto-detected)
-3. Optional comparison selection (`1: Continue`, `2: IDE Comparison`, `3: Model Comparison`, `4: Both`, `5: App Builder Comparison`, `6: All`)
-4. Execution via `analyzers/workflow_orchestrator.py::execute_unified_workflow`
-5. Consolidated formatted terminal report (security, masked prompt, scope alignment, comparisons, optimization preview, post-opt delta checks)
-
-**Command-Line Flags (`workflow_cli.py`):**
-- `--scope-version {v1,v2}` (default: `v1`)
-- `--task-version {v1,v4}` (default: `v1`)
 
 ---
 

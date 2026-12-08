@@ -12,6 +12,28 @@ def _validate_version_flag(value: Optional[str], field_name: str, supported: Tup
     return norm
 
 
+def _validate_scope_id(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    norm = value.strip().lower()
+    supported = ("frontend", "backend", "full_stack", "design_only", "security_only", "unclear")
+    if norm not in supported:
+        raise ValueError(f"Unsupported selected_scope_id '{value}'. Supported: {', '.join(supported)}.")
+    return norm
+
+
+def _validate_preset(value: Optional[str]) -> str:
+    norm = (value or "balanced").strip().lower()
+    supported = {
+        "balanced", "cost_optimized", "quality_optimized", "long_context",
+        "agentic_power", "ecosystem_integration", "privacy_enterprise", "privacy_focused",
+        "full_stack", "frontend_ui", "code_ownership",
+    }
+    if norm not in supported:
+        raise ValueError(f"Unsupported preset '{value}'. Supported: {', '.join(sorted(supported))}.")
+    return norm
+
+
 class AnalysisMode(str, Enum):
     PROMPT_SECURITY = "prompt_security"
     APPLICATION_RISK = "application_risk"
@@ -120,6 +142,11 @@ class ModelComparisonRequest(BaseModel):
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
         return _validate_version_flag(v, "task_version", ("v1", "v4"))
+
+    @field_validator("preset")
+    @classmethod
+    def check_preset(cls, v: Optional[str]) -> str:
+        return _validate_preset(v)
 
 
 class CostBreakdownSchema(BaseModel):
@@ -256,6 +283,7 @@ class PromptFeaturesSchema(BaseModel):
 
 class TaskClassificationSchema(BaseModel):
     predicted_category: str
+    primary_domain: Optional[str] = None
     confidence: float
     category_probabilities: Dict[str, float]
     model_source: str
@@ -279,6 +307,7 @@ class ModelComparisonResponse(BaseModel):
     model_details: Dict[str, ModelComparisonItemSchema] = {}
     ranked_products: Optional[List[RankedProductSchema]] = None
     product_details: Optional[Dict[str, ProductComparisonItemSchema]] = None
+    scope_context_applied: Optional[Dict[str, Any]] = None
     provenance_declarations: Dict[str, str]
 
 
@@ -358,6 +387,16 @@ class WorkflowRequest(BaseModel):
     def check_task_version(cls, v: Optional[str]) -> str:
         return _validate_version_flag(v, "task_version", ("v1", "v4"))
 
+    @field_validator("selected_scope_id")
+    @classmethod
+    def check_selected_scope_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_scope_id(v)
+
+    @field_validator("preset")
+    @classmethod
+    def check_preset(cls, v: Optional[str]) -> str:
+        return _validate_preset(v)
+
 
 class OptimizeRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to analyze and deterministically optimize")
@@ -383,6 +422,7 @@ class OptimizeRequest(BaseModel):
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
         return _validate_version_flag(v, "task_version", ("v1", "v4"))
+
 
 class WorkflowResponse(BaseModel):
     status: str = "success"

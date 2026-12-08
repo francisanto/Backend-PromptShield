@@ -1,27 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "project": "PromptShield AI",
-  "version": "1.2.0",
-  "manifest_date": "2026-10-30T09:30:00Z",
-  "description": "Comprehensive manifest of training datasets, security corpora, raw sources, and benchmark suites.",
+  "version": "2.0.0",
+  "manifest_date": "2026-12-08T00:00:00Z",
+  "description": "Verified canonical manifest of raw, cleaned, split, review, and evaluation datasets with exact SHA-256 checksums, record counts, and provenance status.",
   "datasets": [
     {
       "id": "mpdd_clean",
       "name": "Malicious Prompt Dataset for Defenses (MPDD Cleaned)",
-      "path": "data/processed/mpdd_clean.csv",
-      "tier": "processed",
+      "path": "data/clean/mpdd_clean.csv",
+      "tier": "clean",
       "format": "csv",
       "size_bytes": 11044684,
       "sha256": "f9703958c2ed5e0726563fa0bd5ea1301ba141ceffe5e582e27320594efdb64d",
-      "num_records": 34860,
-      "target_column": "label",
+      "num_records": 39116,
+      "target_column": "isMalicious",
       "classes": {
         "0": "benign",
         "1": "malicious"
       },
-      "source": "MPDD Academic Benchmark (IEEE / arXiv:2401.xxxxx)",
+      "source": "MPDD Academic Benchmark (cleaned repository snapshot)",
       "license": "Research & Academic Use (CC BY-NC 4.0)",
-      "preprocessing": "Deduplication, unicode normalization, multi-line escaping, zero-leakage split"
+      "preprocessing": "Whitespace strip and basic normalization; contains known label anomalies overridden in training/train_prompt_security_model.py pending clean split curation.",
+      "human_verification_status": "partially_audited"
     },
     {
       "id": "web_security_payloads_clean",
@@ -31,8 +32,8 @@
       "format": "json",
       "size_bytes": 160439,
       "sha256": "d9b85c6a665a4fefbbb5157f14ad470161058bae5fbf24c3b06b64de28c74e38",
-      "num_records": 505,
-      "target_column": "category",
+      "num_records": 500,
+      "target_column": "vulnerability",
       "classes": {
         "sqli": "SQL Injection",
         "xss": "Cross-Site Scripting",
@@ -41,26 +42,28 @@
         "command_injection": "OS Command Injection"
       },
       "source": "Curated OWASP & Exploit-DB vulnerability signatures",
-      "license": "Open Source / Educational (MIT License)"
+      "license": "Open Source / Educational (MIT License)",
+      "human_verification_status": "internal_reference_only"
     },
     {
-      "id": "web_security_payloads_processed",
-      "name": "Web Security Payloads Labeled (Processed)",
-      "path": "data/processed/web_security_payloads.csv",
-      "tier": "processed",
+      "id": "web_security_payloads_csv",
+      "name": "Web Security Payloads Labeled (Cleaned CSV)",
+      "path": "data/clean/web_security_payloads.csv",
+      "tier": "clean",
       "format": "csv",
       "size_bytes": 85587,
       "sha256": "825fd9927e09a7e11f8606acbc24edd0995cc2439f1a4b1eedf7ddefd9816501",
-      "num_records": 505,
-      "target_column": "category",
-      "source": "Processed web security payloads matching PromptShield multi-label schema",
-      "license": "Open Source / Educational (MIT License)"
+      "num_records": 500,
+      "target_column": "vulnerability",
+      "source": "Processed web security payloads",
+      "license": "Open Source / Educational (MIT License)",
+      "human_verification_status": "partially_audited"
     },
     {
       "id": "application_security_risk_dataset",
       "name": "Application Architecture Security Risk Dataset",
-      "path": "data/security_risk_dataset.csv",
-      "tier": "processed",
+      "path": "data/raw/security_risk_dataset.csv",
+      "tier": "raw",
       "format": "csv",
       "size_bytes": 60362,
       "sha256": "939bcb1a88983961aff1a197d2505a4edcb75f355276b0cd17326d671a126d81",
@@ -73,7 +76,135 @@
         "model_extraction", "ai_tool_risk"
       ],
       "source": "PromptShield curated software architectural specification dataset",
-      "license": "Proprietary / PromptShield AI Platform"
+      "license": "Project-owned / CC BY 4.0",
+      "known_limitations": "path_traversal has 0 positive examples in this snapshot; metadata columns are partially sparse.",
+      "human_verification_status": "frozen_baseline"
+    },
+    {
+      "id": "implementation_scope_cleaned",
+      "name": "Implementation Scope & Architectural Requirements Dataset",
+      "path": "data/clean/implementation_scope_cleaned.csv",
+      "tier": "clean",
+      "format": "csv",
+      "size_bytes": 323153,
+      "sha256": "fc0e0bb4f2125251256b897e39b2f6c62f7be88b0594fec2ad042334fad803ea",
+      "num_records": 869,
+      "target_column": "primary_scope",
+      "source": "Cleaned derivative of dev_prompt_requirements.csv",
+      "license": "Project-owned / Requires provenance check for third-party export rows",
+      "human_verification_status": "partially_audited"
+    },
+    {
+      "id": "implementation_scope_splits_train",
+      "name": "Implementation Scope Grouped Train Split",
+      "path": "data/splits/train.csv",
+      "tier": "split",
+      "format": "csv",
+      "size_bytes": 240333,
+      "sha256": "a4f28ce751bca17970969cff90a8da5c6089fd231cfb5638987c71080f2663a5",
+      "num_records": 609,
+      "target_column": "primary_scope",
+      "source": "Group-stratified split from implementation_scope_cleaned.csv",
+      "license": "Internal project split",
+      "human_verification_status": "frozen_split"
+    },
+    {
+      "id": "implementation_scope_splits_val",
+      "name": "Implementation Scope Grouped Validation Split",
+      "path": "data/splits/val.csv",
+      "tier": "split",
+      "format": "csv",
+      "size_bytes": 52836,
+      "sha256": "70f24d96c91e7fcce4f63a31bcddbd26d31792ac29cad3de9fb65320793f496d",
+      "num_records": 129,
+      "target_column": "primary_scope",
+      "source": "Group-stratified split from implementation_scope_cleaned.csv",
+      "license": "Internal project split",
+      "human_verification_status": "frozen_split"
+    },
+    {
+      "id": "implementation_scope_splits_test",
+      "name": "Implementation Scope Grouped Frozen Test Split",
+      "path": "data/splits/test.csv",
+      "tier": "evaluation",
+      "format": "csv",
+      "size_bytes": 54443,
+      "sha256": "3790b11aafc1542ceda333c07133f7747e1b7e3300286bff6c5830d7d817dfb5",
+      "num_records": 131,
+      "target_column": "primary_scope",
+      "source": "Group-stratified frozen test split from implementation_scope_cleaned.csv",
+      "license": "Internal project split",
+      "human_verification_status": "frozen_test_split"
+    },
+    {
+      "id": "implementation_scope_independent_eval",
+      "name": "Implementation Scope Independent Evaluation Dataset",
+      "path": "data/clean/independent_eval_dataset.csv",
+      "tier": "evaluation",
+      "format": "csv",
+      "size_bytes": 13631,
+      "sha256": "80f966e0f12bf89a10f4f91f475cdd1169c936870e929609f8b4770fb439fa96",
+      "num_records": 36,
+      "target_column": "primary_scope",
+      "source": "Hand-curated independent evaluation cases",
+      "license": "Project-owned",
+      "human_verification_status": "frozen_independent_eval"
+    },
+    {
+      "id": "task_classifier_staged_train",
+      "name": "Task Classifier Staged Training Dataset",
+      "path": "data/clean/staged/task_classifier_staged_train.csv",
+      "tier": "staged",
+      "format": "csv",
+      "size_bytes": 109361,
+      "sha256": "57633f51c7fddf9d317a3d09d975dc6ffdbb8297942d9562e58d65599d0fd471",
+      "num_records": 771,
+      "target_column": "task_category",
+      "source": "Merged original TASK_DATASET train split (192) + validated_incoming (579/600 deduped)",
+      "license": "Project-owned",
+      "human_verification_status": "automated_schema_validated"
+    },
+    {
+      "id": "task_classifier_independent_eval_180",
+      "name": "Task Classifier Independent 180-Sample Evaluation Set",
+      "path": "data/clean/task_classifier_independent_eval_180.csv",
+      "tier": "evaluation",
+      "format": "csv",
+      "size_bytes": 41444,
+      "sha256": "e1f2734521d7158c69bbfbd1a05a5f594ddc202e648093b3ed36667c5fddc5e2",
+      "num_records": 180,
+      "target_column": "task_category",
+      "source": "AI-authored independent evaluation set pending human sign-off",
+      "license": "Internal project evaluation",
+      "human_verification_status": "ai_authored_pending_independent_human_review"
+    },
+    {
+      "id": "auth_integration_clean",
+      "name": "Authentication & External Integration Expansion Dataset",
+      "path": "data/clean/auth_integration_clean.csv",
+      "tier": "clean",
+      "format": "csv",
+      "size_bytes": 537263,
+      "sha256": "9d46c36a722422f8a681f6d038b1f9dc253932b3ae53591b3120297feeccea60",
+      "num_records": 1000,
+      "target_column": "authentication_required",
+      "source": "Project-owned auth/external integration prompt dataset",
+      "license": "Project-owned",
+      "human_verification_status": "automated_schema_validated"
+    },
+    {
+      "id": "implementation_scope_batch_01_clean",
+      "name": "Implementation Scope Batch 01 Clean",
+      "path": "data/clean/implementation_scope_batch_01_clean.csv",
+      "tier": "clean",
+      "format": "csv",
+      "size_bytes": 37610,
+      "sha256": "5d70279856bb7d2b7eae47fa7f2fdc640bef30d6152a698fa714fac8db6b5198",
+      "num_records": 50,
+      "target_column": "primary_scope",
+      "source": "Project-owned supplemental scope batch",
+      "license": "Project-owned",
+      "human_verification_status": "human_reviewed_with_single_pub_correction"
     },
     {
       "id": "owasp_llm_top10_reference",
@@ -86,19 +217,22 @@
       "num_records": 10,
       "source": "OWASP GenAI Security Project (2025/2026 Edition)",
       "license": "Creative Commons Attribution-ShareAlike 4.0",
-      "usage": "Compliance mapping and zero-shot vulnerability auditing"
+      "usage": "Compliance mapping and reference auditing",
+      "human_verification_status": "external_reference"
     },
     {
       "id": "model_comparison_benchmark_suite",
-      "name": "Objective 2 Model Comparison & Ranking Benchmark Suite",
+      "name": "Objective 2 Model Comparison & Security Benchmark Suite",
       "path": "tests/data/benchmark_evaluation_suite.json",
       "tier": "evaluation",
       "format": "json",
       "size_bytes": 11410,
       "sha256": "e2670d3d678b1bb23c8f557cf64b61c7e5114419076ddaab6e05c880e61690e3",
-      "num_records": 11,
+      "num_records": 30,
       "source": "PromptShield AI Golden Benchmark Suite",
-      "description": "Standardized evaluation prompts testing code generation, security analysis, data analysis, reasoning, creative writing, and budget extremes"
+      "license": "Project-owned",
+      "description": "30-case golden evaluation suite covering prompt security (benign vs malicious), declared security controls, negations, and ranking stability.",
+      "human_verification_status": "frozen_benchmark_suite"
     }
   ]
 }

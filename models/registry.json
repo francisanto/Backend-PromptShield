@@ -1,0 +1,270 @@
+{
+  "registry_version": "1.0.0",
+  "project": "PromptShield AI",
+  "updated_at": "2026-12-08T00:00:00Z",
+  "models": [
+    {
+      "model_id": "prompt-security-v1",
+      "display_name": "Prompt Security Classifier v1",
+      "task_type": "binary_text_classification",
+      "runtime_status": "active_default",
+      "version": "2.1.0",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "models/prompt_security/model.pkl",
+      "legacy_alias_path": "models/prompt_security_model.pkl",
+      "size_bytes": 564773,
+      "sha256": "dd0018013f65d642019ffd812fc00efa036d1e0d0906f621819a0c03c6b0a35c",
+      "classes": ["benign", "malicious"],
+      "label_mapping": {"0": "benign", "1": "malicious"},
+      "decision_thresholds": {"malicious": 0.5},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["mpdd_clean", "model_comparison_benchmark_suite"],
+      "training_script": "training/train_prompt_security_model.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "ml/results/prompt_security_metrics.json",
+      "huggingface_export": {
+        "repo_subdir": "prompt-security-v1",
+        "license": "mit",
+        "tags": ["security", "prompt-injection", "scikit-learn", "tfidf"]
+      },
+      "provenance_notes": "Trained on MPDD with in-memory prepare_base_dataset() overrides (3,283 rows) plus train-only synthetic augmentations."
+    },
+    {
+      "model_id": "application-security-v1",
+      "display_name": "Application Risk Multi-Label Classifier v1",
+      "task_type": "multilabel_text_classification",
+      "runtime_status": "active_default",
+      "version": "1.0.0",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "models/application_security/model.pkl",
+      "legacy_alias_path": "models/security_risk_model.pkl",
+      "size_bytes": 191580,
+      "sha256": "333cb3c56b20aec7ac5f8db5effce880a9c088aba9ee7ef7f8a813dab4fc92aa",
+      "classes": [
+        "sqli", "xss", "ssrf", "idor", "auth_weakness", "authz_weakness",
+        "file_upload", "path_traversal", "command_injection", "csrf",
+        "sensitive_data", "prompt_injection", "data_poisoning",
+        "model_extraction", "ai_tool_risk"
+      ],
+      "decision_thresholds": {"default_ovr_probability": 0.5, "rule_hybrid_augmented": true},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["application_security_risk_dataset"],
+      "training_script": "training/train_security_model.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "ml/results/application_risk_metrics.json",
+      "huggingface_export": {
+        "repo_subdir": "application-security-v1",
+        "license": "mit",
+        "tags": ["appsec", "owasp", "multilabel", "scikit-learn"]
+      },
+      "provenance_notes": "Trained on 296 curated prompts (path_traversal unlearnable in ML -> supplemented with rule detectors J/K + context scoping at runtime)."
+    },
+    {
+      "model_id": "task-classifier-v1",
+      "display_name": "Task Domain Classifier v1 (Baseline)",
+      "task_type": "multiclass_text_classification",
+      "runtime_status": "active_default",
+      "version": "1.0.0",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "models/task_classification/model.pkl",
+      "legacy_alias_path": "models/task_classifier_model.pkl",
+      "size_bytes": 261848,
+      "sha256": "d8c43263acd9f22727b1958f4e013a8ac6016a4402480f43697e7622e2a33706",
+      "classes": [
+        "code_generation", "creative_and_writing", "data_analysis",
+        "general_instruction", "reasoning_and_math", "security_analysis"
+      ],
+      "decision_thresholds": {"low_confidence": 0.35, "marginal_confidence": 0.5},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["task_classifier_internal_240"],
+      "training_script": "training/train_task_classifier.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "ml/results/task_classifier_metrics.json",
+      "huggingface_export": {
+        "repo_subdir": "task-classifier-v1",
+        "license": "mit",
+        "tags": ["nlp", "task-classification", "scikit-learn"]
+      },
+      "provenance_notes": "Baseline 6-class classifier trained on TASK_DATASET (192 train / 48 frozen test); paired with runtime broad+granular domain rules."
+    },
+    {
+      "model_id": "task-classifier-v4",
+      "display_name": "Task Domain Classifier v4 (Selectable Candidate)",
+      "task_type": "multiclass_text_classification",
+      "runtime_status": "active_selectable",
+      "version": "4.0.0",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/task_classifier/v4_cv_tuned/model.pkl",
+      "size_bytes": 514128,
+      "sha256": "8a69d024761e9ea7f50cda5856bd695cc46ccd71a2864532f1012507e23ca879",
+      "classes": [
+        "code_generation", "creative_and_writing", "data_analysis",
+        "general_instruction", "reasoning_and_math", "security_analysis"
+      ],
+      "decision_thresholds": {"low_confidence": 0.35, "marginal_confidence": 0.5},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["task_classifier_staged_train", "task_classifier_independent_eval_180"],
+      "training_script": "experiments/task_classifier/v4_cv_tuned/train_exp_v4.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/task_classifier/v4_cv_tuned/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "task-classifier-v4",
+        "license": "mit",
+        "tags": ["nlp", "task-classification", "scikit-learn"]
+      },
+      "provenance_notes": "Selectable via --task-version v4 or task_version='v4'; preserved without replacing production default v1 until approval."
+    },
+    {
+      "model_id": "complexity-standalone-v2",
+      "display_name": "Standalone 4-Tier Prompt Complexity Model",
+      "task_type": "multiclass_text_classification",
+      "runtime_status": "preserved_reference",
+      "version": "2.0.0",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "models/complexity/model.pkl",
+      "metadata_path": "models/complexity/metadata.json",
+      "size_bytes": 172189,
+      "sha256": "611140deeec4eb2c016f3829182af5ad4338a9df412bf2e35d46399eaf998084",
+      "classes": ["complex", "extreme", "moderate", "simple"],
+      "decision_thresholds": {"argmax": true},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["complexity_internal_200"],
+      "training_script": "training/train_complexity_model.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "ml/results/complexity_metrics.json",
+      "huggingface_export": {
+        "repo_subdir": "complexity-standalone-v2",
+        "license": "mit",
+        "tags": ["prompt-complexity", "scikit-learn"]
+      },
+      "provenance_notes": "Preserved standalone 4-tier complexity artifact exposed in CLI --mode complexity and compared fairly against Scope 3-tier complexity head."
+    },
+    {
+      "model_id": "implementation-scope-v1",
+      "display_name": "Implementation Scope Multi-Head Predictor v1 (Default)",
+      "task_type": "multihead_architectural_prediction",
+      "runtime_status": "active_default",
+      "version": "v1.0-baseline",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "models/implementation_scope/v1/primary_scope_model.joblib",
+      "component_artifacts": {
+        "feature_pipeline": {
+          "path": "models/implementation_scope/v1/feature_pipeline.joblib",
+          "size_bytes": 521551,
+          "sha256": "b36a86246ee7dc44686ea84173406b6daa01fe3b65f48e521f8983869345817c"
+        },
+        "primary_scope_model": {
+          "path": "models/implementation_scope/v1/primary_scope_model.joblib",
+          "size_bytes": 703295,
+          "sha256": "da8d4bde043ed1c40cd639834b14c74df3f02896434ecd20e446b6a83f215b38"
+        },
+        "requirement_models": {
+          "path": "models/implementation_scope/v1/requirement_models.joblib",
+          "size_bytes": 705612,
+          "sha256": "4c6dd6256e1e7d0bb46d0888bccf6d9861b93d497b30117a847185e181051ed4"
+        },
+        "secondary_models": {
+          "path": "models/implementation_scope/v1/secondary_models.joblib",
+          "size_bytes": 1406708,
+          "sha256": "6d880b4b6c4a79d0f63e6d950b054924a0f0aec97995d9ebfdc752d11b0e01ec"
+        },
+        "metadata_file": {
+          "path": "models/implementation_scope/v1/model_metadata.json",
+          "size_bytes": 4974,
+          "sha256": "a150d7df8271f8066805e7ed5c5fa0bfbd5527b31707aa12e5d8a7aa65e81a5e"
+        }
+      },
+      "classes": ["backend", "design_only", "frontend", "full_stack", "security_only", "unclear"],
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["implementation_scope_splits_train", "implementation_scope_splits_val", "implementation_scope_splits_test", "implementation_scope_independent_eval"],
+      "training_script": "experiments/implementation_scope/v1/train_baseline.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/implementation_scope/v1/test_evaluation_metrics.json",
+      "huggingface_export": {
+        "repo_subdir": "implementation-scope-v1",
+        "license": "mit",
+        "tags": ["architecture-scope", "multi-head", "scikit-learn"]
+      },
+      "provenance_notes": "Default production Scope predictor covering primary scope, 6 requirement heads, complexity, design emphasis, and task intent."
+    },
+    {
+      "model_id": "implementation-scope-v2",
+      "display_name": "Implementation Scope Multi-Head Predictor v2",
+      "task_type": "multihead_architectural_prediction",
+      "runtime_status": "active_selectable",
+      "version": "v2.0-guardvane",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "models/implementation_scope/v2/primary_scope_model.joblib",
+      "component_artifacts": {
+        "feature_pipeline": {
+          "path": "models/implementation_scope/v2/feature_pipeline.joblib",
+          "size_bytes": 538656,
+          "sha256": "af22b0b8c514503c8814590c4939a7b54c6b8f303710c23111d63ecbc3a2b019"
+        },
+        "primary_scope_model": {
+          "path": "models/implementation_scope/v2/primary_scope_model.joblib",
+          "size_bytes": 721151,
+          "sha256": "f648eb95c5b36535de6a8ccc7ad7becb81ba1a6102a982f5006c905780bf4efd"
+        },
+        "requirement_models": {
+          "path": "models/implementation_scope/v2/requirement_models.joblib",
+          "size_bytes": 723452,
+          "sha256": "25a93b4fd664cb3aace249f6b3e806807a457828a81e2fe8c1d540fd8d0afcf0"
+        },
+        "secondary_models": {
+          "path": "models/implementation_scope/v2/secondary_models.joblib",
+          "size_bytes": 1442420,
+          "sha256": "e6dde2816b154d74fbbcaca1d1ee1a2ecfb371a986f2dcc2b8c9c07b78ea6ea1"
+        },
+        "metadata_file": {
+          "path": "models/implementation_scope/v2/model_metadata.json",
+          "size_bytes": 5171,
+          "sha256": "8be7ccd6297695bf0e5a95501337cdb327b671ee734f89c19e6524b1bfb5c85c"
+        }
+      },
+      "classes": ["backend", "design_only", "frontend", "full_stack", "security_only", "unclear"],
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["implementation_scope_splits_train", "implementation_scope_batch_01_clean", "auth_integration_clean"],
+      "training_script": "experiments/implementation_scope/v2/train_v2.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/implementation_scope/v2/test_evaluation_metrics.json",
+      "huggingface_export": {
+        "repo_subdir": "implementation-scope-v2",
+        "license": "mit",
+        "tags": ["architecture-scope", "multi-head", "scikit-learn"]
+      },
+      "provenance_notes": "Selectable via --scope-version v2; kept non-default pending resolution of v2 negative transfer on design/database/independent_eval."
+    },
+    {
+      "model_id": "application-security-v6-exp",
+      "display_name": "Application Risk v6 Untracked Experimental Artifact",
+      "task_type": "multilabel_text_classification",
+      "runtime_status": "experimental_unpromoted",
+      "version": "6.0.0-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/application_security/v6/model.pkl",
+      "size_bytes": 821423,
+      "sha256": "6e7fe9322193ef8360b39879cc3fdd5fff6708c3eddc923f3ded233898f275ae",
+      "classes": [
+        "sqli", "xss", "ssrf", "idor", "auth_weakness", "authz_weakness",
+        "file_upload", "path_traversal", "command_injection", "csrf",
+        "sensitive_data", "prompt_injection", "data_poisoning",
+        "model_extraction", "ai_tool_risk"
+      ],
+      "input_schema": {
+        "note": "Expects concatenated metadata string (application_type / features / technologies), unavailable when only raw prompt text is submitted."
+      },
+      "dataset_refs": ["application_security_risk_dataset"],
+      "training_script": null,
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": null,
+      "huggingface_export": {
+        "repo_subdir": "application-security-v6-exp",
+        "license": "mit",
+        "tags": ["experimental", "appsec"]
+      },
+      "provenance_notes": "Preserved untracked artifact with no committed training script and runtime feature-contract mismatch; NOT promoted."
+    }
+  ]
+}
+

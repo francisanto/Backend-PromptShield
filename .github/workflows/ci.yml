@@ -1,0 +1,49 @@
+
+name: PromptShield AI CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q analyzers training main.py cli.py models/schemas.py
+
+      - name: Run unit tests independent of gitignored .pkl binaries
+        run: |
+          python -m pytest -q \
+            tests/test_cli.py \
+            tests/test_ui_prompt_understanding.py \
+            tests/test_v6_task_integration.py \
+            tests/test_m1_regressions.py \
+            -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer"
+
+      - name: Run full model & evaluation suite when serialized artifacts exist
+        run: |
+          if [ -f "models/prompt_security/model.pkl" ]; then
+            python -m pytest -q -k "not test_6_fastapi_endpoints"
+            python training/evaluate_models.py --models registry task_classifier golden_benchmark_suite
+          else
+            echo "Gitignored .pkl model artifacts not present in clean checkout; running non-binary core checks only."
+            python -c "from analyzers.model_comparison.registry import registry; assert len(registry.list_models()) >= 1; print('Registry OK')"
+          fi

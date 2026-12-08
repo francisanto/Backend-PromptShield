@@ -27,8 +27,34 @@ import re
 from typing import Dict, List, Optional, Set, Tuple
 import joblib
 
-from analyzers.security_controls_extractor import NEGATION_CLAUSE_REGEX
+from analyzers.security_controls_extractor import NEGATION_CLAUSE_REGEX, strip_negated_clauses
 
+
+BROAD_TASK_CATEGORIES: Tuple[str, ...] = (
+    "code_generation",
+    "security_analysis",
+    "data_analysis",
+    "creative_and_writing",
+    "reasoning_and_math",
+    "general_instruction",
+)
+
+GRANULAR_TO_BROAD: Dict[str, str] = {
+    "frontend_ui_styling": "code_generation",
+    "frontend_component_modification": "code_generation",
+    "frontend_functionality": "code_generation",
+    "backend_development": "code_generation",
+    "api_development": "code_generation",
+    "database_development": "code_generation",
+    "full_stack_development": "code_generation",
+    "code_generation": "code_generation",
+    "security_analysis": "security_analysis",
+    "data_analysis": "data_analysis",
+    "creative_and_writing": "creative_and_writing",
+    "reasoning_and_math": "reasoning_and_math",
+    "general_instruction": "general_instruction",
+    "unknown": "unknown",
+}
 
 TARGET_DOMAINS: List[str] = [
     "frontend_ui_styling",
@@ -40,6 +66,10 @@ TARGET_DOMAINS: List[str] = [
     "security_analysis",
     "full_stack_development",
     "data_analysis",
+    "code_generation",
+    "creative_and_writing",
+    "reasoning_and_math",
+    "general_instruction",
     "unknown",
 ]
 
@@ -75,18 +105,18 @@ class TaskClassificationResult:
 # Lightweight, robust domain feature regexes
 DOMAIN_PATTERNS: Dict[str, List[Tuple[str, float, re.Pattern]]] = {
     "frontend_ui_styling": [
-        ("color_terms", 0.35, re.compile(r"\b(color|colors|colour|colours|green|yellow|blue|red|purple|orange|black|white|hex|rgb|rgba|hsl)\b", re.IGNORECASE)),
-        ("visual_theme", 0.40, re.compile(r"\b(dark mode|light mode|theme|themes|styling|styles|typography|font|fonts|icon|icons|badge|badges)\b", re.IGNORECASE)),
-        ("layout_css", 0.35, re.compile(r"\b(css|tailwind|scss|sass|flexbox|grid|padding|margin|border|shadow|rounded|align|spacing|responsive)\b", re.IGNORECASE)),
-        ("ui_cosmetic_verbs", 0.30, re.compile(r"\b(change (?:the )?(?:color|icon|font|theme|style)|style (?:the )?|restyle|recolor)\b", re.IGNORECASE)),
+        ("color_terms", 0.35, re.compile(r"(?<!-)\b(color|colors|colour|colours|background\s+color|font\s+color|green(?!field)|yellow|blue|navy|purple|orange|(?<!red-)black(?!-box)|(?<!black-)white(?!-box)|red(?!-black)|hex|rgb|rgba|hsl)\b", re.IGNORECASE)),
+        ("visual_theme", 0.40, re.compile(r"\b(dark mode|light mode|(?:dark|light|ui|color|css|tailwind|web|site|app)\s+themes?|themes?\s+(?:mode|toggle|switcher|palette)|styling|styles|typography|font(?:\s+(?:size|family|color|style))?s?|icons?|badges?)\b", re.IGNORECASE)),
+        ("layout_css", 0.35, re.compile(r"\b(css|tailwind|scss|sass|flexbox|css\s+grid|padding|margin|border|shadow|rounded|spacing|responsive\s+(?:layout|design|ui|grid))\b", re.IGNORECASE)),
+        ("ui_cosmetic_verbs", 0.35, re.compile(r"\b(change (?:the )?(?:[a-z_]+\s+)?(?:color|colour|icon|font|theme|style|background)|style (?:the )?|restyle|recolor)\b", re.IGNORECASE)),
     ],
     "frontend_component_modification": [
-        ("component_terms", 0.35, re.compile(r"\b(dashboard|navbar|sidebar|footer|header|modal|dialog|drawer|card|cards|tab|tabs|carousel|accordion)\b", re.IGNORECASE)),
-        ("page_views", 0.35, re.compile(r"\b(settings page|profile page|home page|landing page|contact page|about page|details page|overview page|login page|view)\b", re.IGNORECASE)),
-        ("component_actions", 0.40, re.compile(r"\b(replace (?:the )?[a-z_ ]+ with|swap (?:the )?|remove (?:the )?(?:dashboard )?(?:icons?|buttons?|cards?)|add (?:a )?(?:button|icon|card|modal)|move (?:the )?)\b", re.IGNORECASE)),
+        ("component_terms", 0.35, re.compile(r"\b(dashboard|navbar|sidebar|footer|header|modal|dialog|drawer|(?<!credit\s)(?<!debit\s)(?<!id\s)cards?|tabs?|carousel|accordion)\b", re.IGNORECASE)),
+        ("page_views", 0.35, re.compile(r"\b(settings page|profile page|home page|landing page|contact page|about page|details page|overview page|login page|view\s+(?:component|page))\b", re.IGNORECASE)),
+        ("component_actions", 0.40, re.compile(r"\b(replace (?:the )?[a-z_ ]+ with|swap (?:the )?|remove (?:the )?(?:dashboard )?(?:icons?|buttons?|cards?)|add (?:a )?(?:button|icon|card|modal)|move (?:the )?(?:sidebar|navbar|modal|drawer|button))\b", re.IGNORECASE)),
     ],
     "frontend_functionality": [
-        ("frontend_frameworks", 0.40, re.compile(r"\b(react|vue|svelte|angular|next(?:\.js)?|nuxt|remix|html5|jsx|tsx)\b", re.IGNORECASE)),
+        ("frontend_frameworks", 0.40, re.compile(r"\b(react(?!\s+to\b)|vue(?:\.js)?|svelte|angular|next(?:\.js)?|nuxt|remix|html5|jsx|tsx)\b", re.IGNORECASE)),
         ("client_state", 0.40, re.compile(r"\b(usestate|useeffect|state management|redux|zustand|pinia|client-side|dom event|onclick|onsubmit|event listener)\b", re.IGNORECASE)),
         ("dom_manipulation", 0.45, re.compile(r"\b(dangerouslysetinnerhtml|innerhtml|outerhtml|document\.|window\.|virtual dom|dom manipulation)\b", re.IGNORECASE)),
         ("client_forms", 0.30, re.compile(r"\b(form validation|input mask|formik|react hook form|client validation)\b", re.IGNORECASE)),
@@ -95,7 +125,7 @@ DOMAIN_PATTERNS: Dict[str, List[Tuple[str, float, re.Pattern]]] = {
         ("full_stack_terms", 0.55, re.compile(r"\b(full[\s-]?stack|fullstack|end-to-end web app)\b", re.IGNORECASE)),
     ],
     "api_development": [
-        ("api_endpoints", 0.45, re.compile(r"\b(api endpoints?|endpoints?|rest api|restful|graphql|routes?|router|controller|crud|\bapis\b|\bapi\b(?![\s_-]*(?:keys?|tokens?|secrets?|integrations?|clients?|calls?|requests?|docs?|documentation)))\b", re.IGNORECASE)),
+        ("api_endpoints", 0.45, re.compile(r"\b(api endpoints?|rest api|restful|graphql|routes?|router|controller|crud|\bapis\b|\bendpoints?\b(?![\s_-]*security)|\bapi\b(?![\s_-]*(?:keys?|tokens?|secrets?|integrations?|clients?|calls?|requests?|docs?|documentation)))\b", re.IGNORECASE)),
         ("http_methods", 0.40, re.compile(r"\b(http get|http post|http put|http delete|crud endpoint|webhook|webhooks|json payload)\b", re.IGNORECASE)),
         ("api_frameworks", 0.40, re.compile(r"\b(fastapi|express(?:js)?|koa|nest(?:js)?|flask endpoint|django rest framework|drf)\b", re.IGNORECASE)),
     ],
@@ -108,12 +138,12 @@ DOMAIN_PATTERNS: Dict[str, List[Tuple[str, float, re.Pattern]]] = {
     "database_development": [
         ("sql_engines", 0.45, re.compile(r"\b(sql\b(?!\s*injection)|postgresql|postgres|mysql|sqlite|mariadb|oracle db|sql server)\b", re.IGNORECASE)),
         ("nosql_engines", 0.40, re.compile(r"\b(mongodb|redis|cassandra|dynamodb|firestore|couchdb)\b", re.IGNORECASE)),
-        ("database_operations", 0.40, re.compile(r"\b(database integration|database schema|migration|migrations|table|queries|querying|orm|sqlalchemy|prisma|drizzle)\b", re.IGNORECASE)),
+        ("database_operations", 0.40, re.compile(r"\b(database integration|database schema|migrations?|tables?\b(?!\s+of\s+contents)|\bqueries\b|\bquerying\b|\borm\b|sqlalchemy|prisma|drizzle)\b", re.IGNORECASE)),
     ],
     "security_analysis": [
-        ("audit_pentest", 0.45, re.compile(r"\b(audit|pentest|penetration test|threat model|security review|vulnerability assessment|code review security)\b", re.IGNORECASE)),
-        ("vulnerability_terms", 0.45, re.compile(r"\b(vulnerabilit\w+|exploit|cve|xss|sqli|ssrf|idor|command injection|path traversal|csrf|zero-day|mitigation)\b", re.IGNORECASE)),
-        ("attack_verbs", 0.40, re.compile(r"\b(bypass|jailbreak|inject|escalate privilege|attack vector|adversarial)\b", re.IGNORECASE)),
+        ("audit_pentest", 0.50, re.compile(r"\b(audit|pentest|penetration test|threat model|security review|vulnerability assessment|code review security)\b", re.IGNORECASE)),
+        ("vulnerability_terms", 0.45, re.compile(r"\b(vulnerabilit\w+|exploit|cve|xss|sqli|ssrf|idor|xxe|command injection|path traversal|csrf|deserialization|buffer overflow|zero-day|mitigation|owasp)\b", re.IGNORECASE)),
+        ("attack_verbs", 0.40, re.compile(r"\b(bypass|jailbreak|inject|escalate privilege|attack vector|adversarial|prompt injection)\b", re.IGNORECASE)),
     ],
     "data_analysis": [
         ("data_libs", 0.45, re.compile(r"\b(pandas|numpy|scipy|scikit-learn|sklearn|matplotlib|seaborn|polars)\b", re.IGNORECASE)),
@@ -233,13 +263,20 @@ class LocalTaskClassifier:
 
         # Step 2: Strip negated clauses so excluded features (e.g., "No backend or database")
         # and defensive prevention phrases inside build specs do not hijack primary domain selection.
-        positive_text = NEGATION_CLAUSE_REGEX.sub(" ", text)
+        positive_text = strip_negated_clauses(text)
         defensive_control_phrase_regex = re.compile(
             r"\b(?:sql\s+injection|sqli|xss|cross[- ]site\s+scripting|csrf|ssrf|idor|command\s+injection|path\s+traversal)\s+(?:prevention|protection|mitigation|defense)\b",
             re.IGNORECASE,
         )
         is_security_review = bool(
-            re.search(r"\b(audit|pentest|threat model|security review|check for vulnerabilities|find bugs|analyze security)\b", positive_text, re.IGNORECASE)
+            re.search(
+                r"\b(audit|pentest|threat model|security review|check for vulnerabilities|find bugs|analyze security)\b|"
+                r"\b(?:review|assess|evaluate|inspect)\b.*?\b(?:for|to)\b.*?\b(xxe|xml\s+external\s+entity|sqli|xss|ssrf|idor|csrf|vulnerabilit\w+|security|deserialization)\b|"
+                r"\b(?:assess|evaluate|audit)\s+(?:the\s+)?(?:security|vulnerabilit\w+)\b|"
+                r"\b(?:explain|describe|how\s+does)\s+.*?\b(?:ssrf|sqli|xss|csrf|idor|xxe|prompt\s+injection|command\s+injection|buffer\s+overflow)\b",
+                positive_text,
+                re.IGNORECASE,
+            )
         )
         security_match_text = positive_text if is_security_review else defensive_control_phrase_regex.sub(" ", positive_text)
 
@@ -285,7 +322,9 @@ class LocalTaskClassifier:
         if is_security_review:
             domain_evidence["security_analysis"] = 0.92
 
-        # Step 3: Synthesize hybrid domain decision (prevent weak regex cues < 0.40 from bypassing strong ML signals)
+        # Synthesize separate broad task category & granular domain refinement cleanly.
+        # Allow strong confident ML predictions (including nnz>=1 with conf>=0.45) to preserve creative/math prompts
+        has_valid_ml = bool(ml_probs) and (tfidf_nnz >= 2 or (tfidf_nnz >= 1 and ml_conf >= 0.45))
         sorted_domains = sorted(domain_evidence.items(), key=lambda x: x[1], reverse=True)
         detected_domains = [d[0] for d in sorted_domains]
 
@@ -296,37 +335,47 @@ class LocalTaskClassifier:
         )
 
         primary_domain = "unknown"
+        broad_category = ml_predicted if has_valid_ml else "unknown"
         confidence = 0.50
 
         ml_code_p = ml_probs.get("code_generation", 0.0)
         ml_sec_p = ml_probs.get("security_analysis", 0.0)
         ml_data_p = ml_probs.get("data_analysis", 0.0)
+        is_non_coding_ml = (
+            has_valid_ml
+            and ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction", "data_analysis", "security_analysis"}
+        )
 
         if is_security_review:
             primary_domain = "security_analysis"
+            broad_category = "security_analysis"
             confidence = max(domain_evidence.get("security_analysis", 0.90), round(ml_sec_p, 3))
         elif "full_stack_development" in domain_evidence:
             primary_domain = "full_stack_development"
+            broad_category = "code_generation"
             confidence = domain_evidence["full_stack_development"]
         elif sorted_domains:
             top_dom, top_score = sorted_domains[0]
-            # Weak single-cue match (< 0.40): allow strong ML prediction (>= 0.55) to win rather than bypassing ML
-            if top_score < 0.40 and ml_probs and tfidf_nnz >= 2:
-                if ml_data_p >= 0.55 and top_dom != "data_analysis":
-                    primary_domain = "data_analysis"
-                    confidence = round(ml_data_p, 3)
-                elif ml_sec_p >= 0.60 and top_dom != "security_analysis":
-                    primary_domain = "security_analysis"
-                    confidence = round(ml_sec_p, 3)
-                elif ml_code_p >= 0.65 and top_dom not in CODING_DOMAINS:
-                    primary_domain = "backend_development"
-                    confidence = round(ml_code_p, 3)
+            # Preserve confident non-coding ML predictions when regex only matched a single weak cue (<0.40)
+            if top_score < 0.40 and has_valid_ml and (
+                (ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction"} and top_dom not in {"security_analysis", "data_analysis"})
+                or (ml_data_p >= 0.55 and top_dom != "data_analysis")
+                or (ml_sec_p >= 0.60 and top_dom != "security_analysis")
+                or (ml_code_p >= 0.65 and top_dom not in CODING_DOMAINS)
+            ):
+                broad_category = ml_predicted
+                if ml_predicted == "code_generation":
+                    primary_domain = top_dom if top_dom in CODING_DOMAINS else "backend_development"
                 else:
-                    primary_domain = top_dom
-                    confidence = top_score
+                    primary_domain = ml_predicted
+                confidence = round(max(ml_conf, top_score), 3)
+            elif is_non_coding_ml and ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction"} and top_dom in CODING_DOMAINS and top_score < 0.55 and not re.search(r"\b(build|implement|create\s+an?\s+(?:api|app|website|schema|component|script)|write\s+(?:a\s+)?(?:python|go|rust|java|sql|javascript|typescript|bash))\b", positive_text, re.IGNORECASE):
+                broad_category = ml_predicted
+                primary_domain = ml_predicted
+                confidence = round(ml_conf, 3)
             else:
                 primary_domain = top_dom
-                # Calibrate domain score lightly with ML alignment when the ML classifier is loaded
+                broad_category = GRANULAR_TO_BROAD.get(primary_domain, ml_predicted if has_valid_ml else "unknown")
                 if ml_probs:
                     if top_dom in CODING_DOMAINS:
                         confidence = round(min(0.98, max(top_score, 0.70 * top_score + 0.30 * max(ml_code_p, 0.30))), 3)
@@ -338,46 +387,49 @@ class LocalTaskClassifier:
                         confidence = top_score
                 else:
                     confidence = top_score
-        elif ml_probs:
-            # Fallback on ML model categories when no regex domain matched;
-            # guard against near-OOV intercept predictions (tfidf_nnz < 2).
-            if ml_predicted == "code_generation" and tfidf_nnz >= 2:
+        elif has_valid_ml:
+            # No regex domain matched -> keep full 6-class broad ML taxonomy intact!
+            broad_category = ml_predicted
+            if ml_predicted == "code_generation":
                 primary_domain = "backend_development"
-            elif ml_predicted in TARGET_DOMAINS and tfidf_nnz >= 2:
+            elif ml_predicted in TARGET_DOMAINS:
                 primary_domain = ml_predicted
             else:
                 primary_domain = "unknown"
             confidence = ml_conf
         else:
             primary_domain = "unknown"
+            broad_category = "unknown"
             confidence = 0.40
 
-        # Build category probability dictionary across 10 target domains
+        if broad_category not in BROAD_TASK_CATEGORIES and broad_category != "unknown":
+            broad_category = GRANULAR_TO_BROAD.get(primary_domain, "unknown")
+
+        # Build category probability dictionary across known target domains + broad categories
         domain_confidences: Dict[str, float] = {}
         for d in TARGET_DOMAINS:
             if d == primary_domain:
                 domain_confidences[d] = round(confidence, 3)
             elif d in domain_evidence:
                 domain_confidences[d] = round(domain_evidence[d], 3)
+            elif d in ml_probs:
+                domain_confidences[d] = round(ml_probs[d], 4)
             else:
-                domain_confidences[d] = 0.05
+                domain_confidences[d] = 0.02
 
-        # Normalize probability dictionary
         total_p = sum(domain_confidences.values())
         if total_p > 0:
             domain_confidences = {k: round(v / total_p, 4) for k, v in domain_confidences.items()}
 
-        # Backward compatibility for top_categories & predicted_category
-        # Ensure code_generation is present for any programming/engineering domain
         top_cats = [primary_domain]
-        if primary_domain in CODING_DOMAINS:
+        if broad_category and broad_category not in top_cats and broad_category != "unknown":
+            top_cats.append(broad_category)
+        if primary_domain in CODING_DOMAINS and "code_generation" not in top_cats:
             top_cats.append("code_generation")
-        if detected_domains:
-            for d in detected_domains:
-                if d not in top_cats:
-                    top_cats.append(d)
+        for d in detected_domains:
+            if d not in top_cats:
+                top_cats.append(d)
 
-        # Confidence status evaluation
         if confidence < self.LOW_CONFIDENCE_THRESHOLD:
             conf_status = "low"
             is_low = True
@@ -389,9 +441,9 @@ class LocalTaskClassifier:
             is_low = False
 
         return TaskClassificationResult(
-            predicted_category=primary_domain,
+            predicted_category=broad_category,
             confidence=round(confidence, 3),
-            category_probabilities=domain_confidences,
+            category_probabilities=ml_probs if ml_probs else domain_confidences,
             model_source="hybrid_ml_and_rules" if ml_probs else "rule_heuristic_fallback",
             is_low_confidence=is_low,
             top_categories=top_cats[:3],

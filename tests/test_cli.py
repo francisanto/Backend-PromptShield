@@ -381,7 +381,7 @@ def test_cli_main_menu_invalid_input_recovery(capsys):
 
     captured = capsys.readouterr().out
     assert "Invalid choice" in captured
-    assert "Please select a number between 0 and 8" in captured
+    assert "Please select a number between 0 and 9" in captured
 
 
 def test_cli_main_menu_interrupt_and_eof():

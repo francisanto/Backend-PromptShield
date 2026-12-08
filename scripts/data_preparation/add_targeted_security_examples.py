@@ -1,7 +1,7 @@
 import pandas as pd
 from pathlib import Path
 
-DATASET = Path("data/security_risk_dataset.csv")
+DATASET = Path("data/raw/security_risk_dataset.csv")
 
 
 def make_row(

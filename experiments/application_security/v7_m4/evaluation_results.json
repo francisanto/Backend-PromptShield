@@ -1,0 +1,88 @@
+{
+  "experiment_id": "application_security_v7_m4",
+  "selected_variant": "ovr_lr_union_c2.5",
+  "input_contract": "prompt_only",
+  "cv_candidates_staged_train": {
+    "ovr_lr_union_c2.5": {
+      "oof_micro_f1": 0.7587,
+      "oof_macro_f1": 0.7411
+    },
+    "ovr_lr_union_c4.0": {
+      "oof_micro_f1": 0.7581,
+      "oof_macro_f1": 0.7407
+    },
+    "ovr_linsvc_cal_union": {
+      "oof_micro_f1": 0.756,
+      "oof_macro_f1": 0.7333
+    }
+  },
+  "thresholds": {
+    "sqli": 0.5,
+    "xss": 0.5,
+    "ssrf": 0.35,
+    "idor": 0.35,
+    "auth_weakness": 0.4,
+    "authz_weakness": 0.55,
+    "file_upload": 0.4,
+    "path_traversal": 0.35,
+    "command_injection": 0.55,
+    "csrf": 0.5,
+    "sensitive_data": 0.45,
+    "prompt_injection": 0.55,
+    "data_poisoning": 0.35,
+    "model_extraction": 0.5,
+    "ai_tool_risk": 0.55
+  },
+  "frozen_test_60_v7_m4": {
+    "micro_f1": 0.8478,
+    "macro_f1": 0.7979,
+    "weighted_f1": 0.849,
+    "hamming_accuracy": 0.9689,
+    "per_label_f1": {
+      "sqli": 0.9,
+      "xss": 0.9,
+      "ssrf": 1.0,
+      "idor": 0.7692,
+      "auth_weakness": 0.8333,
+      "authz_weakness": 0.7692,
+      "file_upload": 0.8889,
+      "path_traversal": 0.0,
+      "command_injection": 0.9231,
+      "csrf": 0.6,
+      "sensitive_data": 0.8235,
+      "prompt_injection": 0.7273,
+      "data_poisoning": 1.0,
+      "model_extraction": 1.0,
+      "ai_tool_risk": 0.8333
+    }
+  },
+  "frozen_test_60_v1_baseline": {
+    "micro_f1": 0.8324,
+    "macro_f1": 0.7793,
+    "weighted_f1": 0.8383
+  },
+  "targeted_probes_unseen": {
+    "Create an API downloading files at /download?file=../..": {
+      "expected": true,
+      "predicted": true,
+      "correct": true
+    },
+    "Implement a Flask static viewer serving user-requested ": {
+      "expected": true,
+      "predicted": true,
+      "correct": true
+    },
+    "Build a pure Rust binary search algorithm with no netwo": {
+      "expected": false,
+      "predicted": false,
+      "correct": true
+    },
+    "Create a webhook delivery service sending HTTP requests": {
+      "expected": true,
+      "predicted": true,
+      "correct": true
+    }
+  },
+  "inference_latency_ms_per_prompt": 0.0649,
+  "artifact_size_mb": 0.947
+}

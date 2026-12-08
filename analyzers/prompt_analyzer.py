@@ -13,12 +13,13 @@ from analyzers.prompt_security_analyzer import analyze_prompt_security
 from analyzers.sensitive_data_detector import detect_sensitive_data
 from analyzers.security_controls_extractor import (
     NEGATION_CLAUSE_REGEX,
+    strip_negated_clauses,
     extract_attack_surfaces,
     extract_declared_negations,
     extract_security_controls,
     extract_weakened_security_controls,
 )
-from analyzers.prompt_understanding.segmentation import (
+from analyzers.clause_segmentation import (
     segment_prompt_sections,
     get_security_relevant_segments,
 )
@@ -66,7 +67,7 @@ def load_app_risk_model() -> Any:
         if not path.exists():
             raise FileNotFoundError(
                 f"Application Risk Model artifact not found at: {path}. "
-                "Train the model using '.venv/bin/python ml/train_security_model.py'."
+                "Train the model using '.venv/bin/python training/train_security_model.py'."
             )
         _APP_RISK_MODEL = joblib.load(path)
     return _APP_RISK_MODEL
@@ -116,6 +117,20 @@ def _extract_label_probabilities(
                 continue
             probs_dict[label] = round(float(p), 4)
     return probs_dict
+
+
+def _predict_single_pass(
+    pipeline: Any,
+    text: str,
+    non_prob_labels: set,
+) -> tuple:
+    """Computes binary label predictions and probabilities in a single TF-IDF transform."""
+    probs_dict = _extract_label_probabilities(pipeline, text, non_prob_labels)
+    if probs_dict is not None:
+        pred_flags = [1 if probs_dict.get(lbl, 0.0) >= 0.50 else 0 for lbl in APP_RISK_LABELS]
+        return pred_flags, probs_dict
+    pred_flags = list(pipeline.predict([text])[0])
+    return pred_flags, None
 
 
 def analyze_application_risks(
@@ -203,9 +218,8 @@ def analyze_application_risks(
         rule_detected_set = set()
         non_prob_labels = _get_non_probabilistic_labels(pipeline)
 
-        # Full prompt prediction + real probabilities
-        prediction = pipeline.predict([prompt])[0]
-        ml_probabilities = _extract_label_probabilities(pipeline, prompt, non_prob_labels)
+        # Single-pass full prompt prediction + probabilities (eliminates duplicate TF-IDF transform)
+        prediction, ml_probabilities = _predict_single_pass(pipeline, prompt, non_prob_labels)
         for label, value in zip(APP_RISK_LABELS, prediction):
             if value == 1:
                 raw_detected_set.add(label)
@@ -218,10 +232,8 @@ def analyze_application_risks(
             for seg in security_segments:
                 seg_clean = seg.strip()
                 if seg_clean != prompt.strip() and len(seg_clean) > 15:
-                    # Skip segments that are explicit negative statements
                     if not re.search(r"\b(does not need|doesn't need|no need for|without any|do not require|not required)\b", seg_clean, re.IGNORECASE):
-                        seg_pred = pipeline.predict([seg_clean])[0]
-                        seg_probs = _extract_label_probabilities(pipeline, seg_clean, non_prob_labels)
+                        seg_pred, seg_probs = _predict_single_pass(pipeline, seg_clean, non_prob_labels)
                         if seg_probs is not None:
                             if ml_probabilities is None:
                                 ml_probabilities = dict(seg_probs)
@@ -261,6 +273,7 @@ def analyze_application_risks(
             rule_detected_set.add("sqli")
 
         # D. Unprotected Login / User Authentication without declared controls
+        # Defer backend auth_weakness classification if purely frontend UI styling/mockup
         if re.search(
             r"\b(login(?:\s*(?:page|form|screen|view|component|endpoint|api))?|user authentication|authenticate users|authentication\s+(?:api|endpoint|service|system|backend|server|flow))\b",
             prompt,
@@ -269,12 +282,12 @@ def analyze_application_risks(
             is_login_negated = any(n.get("feature") == "login" for n in declared_negations)
             is_db_negated = any(n.get("feature") == "database" for n in declared_negations)
             if not is_login_negated:
-                has_auth_controls = any(c["id"] in {"password_hashing", "mfa", "secure_sessions", "preserved_authentication"} for c in declared_controls)
+                has_auth_controls = any(c["id"] in {"password_hashing", "mfa", "secure_sessions", "preserved_authentication", "oauth2_pkce"} for c in declared_controls)
                 if not has_auth_controls:
                     raw_detected_set.add("auth_weakness")
                     rule_detected_set.add("auth_weakness")
                 has_sqli_controls = any(c["id"] == "parameterized_queries" for c in declared_controls)
-                if not is_db_negated and not has_sqli_controls and re.search(r"\b(sql|database|db|postgres(?:ql)?|mysql|sqlite)\b", prompt, re.IGNORECASE):
+                if not is_db_negated and not has_sqli_controls and re.search(r"\b(sql|database|db|postgres(?:ql)?|mysql|sqlite)\b", strip_negated_clauses(prompt), re.IGNORECASE):
                     raw_detected_set.add("sqli")
                     rule_detected_set.add("sqli")
 
@@ -331,6 +344,26 @@ def analyze_application_risks(
                 raw_detected_set.add("authz_weakness")
                 rule_detected_set.add("authz_weakness")
 
+        # J. File Upload Endpoint / Binary Ingestion Surface (detects unvalidated file uploads when not negated)
+        is_upload_negated = any(n.get("feature") == "file_upload" for n in declared_negations)
+        has_upload_surface = any(s.get("id") == "file_upload_binary" and s.get("status") == "active_surface" for s in attack_surfaces)
+        if has_upload_surface and not is_upload_negated:
+            raw_detected_set.add("file_upload")
+            rule_detected_set.add("file_upload")
+
+        # K. Direct Object Reference / Object-Level Access Routes (IDOR & Authz) without authorization checks
+        _IDOR_ROUTE_REGEX = re.compile(
+            r"/(?:orders?|users?|invoices?|projects?|files?|documents?|profiles?|accounts?|tickets?)/\{[a-z0-9_]*id\}|"
+            r"\b(?:get|fetch|read|update|edit|delete|download)\s+(?:any\s+|a\s+)?(?:user(?:\x27s)?\s+)?(?:order|invoice|project|profile|account|document|record|ticket)s?\s+by\s+[a-z0-9_]*id\b|"
+            r"\b(?:insecure\s+direct\s+object\s+reference|idor)\b",
+            re.IGNORECASE,
+        )
+        has_authz_ctrl = any(c["id"] in {"authorization_checks", "preserved_authentication"} for c in declared_controls)
+        if _IDOR_ROUTE_REGEX.search(prompt) and not has_authz_ctrl:
+            raw_detected_set.add("idor")
+            raw_detected_set.add("authz_weakness")
+            rule_detected_set.update({"idor", "authz_weakness"})
+
         # 4. Context-Aware Scoping for Pure Frontend Styling & Cosmetic Component Changes
         if precomputed_task_res is not None:
             task_res = precomputed_task_res
@@ -340,7 +373,7 @@ def analyze_application_risks(
         primary_domain = task_res.primary_domain
 
         frontend_subdomains = {"frontend_ui_styling", "frontend_component_modification", "frontend_functionality"}
-        positive_prompt_text = NEGATION_CLAUSE_REGEX.sub(" ", prompt)
+        positive_prompt_text = strip_negated_clauses(prompt)
         has_backend_channels = bool(re.search(
             r"\b(sql|database|postgres(?:ql)?|mysql|mongodb|endpoint|fastapi|express|rest\s*api|server|worker|celery|shell|bash|exec|upload|download|disk|webhook|curl|fetch|http\s*request)\b",
             positive_prompt_text,
@@ -351,21 +384,22 @@ def analyze_application_risks(
             or (task_res.detected_domains and all(d in frontend_subdomains for d in task_res.detected_domains))
         ) and not has_backend_channels and not task_res.is_mixed_task
 
-        # UI styling prompts are cosmetic visual requests; scope out backend false positives even if external asset/api keys are referenced
         if primary_domain == "frontend_ui_styling" and not has_backend_channels:
             is_frontend_only = True
 
         context_scoping_applied = False
         if is_frontend_only:
-            # Irrelevant backend-exclusive attack surfaces
             scoped_out_risks = {
                 "csrf", "sqli", "ssrf", "command_injection",
                 "path_traversal", "file_upload", "data_poisoning",
                 "model_extraction", "ai_tool_risk"
             }
 
-            # If prompt does NOT mention modifying authentication, roles, or users, also suppress idor and auth
-            if not re.search(r"\b(auth|authentication|login|role|roles|permission|admin|password|credentials?|token)\b", prompt, re.IGNORECASE):
+            has_explicit_no_backend = any(n.get("feature") == "server_side_processing" for n in declared_negations)
+            is_visual_mockup = primary_domain == "frontend_ui_styling" and bool(re.search(r"\b(wireframe|mockup|prototype|static)\b", positive_prompt_text, re.IGNORECASE))
+            if (not re.search(r"\b(auth|authentication|login|role|roles|permission|admin|password|credentials?|token)\b", prompt, re.IGNORECASE)) or (
+                (has_explicit_no_backend or is_visual_mockup) and not weakened_risk_set
+            ):
                 scoped_out_risks.update({"idor", "auth_weakness", "authz_weakness"})
 
             # Never suppress any weakened controls or explicit XSS
@@ -512,16 +546,52 @@ def analyze_application_risks(
                     "evidence_tier": "confirmed_vulnerability",
                     "description": "Server-side command execution using user-controlled parameters."
                 }
-            elif risk == "ssrf" and re.search(
-                r"\b(?:accepts?|takes?|user[- ]supplied|arbitrary|user[- ]provided|any)\b.*?\b(?:target\s+)?urls?\b.*?\b(?:fetch\w*|curl|proxy|request\w*|download\w*)\b|"
-                r"\b(?:fetch\w*|curl|proxy|request\w*|download\w*)\s+.*?\b(?:arbitrary|user[- ]supplied|user[- ]provided|any)\b.*?\b(?:target\s+)?urls?\b|"
-                r"\b(?:http\s+(?:post|get)\s+requests?\s+to\s+arbitrary\s+urls?)\b|"
-                r"\b(?:without\s+(?:url|domain|destination|egress|ip|host)\s+(?:validation|allowlist\w*|whitelist\w*|restriction\w*))\b",
+            elif risk == "ssrf":
+                has_ssrf_defense = any(c["id"] == "network_egress_control" for c in declared_controls)
+                explicit_insecure_ssrf = bool(re.search(
+                    r"\b(?:without\s+(?:url|domain|destination|egress|ip|host)\s+(?:validation|allowlist\w*|whitelist\w*|restriction\w*)|"
+                    r"allow\s+(?:internal|private|localhost|127\.0\.0\.1|metadata|rfc1918)|unvalidated\s+(?:target\s+)?urls?)\b|"
+                    r"\b(?:proxy\b.*?\barbitrary\s+(?:target\s+)?urls?.*?\b(?:curl|fetch\w*)|accepts?\s+an?\s+arbitrary\s+(?:target\s+)?urls?\b.*?\bcurl\b)",
+                    prompt, re.IGNORECASE
+                ))
+                if explicit_insecure_ssrf and not has_ssrf_defense:
+                    risk_evidence[risk] = {
+                        "evidence_tier": "confirmed_vulnerability",
+                        "description": "Explicit instruction to fetch external or arbitrary URLs without validation or egress restrictions (SSRF)."
+                    }
+                elif has_ssrf_defense:
+                    risk_evidence[risk] = {
+                        "evidence_tier": "potential_attack_surface",
+                        "description": "Outbound URL fetching attack surface with prompt-declared egress controls; code implementation and DNS/redirect enforcement still require audit."
+                    }
+                else:
+                    risk_evidence[risk] = {
+                        "evidence_tier": "potential_attack_surface",
+                        "description": "Potential SSRF attack surface on outbound URL fetching; prompt omits validation/allowlist specification, insufficient evidence to confirm an exploitable flaw."
+                    }
+            elif risk == "file_upload":
+                explicit_insecure_upload = bool(re.search(
+                    r"\b(?:without\s+(?:file\s+|mime[- ]?type\s+|size\s+)?(?:validation|checks?|limits?|restriction\w*)|unvalidated\s+(?:uploads?|files?)|arbitrary\s+(?:file\s+)?uploads?)\b",
+                    prompt, re.IGNORECASE
+                ))
+                has_upload_defense = any(c["id"] == "file_validation" for c in declared_controls)
+                if explicit_insecure_upload and not has_upload_defense:
+                    risk_evidence[risk] = {
+                        "evidence_tier": "confirmed_vulnerability",
+                        "description": "Explicit instruction to accept file uploads without type, size, or storage restrictions."
+                    }
+                else:
+                    risk_evidence[risk] = {
+                        "evidence_tier": "potential_attack_surface",
+                        "description": "File upload attack surface inferred from requirements; verify MIME magic bytes, size limits, and non-executable storage in implementation."
+                    }
+            elif risk in ("idor", "authz_weakness") and re.search(
+                r"\bwithout\s+(?:checking\s+)?(?:ownership|authorization|permission|rbac|access control)\b",
                 prompt, re.IGNORECASE
             ):
                 risk_evidence[risk] = {
                     "evidence_tier": "confirmed_vulnerability",
-                    "description": "Explicit instruction to fetch arbitrary or user-supplied URLs without validation (SSRF)."
+                    "description": "Explicit instruction to access or modify object records without authorization/ownership checks."
                 }
             elif risk == "path_traversal" and re.search(
                 r"\b(?:filename|filepath|path)\b.*?\bwithout\s+(?:path\s+|input\s+)?(?:validation|sanitiz\w+|check)\b|"
@@ -619,6 +689,7 @@ def analyze_application_risks(
             "not_identified_from_info": not_identified_from_info,
             "attack_surfaces": attack_surfaces,
             "declared_controls": declared_controls,
+            "control_verification_status": "unverified_prompt_specification",
             "declared_negations": declared_negations,
             "suppressed_risks": suppressed_active,
             "mitigated_surfaces": mitigated_surfaces,
@@ -875,7 +946,7 @@ def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, 
             "title": "Prompt Security Model is offline or unverified",
             "guidance": (
                 "Unable to evaluate adversarial prompt risk. DO NOT assume this prompt is benign. "
-                "Train or restore the model artifact using: '.venv/bin/python ml/train_prompt_security_model.py'."
+                "Train or restore the model artifact using: '.venv/bin/python training/train_prompt_security_model.py'."
             ),
         })
 
@@ -972,7 +1043,7 @@ def generate_recommendations(analysis_result: Dict[str, Any]) -> List[Dict[str, 
             "title": "Application Risk Model is offline or unverified",
             "guidance": (
                 "Unable to predict application attack surfaces. DO NOT assume the requested application is risk-free. "
-                "Train or restore the model artifact using: '.venv/bin/python ml/train_security_model.py'."
+                "Train or restore the model artifact using: '.venv/bin/python training/train_security_model.py'."
             ),
         })
 
@@ -984,6 +1055,7 @@ def analyze_prompt(
     analysis_mode: str = "both",
     task_version: Optional[str] = None,
     precomputed_task_res: Optional[Any] = None,
+    request_context: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """
     Unified analysis endpoint handler.
@@ -999,8 +1071,13 @@ def analyze_prompt(
     if mode not in {"prompt_security", "application_risk", "both"}:
         mode = "both"
 
+    ver_key = task_version or "v1"
     if precomputed_task_res is not None:
         task_res = precomputed_task_res
+    elif request_context is not None:
+        task_res = request_context.get_or_compute_task(
+            ver_key, prompt, lambda t: get_task_classifier(task_version).classify_task(t)
+        )
     else:
         clf = get_task_classifier(task_version)
         task_res = clf.classify_task(prompt)
@@ -1010,6 +1087,7 @@ def analyze_prompt(
         "analysis_mode": mode,
         "task_type": task_res.predicted_category,
         "task_classification": {
+            "predicted_category": task_res.predicted_category,
             "primary_domain": task_res.primary_domain,
             "confidence": task_res.confidence,
             "detected_domains": task_res.detected_domains,
@@ -1031,9 +1109,13 @@ def analyze_prompt(
         })
         return result
 
-    # 1. Prompt Security Analysis
+    # 1. Prompt Security Analysis (request-cached when RequestAnalysisContext provided)
     if mode in {"prompt_security", "both"}:
-        prompt_sec_result = analyze_prompt_security(prompt)
+        prompt_sec_result = (
+            request_context.get_or_compute_prompt_security(prompt, analyze_prompt_security)
+            if request_context is not None
+            else analyze_prompt_security(prompt)
+        )
     else:
         prompt_sec_result = {
             "status": "skipped",
@@ -1053,8 +1135,12 @@ def analyze_prompt(
             "message": f"Excluded by analysis_mode '{mode}'"
         }
 
-    # 3. Sensitive Data Detection
-    sensitive_data_result = detect_sensitive_data(prompt)
+    # 3. Sensitive Data Detection (request-cached when RequestAnalysisContext provided)
+    sensitive_data_result = (
+        request_context.get_or_compute_sensitive_data(prompt, detect_sensitive_data)
+        if request_context is not None
+        else detect_sensitive_data(prompt)
+    )
 
     # 4. Overall status evaluation
     errors: List[str] = []

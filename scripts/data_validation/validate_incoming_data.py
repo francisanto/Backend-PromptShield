@@ -132,7 +132,7 @@ def load_reference_datasets(model_key: str) -> Tuple[pd.Series, pd.Series]:
     Returns (train_prompts, test_prompts).
     """
     if model_key == "task_classifier":
-        from ml.train_task_classifier import TASK_DATASET
+        from training.train_task_classifier import TASK_DATASET
         df = pd.DataFrame(TASK_DATASET, columns=["prompt", "task_category"])
         X_tr, X_te, _, _ = train_test_split(
             df["prompt"], df["task_category"], test_size=0.20, stratify=df["task_category"], random_state=42
@@ -140,8 +140,8 @@ def load_reference_datasets(model_key: str) -> Tuple[pd.Series, pd.Series]:
         return X_tr.reset_index(drop=True), X_te.reset_index(drop=True)
 
     elif model_key == "application_risk":
-        from ml.train_security_model import RISK_LABELS
-        p = REPO_ROOT / "data" / "security_risk_dataset.csv"
+        from training.train_security_model import RISK_LABELS
+        p = REPO_ROOT / "data" / "raw" / "security_risk_dataset.csv"
         df = pd.read_csv(p)
         X_tr, X_te, _, _ = train_test_split(
             df["prompt"], df[RISK_LABELS], test_size=0.20, random_state=42

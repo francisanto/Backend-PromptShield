@@ -201,7 +201,7 @@ def stage_and_integrate_dataset(
 
     # Determine baseline training data based on model
     if target_model == "task_classifier":
-        from ml.train_task_classifier import TASK_DATASET
+        from training.train_task_classifier import TASK_DATASET
         base_df = pd.DataFrame(TASK_DATASET, columns=["prompt", "task_category"])
         # Split to get original train set
         from sklearn.model_selection import train_test_split
@@ -212,8 +212,8 @@ def stage_and_integrate_dataset(
         out_staged_csv = staged_dir / "task_classifier_staged_train.csv"
 
     elif target_model == "application_risk":
-        from ml.train_security_model import RISK_LABELS
-        p = REPO_ROOT / "data" / "security_risk_dataset.csv"
+        from training.train_security_model import RISK_LABELS
+        p = REPO_ROOT / "data" / "raw" / "security_risk_dataset.csv"
         raw_df = pd.read_csv(p)
         from sklearn.model_selection import train_test_split
         X_tr, _, y_tr, _ = train_test_split(

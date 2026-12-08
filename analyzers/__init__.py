@@ -1,63 +1,80 @@
 """
 PromptShield AI — Core Analyzers Package.
 Provides multi-layered prompt understanding, security vulnerability detection,
-security requirements extraction, foundation model comparison, and IDE evaluation.
+security requirements extraction, implementation scope prediction, prompt optimization,
+and offline multi-criteria product comparison.
 """
 
+from analyzers.clause_segmentation import (
+    PromptSegment,
+    get_security_relevant_segments,
+    segment_prompt_sections,
+)
+from analyzers.implementation_scope_predictor import (
+    ScopePredictionResult,
+    get_scope_predictor,
+    normalize_scope_context,
+    scope_predictor,
+)
+from analyzers.model_comparison.engine import comparison_engine
+from analyzers.model_comparison.feature_extractor import feature_extractor
+from analyzers.model_comparison.registry import ProductCategory, registry
+from analyzers.model_comparison.task_classifier import get_task_classifier, task_classifier
 from analyzers.prompt_analyzer import (
-    analyze_prompt,
-    analyze_application_risks,
-    load_app_risk_model,
     APP_RISK_LABELS,
+    analyze_application_risks,
+    analyze_prompt,
+    get_app_risk_model_path,
+    load_app_risk_model,
 )
-from analyzers.vulnerability_detection import (
-    analyze_prompt_security,
-    detect_sensitive_data,
-    redact_secret,
-)
-from analyzers.security_requirements import (
-    extract_security_controls,
-    extract_declared_negations,
+from analyzers.prompt_optimizer import prompt_optimizer
+from analyzers.prompt_security_analyzer import analyze_prompt_security
+from analyzers.request_context import RequestAnalysisContext
+from analyzers.security_controls_extractor import (
     CONTROL_PATTERNS,
-    NEGATION_PATTERNS,
+    NEGATION_TARGETS,
+    extract_declared_negations,
+    extract_security_controls,
 )
-from analyzers.prompt_understanding import (
-    get_task_classifier,
-    task_classifier,
-    feature_extractor,
-    intent_analyzer,
-)
-from analyzers.ide_comparison import (
-    ide_comparison_engine,
-    list_ide_assistants,
-)
+from analyzers.sensitive_data_detector import detect_sensitive_data, mask_sensitive_text, redact_secret
 from analyzers.workflow_orchestrator import (
-    WorkflowOptions,
     WorkflowExecutionResult,
+    WorkflowOptions,
     execute_unified_workflow,
     run_optimize_operation,
 )
 
 __all__ = [
-    "analyze_prompt",
-    "analyze_application_risks",
-    "load_app_risk_model",
     "APP_RISK_LABELS",
-    "analyze_prompt_security",
-    "detect_sensitive_data",
-    "redact_secret",
-    "extract_security_controls",
-    "extract_declared_negations",
     "CONTROL_PATTERNS",
-    "NEGATION_PATTERNS",
-    "get_task_classifier",
-    "task_classifier",
-    "feature_extractor",
-    "intent_analyzer",
-    "ide_comparison_engine",
-    "list_ide_assistants",
-    "WorkflowOptions",
+    "NEGATION_TARGETS",
+    "ProductCategory",
+    "PromptSegment",
+    "RequestAnalysisContext",
+    "ScopePredictionResult",
     "WorkflowExecutionResult",
+    "WorkflowOptions",
+    "analyze_application_risks",
+    "analyze_prompt",
+    "analyze_prompt_security",
+    "comparison_engine",
+    "detect_sensitive_data",
     "execute_unified_workflow",
+    "extract_declared_negations",
+    "extract_security_controls",
+    "feature_extractor",
+    "get_app_risk_model_path",
+    "get_scope_predictor",
+    "get_security_relevant_segments",
+    "get_task_classifier",
+    "load_app_risk_model",
+    "mask_sensitive_text",
+    "normalize_scope_context",
+    "prompt_optimizer",
+    "redact_secret",
+    "registry",
     "run_optimize_operation",
+    "scope_predictor",
+    "segment_prompt_sections",
+    "task_classifier",
 ]

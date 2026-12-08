@@ -19,7 +19,7 @@ Strict provenance rules:
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import re
-from typing import Optional
+from typing import Any, Dict, Optional
 
 
 BILLING_DISCLAIMER = (
@@ -96,6 +96,9 @@ class BaseTokenizerAdapter(ABC):
         pass
 
 
+_TIKTOKEN_ENCODING_CACHE: Dict[str, Any] = {}
+
+
 class OpenAITokenizerAdapter(BaseTokenizerAdapter):
     """
     Offline tokenizer adapter for OpenAI GPT/reasoning models using official tiktoken.
@@ -112,16 +115,24 @@ class OpenAITokenizerAdapter(BaseTokenizerAdapter):
 
     def _get_encoding(self):
         if self._encoding is None:
+            if self.encoding_name in _TIKTOKEN_ENCODING_CACHE:
+                self._encoding = _TIKTOKEN_ENCODING_CACHE[self.encoding_name]
+                self._resolved_encoding_name = self.encoding_name
+                return self._encoding
             import tiktoken
             try:
-                self._encoding = tiktoken.get_encoding(self.encoding_name)
+                enc = tiktoken.get_encoding(self.encoding_name)
+                _TIKTOKEN_ENCODING_CACHE[self.encoding_name] = enc
+                self._encoding = enc
                 self._resolved_encoding_name = self.encoding_name
             except Exception as primary_err:
                 self._encoding_fallback_error = (
                     f"Requested tiktoken encoding '{self.encoding_name}' unavailable ({primary_err}); "
                     "fell back to 'cl100k_base'."
                 )
-                self._encoding = tiktoken.get_encoding("cl100k_base")
+                enc = _TIKTOKEN_ENCODING_CACHE.get("cl100k_base") or tiktoken.get_encoding("cl100k_base")
+                _TIKTOKEN_ENCODING_CACHE["cl100k_base"] = enc
+                self._encoding = enc
                 self._resolved_encoding_name = "cl100k_base"
         return self._encoding
 

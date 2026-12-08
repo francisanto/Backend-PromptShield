@@ -1,0 +1,144 @@
+prompt,task_category,provenance
+"Clean geospatial latitude/longitude coordinates in GeoPandas, filter out points outside bounding boxes, and spatially join records to census tracts.",data_analysis,staged_v2_771
+Distill this panel debate transcript on four-day workweeks into balanced pros and cons.,general_instruction,v5_expansion_unflagged
+Prepare an onboarding checklist for a newly hired product designer joining a remote company.,general_instruction,v5_expansion_unflagged
+Write a Svelte 5 rune-based store that syncs reactive form state to sessionStorage with debounced serialization.,code_generation,staged_v2_771
+Perform a secure code review on this Java XML parser configuration to verify whether external entity expansion (XXE) is fully disabled.,security_analysis,staged_v2_771
+Show me how to set up an automated nightly cron job that runs a backup script and logs both stdout and stderr with timestamps.,general_instruction,staged_v2_771
+Draft a compelling crowdfunding video voiceover script for a solar-powered community bookmobile.,creative_and_writing,v5_expansion_unflagged
+Clean and align multi-timezone retail POS timestamps into local store wall-clock hours for peak staffing heatmap analysis.,data_analysis,staged_v2_771
+Walk me through recovering a deleted file that was committed three commits ago in Git without rewriting branch history.,general_instruction,staged_v2_771
+Write a Swift async/await URLSession API client wrapper decoding JSON responses with typed error enums.,code_generation,v5_expansion_unflagged
+Translate these short mobile app button labels and error tooltips into polite Japanese.,general_instruction,v5_expansion_unflagged
+Analyze this HTTP cache poisoning vector where unkeyed X-Forwarded-Host headers are reflected inside cached HTML script links.,security_analysis,staged_v2_771
+"Write a Python FastAPI endpoint that accepts a multipart file upload, validates that it is a valid Parquet file using pyarrow, and streams it directly to an S3 bucket without saving to disk.",code_generation,staged_v2_771
+Debug why my Python regex catastrophic backtracking hangs the worker thread on malformed HTML input and rewrite it using possessive/atomic patterns.,code_generation,staged_v2_771
+Write a dialogue scene in a diner between two estranged siblings dividing their late uncle's record collection.,creative_and_writing,v5_expansion_unflagged
+Write an imaginative dialogue between an ancient tree and a newly planted sapling in an urban park.,creative_and_writing,staged_v2_771
+Write engaging release notes for a developer-focused terminal emulator introducing GPU-accelerated rendering and split-pane keybindings.,creative_and_writing,staged_v2_771
+Check this scholarship essay paragraph for subject-verb agreement and awkward transitions.,general_instruction,v5_expansion_unflagged
+Audit data drift between training and production feature distributions using Population Stability Index (PSI) and Kolmogorov-Smirnov tests.,data_analysis,staged_v2_771
+"Draft a clear architectural overview explaining how our multi-tenant isolation model separates compute, storage, and encryption keys.",creative_and_writing,staged_v2_771
+Audit this C# BinaryFormatter deserialization call on user-uploaded project files for gadget-chain arbitrary code execution.,security_analysis,staged_v2_771
+Outline a daily 20-minute study schedule to prepare for the PMP certification exam over eight weeks.,general_instruction,v5_expansion_unflagged
+"Walk me through mounting an attached NVMe EBS volume on Linux, formatting it as ext4, and adding its UUID to /etc/fstab.",general_instruction,staged_v2_771
+Review this mobile API certificate pinning fallback logic to check if MITM proxies can downgrade TLS connections silently.,security_analysis,staged_v2_771
+Write a PHP Laravel custom validation rule that checks whether an uploaded image meets minimum aspect ratio and DPI constraints.,code_generation,staged_v2_771
+Formulate the dual linear program for a primal maximization problem and state the Weak Duality Theorem inequality.,reasoning_and_math,staged_v2_771
+Translate this product instruction manual snippet into neutral Latin American Spanish.,general_instruction,staged_v2_771
+Compose a follow-up email to a prospective enterprise client summarizing our security architecture call and attaching compliance artifacts.,creative_and_writing,staged_v2_771
+Explain Gödel's First Incompleteness Theorem and its implications for formal axiomatic systems.,reasoning_and_math,staged_v2_771
+Write a cyberpunk story snippet describing a neon-drenched alley market where cybernetic limbs are repaired.,creative_and_writing,staged_v2_771
+Create an Elixir GenServer that maintains an in-memory leaderboard and periodically flushes dirty state to PostgreSQL every 30 seconds.,code_generation,staged_v2_771
+Implement an exponential backoff retry decorator in Python that catches transient httpx.NetworkError exceptions and adds random jitter.,code_generation,staged_v2_771
+Write a speculative fiction opening chapter about a society where memories can be traded as currency.,creative_and_writing,staged_v2_771
+Evaluate this multi-tenant database isolation strategy to prevent cross-tenant data leakage.,security_analysis,staged_v2_771
+Analyze this AWS IAM policy to detect privilege escalation paths through wildcard permissions.,security_analysis,staged_v2_771
+Reorganize this messy brainstorming list into three prioritized thematic categories.,general_instruction,staged_v2_771
+Write an executive briefing memo summarizing the engineering impact of upcoming EU Cyber Resilience Act compliance requirements.,creative_and_writing,staged_v2_771
+"Build a Polars lazy query pipeline that filters 10GB of CSV telemetry logs, casts schemas, and computes hourly rolling standard deviations.",data_analysis,staged_v2_771
+How do I configure CORS headers properly in a FastAPI application for multiple frontend origins?,code_generation,staged_v2_771
+Prove that the Longest Increasing Subsequence (LIS) of an array of length n can be found in O(n log n) time using patience sorting piles.,reasoning_and_math,staged_v2_771
+Audit this Elixir Phoenix controller using String.to_atom on arbitrary JSON keys from public HTTP requests for atom table exhaustion DoS.,security_analysis,staged_v2_771
+Build a practical packing list for a four-day autumn business trip to Chicago with carry-on luggage only.,general_instruction,v5_expansion_unflagged
+Write a technical book chapter introduction introducing zero-copy networking and kernel bypass concepts in Linux.,creative_and_writing,staged_v2_771
+Draft a technical interview rubric for evaluating candidates during a 60-minute distributed systems design interview.,creative_and_writing,staged_v2_771
+Prove that every tree is a bipartite graph by constructing an explicit 2-coloring based on shortest path distances from an arbitrary root.,reasoning_and_math,staged_v2_771
+Detect duplicate fuzzy-matched vendor records in a procurement dataset using TF-IDF cosine similarity and agglomerative clustering in scikit-learn.,data_analysis,staged_v2_771
+Explain the difference between aerobic and anaerobic exercise and their respective cardiovascular benefits.,general_instruction,staged_v2_771
+Write a Solidity smart contract function that distributes ERC-20 tokens to an array of recipients using the pull-over-push withdrawal pattern.,code_generation,staged_v2_771
+Write a Python function to implement quicksort with in-place partitioning and explain its time complexity.,code_generation,staged_v2_771
+Explain the central limit theorem and its practical application in hypothesis testing with non-normal data.,data_analysis,staged_v2_771
+Create vivid brand storytelling copy for the About Us page of a family-owned Vermont maple syrup farm.,creative_and_writing,v5_expansion_unflagged
+Compose a reflective free-verse poem about returning to a childhood orchard after twenty years away.,creative_and_writing,v5_expansion_unflagged
+Review our supply-chain dependency lockfile strategy to prevent dependency confusion attacks on private internal npm packages.,security_analysis,staged_v2_771
+Walk me through configuring Caddy as a local reverse proxy with automatic internal HTTPS certificates for localhost subdomains.,general_instruction,staged_v2_771
+Provide step-by-step guidance for organizing personal tax receipts and deductible expense folders before April.,general_instruction,v5_expansion_unflagged
+Write a Python script using pandas to calculate rolling 7-day average sales and detect anomaly spikes.,data_analysis,staged_v2_771
+"In a hash table using linear probing, explain primary clustering mathematically and why cluster lengths grow super-linearly as load factor approaches 1.",reasoning_and_math,staged_v2_771
+How do I perform exploratory data analysis on a customer churn dataset with missing values and skewed distributions?,data_analysis,staged_v2_771
+Write an SQL script to detect duplicate transactions occurring within a 5-minute sliding window.,data_analysis,staged_v2_771
+Make an apartment emergency readiness kit checklist for prolonged winter power outages.,general_instruction,v5_expansion_unflagged
+Analyze the risk of LDAP injection in user login forms and describe safe parameterization techniques.,security_analysis,staged_v2_771
+Prove that any context-free language can be converted into Chomsky Normal Form without changing the generated language (excluding epsilon).,reasoning_and_math,staged_v2_771
+Analyze the worst-case time complexity of Union-Find when using union by size without path compression.,reasoning_and_math,staged_v2_771
+Refactor this tangled jQuery DOM manipulation script into vanilla ES2023 modules using event delegation and template elements.,code_generation,staged_v2_771
+Draft a warm and witty wedding toast celebrating two childhood sweethearts who reconnected as adults.,creative_and_writing,staged_v2_771
+Explain how memory-safety vulnerabilities in C libraries can be mitigated using ASLR and DEP/NX.,security_analysis,staged_v2_771
+Determine the condition under which a Markov chain has a unique stationary probability distribution.,reasoning_and_math,staged_v2_771
+Draft a post-release retrospective email thanking the on-call rotation and summarizing metrics from a major Black Friday traffic surge.,creative_and_writing,staged_v2_771
+Assess this WebAssembly sandbox boundary to verify whether imported host functions expose arbitrary filesystem access.,security_analysis,staged_v2_771
+Evaluate our cryptographic key derivation implementation that uses a single round of SHA-256 with a static application-wide salt for password hashing.,security_analysis,staged_v2_771
+"Compute RMSE, MAE, and MAPE forecast accuracy metrics across store-level ARIMA predictions.",data_analysis,v5_expansion_unflagged
+Analyze price elasticity of demand from historical SKU price changes and weekly unit sales using log-log OLS regression in statsmodels.,data_analysis,staged_v2_771
+"Assess our HTTP security headers—specifically missing Strict-Transport-Security, X-Frame-Options, and Cross-Origin-Opener-Policy—for clickjacking and downgrade risks.",security_analysis,staged_v2_771
+Craft a crisp luxury hotel concierge welcome card describing local hidden jazz clubs and cafes.,creative_and_writing,v5_expansion_unflagged
+"What are the steps to initialize a Python project using uv, pin Python 3.12, add dev dependencies, and lock the virtual environment?",general_instruction,staged_v2_771
+Write a dramatic two-person dialogue between an orchestra conductor and a violinist after a botched premiere.,creative_and_writing,v5_expansion_unflagged
+"Analyze Amdahl's Law: if 15% of an application's execution time is strictly serial, what is the theoretical maximum speedup achievable across 64 CPU cores?",reasoning_and_math,staged_v2_771
+How do I calculate the variance inflation factor (VIF) to detect multicollinearity among regression features?,data_analysis,staged_v2_771
+"Clean malformed UTF-8 encodings, HTML entities, and zero-width characters from scraped product descriptions in Pandas.",data_analysis,staged_v2_771
+"Compose a project kickoff charter defining scope, stakeholders, risks, and milestones for replacing a legacy monolith billing engine.",creative_and_writing,staged_v2_771
+Analyze the worst-case number of rotations required during a single insertion versus a single deletion in an AVL tree of height h.,reasoning_and_math,staged_v2_771
+Write a Python script to compress images in a directory using Pillow and preserve metadata.,code_generation,staged_v2_771
+Run a Kaplan-Meier survival analysis in Python using the lifelines library to compare churn curves between annual and monthly billing plans.,data_analysis,staged_v2_771
+Give me the ffmpeg terminal command to extract a 15-second 1080p clip from a video starting at 01:20 without re-encoding.,general_instruction,staged_v2_771
+"Write a compelling GitHub Sponsors profile description explaining our project roadmap, sponsorship tiers, and community impact.",creative_and_writing,staged_v2_771
+Perform k-means clustering with silhouette score and elbow method diagnostics on normalized e-commerce browsing behavior metrics.,data_analysis,staged_v2_771
+Analyze this microservice architecture for mutual TLS (mTLS) enforcement between internal services.,security_analysis,staged_v2_771
+Evaluate this Android exported ContentProvider lacking readPermission/writePermission attributes for unauthorized local database access.,security_analysis,staged_v2_771
+Write a PostgreSQL query using window functions (LAG and DENSE_RANK) to compute month-over-month net revenue retention per customer cohort.,data_analysis,staged_v2_771
+Analyze how Cross-Site Request Forgery (CSRF) can be prevented using SameSite cookies and Anti-CSRF tokens.,security_analysis,staged_v2_771
+Localize these fitness tracker achievement notification messages into Swedish.,general_instruction,v5_expansion_unflagged
+How do I perform text sentiment feature extraction and TF-IDF matrix generation on customer review data?,data_analysis,staged_v2_771
+Create a Django custom model manager that filters out soft-deleted records by default while providing an all_with_deleted() queryset method.,code_generation,staged_v2_771
+Draft an engaging press release announcing a non-profit organization's global clean water initiative.,creative_and_writing,staged_v2_771
+Draft a release blog post announcing native Arm64 / Apple Silicon Docker image builds and benchmark improvements.,creative_and_writing,staged_v2_771
+Create a custom Webpack loader in Node.js that strips data-testid attributes from JSX templates during production builds.,code_generation,staged_v2_771
+How do I use strace on Linux to trace file open and network connect system calls made by a failing binary?,general_instruction,staged_v2_771
+Provide five practical tips for improving sleep hygiene and establishing a consistent bedtime routine.,general_instruction,staged_v2_771
+"Build a Python Celery task chain that downloads an audio file, transcribes it with Whisper, and indexes the transcript into OpenSearch.",code_generation,staged_v2_771
+"Distill this annual sustainability report into highlights covering water reduction, solar adoption, and recycling.",general_instruction,v5_expansion_unflagged
+Derive the Bayes theorem formula from the definition of conditional probability step-by-step.,reasoning_and_math,staged_v2_771
+Refactor this bloated React class component with componentDidUpdate lifecycle logic into a functional component using useReducer.,code_generation,staged_v2_771
+Extract and summarize customer support ticket resolution SLA compliance rates by priority tier and business hours in Pandas.,data_analysis,staged_v2_771
+Audit this AES-GCM encryption helper that reuses a hardcoded 12-byte nonce across multiple encrypted database records.,security_analysis,staged_v2_771
+Create a Kotlin coroutine Flow operator that buffers emitted sensor readings and emits an averaged batch every 500 milliseconds.,code_generation,staged_v2_771
+Compose three evocative haiku about snow melting off cedar rooftops in early March.,creative_and_writing,v5_expansion_unflagged
+Build a custom React hook named useDebouncedQuery that cancels in-flight fetch requests via AbortController whenever the search term changes.,code_generation,staged_v2_771
+Analyze employee attrition drivers using Cox proportional hazards regression and concordance index evaluation in Python.,data_analysis,staged_v2_771
+Review our S3 bucket IAM policy and presigned URL generation logic to identify privilege escalation or unauthorized object overwrite risks.,security_analysis,staged_v2_771
+Create a Vue 3 composable tracking online/offline browser connectivity and queuing unsynced form drafts.,code_generation,v5_expansion_unflagged
+Show me how to inspect open listening TCP ports and identify which process IDs own them on Linux using ss and lsof.,general_instruction,staged_v2_771
+"In a distributed system with 7 nodes using majority quorum consensus, what is the maximum number of simultaneous node failures tolerated while preserving both read and write availability?",reasoning_and_math,staged_v2_771
+Create a weekly meal prep plan with a consolidated grocery shopping list for a vegetarian diet.,general_instruction,staged_v2_771
+Implement a TypeScript finite state machine managing multi-step wizard navigation and async submission transitions.,code_generation,v5_expansion_unflagged
+Solve the recurrence relation T(n) = 3T(n/2) + n log n using the Master Theorem and state the asymptotic tight bound.,reasoning_and_math,staged_v2_771
+Solve the recurrence relation T(n) = 2T(n/2) + n using the Master Theorem.,reasoning_and_math,staged_v2_771
+"How do I configure tmux.conf to enable mouse scrolling, vi copy-mode bindings, and increase scrollback history to 50,000 lines?",general_instruction,staged_v2_771
+Explain how naive Bayes classifiers apply Bayes' theorem with conditional independence assumptions.,data_analysis,staged_v2_771
+How do I create an SSH config alias in ~/.ssh/config that connects to a private EC2 instance through a bastion host using ProxyJump?,general_instruction,staged_v2_771
+Write a BigQuery SQL query using HyperLogLog++ functions to merge daily unique user sketches into monthly active user counts.,data_analysis,staged_v2_771
+Summarize the major milestones of the Apollo space program from Mercury flights through Apollo 17.,general_instruction,v5_expansion_unflagged
+Refactor this JavaScript async/await function to handle network timeouts and retries with exponential backoff.,code_generation,staged_v2_771
+Create a 5-day travel itinerary for a family visiting London with young children.,general_instruction,staged_v2_771
+Use Fermat's Little Theorem to compute 3^2025 mod 11 step by step without a calculator.,reasoning_and_math,v5_expansion_unflagged
+Write an educational blog post explaining common pitfalls with floating-point arithmetic in financial ledgers and why decimal types matter.,creative_and_writing,staged_v2_771
+Draft a grant proposal narrative seeking open-source funding to maintain a memory-safe image decoding library.,creative_and_writing,staged_v2_771
+Reframe this internal complaint about slow reimbursement approvals into constructive process improvement feedback.,general_instruction,v5_expansion_unflagged
+Review our magic-link login flow where single-use tokens remain valid for 24 hours and are not invalidated after password change or logout.,security_analysis,staged_v2_771
+Translate this greeting and basic customer support menu into professional German.,general_instruction,staged_v2_771
+Build a Swift async/await network client wrapper that transparently refreshes expired OAuth2 bearer tokens on 401 responses.,code_generation,staged_v2_771
+"Refactor this slow Python nested loop over two lists of 100,000 dictionaries into an O(n) dictionary index lookup.",code_generation,staged_v2_771
+Find the volume of the solid generated by revolving the region bounded by y = x^2 and y = 4 around the x-axis.,reasoning_and_math,staged_v2_771
+Create a time-series forecasting model using ARIMA to predict monthly electricity consumption.,data_analysis,staged_v2_771
+A microservice receives Poisson arrivals at 120 requests per minute; compute the probability that more than 5 requests arrive within a given 1-second interval.,reasoning_and_math,staged_v2_771
+Write a Python script using seaborn to plot a correlation heatmap with annotated p-values.,data_analysis,staged_v2_771
+"Prove that the set of all real numbers in the interval [0, 1] cannot be put into one-to-one correspondence with natural numbers.",reasoning_and_math,staged_v2_771
+Analyze the worst-case time complexity of Quicksort when using median-of-three pivot selection on specifically crafted adversarial inputs.,reasoning_and_math,staged_v2_771
+Determine the asymptotic growth rate of f(n) = n^(1 / log log n) compared to polylogarithmic and polynomial functions.,reasoning_and_math,staged_v2_771
+How do I configure WSL2 on Windows to limit maximum RAM usage and enable mirrored networking mode in .wslconfig?,general_instruction,staged_v2_771
+Assess this gRPC microservice mesh lacking mutual TLS (mTLS) between internal pods for lateral movement and traffic sniffing.,security_analysis,staged_v2_771
+"Given a Bloom filter of size m = 8192 bits and n = 1000 inserted elements, derive the optimal number of hash functions k that minimizes the false positive probability.",reasoning_and_math,staged_v2_771
+"Find the maximum and minimum values of f(x, y) = x^2 + y^2 subject to the constraint x + 2y = 10 using Lagrange multipliers.",reasoning_and_math,staged_v2_771
+Explain the difference between renewable and non-renewable energy sources in simple terms.,general_instruction,staged_v2_771

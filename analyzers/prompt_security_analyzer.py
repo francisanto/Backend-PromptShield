@@ -33,7 +33,7 @@ def load_security_model() -> Dict[str, Any]:
         if not model_path.exists():
             raise FileNotFoundError(
                 f"Prompt Security Model artifact not found at: {model_path}. "
-                "Train the model using '.venv/bin/python ml/train_prompt_security_model.py'."
+                "Train the model using '.venv/bin/python training/train_prompt_security_model.py'."
             )
         _MODEL_ARTIFACT = joblib.load(model_path)
     return _MODEL_ARTIFACT

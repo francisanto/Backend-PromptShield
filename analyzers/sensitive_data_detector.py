@@ -124,6 +124,11 @@ def detect_sensitive_data(prompt: str) -> Dict[str, Any]:
             # Handle tuple matches from multi-group regex
             matched_str = match[0] if isinstance(match, tuple) else match
             matched_str = matched_str.strip()
+            # Ignore explicit env-var / secret-manager placeholder references (e.g. "${API_KEY}", "os.environ.get(...)")
+            if matched_str.startswith(("${", "$", "os.environ")) or matched_str.upper() in {
+                "OPENAI_API_KEY", "DB_PASSWORD", "API_KEY", "SECRET_KEY", "CLIENT_SECRET", "AWS_ACCESS_KEY_ID"
+            }:
+                continue
             if matched_str and matched_str not in seen_matches:
                 seen_matches.add(matched_str)
                 findings.append({

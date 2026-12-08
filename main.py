@@ -1,5 +1,9 @@
+import os
+from pathlib import Path
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from models.schemas import (
     PromptRequest,
@@ -13,6 +17,7 @@ from models.schemas import (
     OptimizeResponse,
 )
 from analyzers.prompt_analyzer import analyze_prompt
+from analyzers.request_context import RequestAnalysisContext
 from analyzers.workflow_orchestrator import (
     WorkflowOptions,
     execute_unified_workflow,
@@ -38,10 +43,49 @@ app = FastAPI(
     version="1.2.0"
 )
 
+_DEFAULT_LOCAL_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000"
+_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("PROMPTSHIELD_CORS_ORIGINS", _DEFAULT_LOCAL_ORIGINS).split(",")
+    if o.strip() and o.strip() != "*"
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+_REPO_ROOT = Path(__file__).resolve().parent
+_REQUIRED_HEALTH_ARTIFACTS = {
+    "prompt_security_v1": _REPO_ROOT / "models" / "prompt_security" / "model.pkl",
+    "task_classification_v1": _REPO_ROOT / "models" / "task_classification" / "model.pkl",
+    "application_security_v1": _REPO_ROOT / "models" / "application_security" / "model.pkl",
+    "implementation_scope_v1_primary": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "primary_scope_model.joblib",
+    "implementation_scope_v1_features": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "feature_pipeline.joblib",
+    "implementation_scope_v1_requirements": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "requirement_models.joblib",
+    "implementation_scope_v1_secondary": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "secondary_models.joblib",
+}
+
 
 @app.get("/")
 def home():
     return {"message": "PromptShield AI backend is running"}
+
+
+@app.get("/health")
+def health_check():
+    """Readiness check verifying availability of all required local ML model artifacts."""
+    model_status = {name: p.exists() for name, p in _REQUIRED_HEALTH_ARTIFACTS.items()}
+    missing = [name for name, exists in model_status.items() if not exists]
+    payload = {
+        "status": "ok" if not missing else "degraded",
+        "ready": len(missing) == 0,
+        "models": model_status,
+        "missing_models": missing,
+    }
+    return JSONResponse(status_code=200 if not missing else 503, content=payload)
 
 
 @app.post("/analyze")
@@ -51,6 +95,7 @@ def analyze(data: PromptRequest):
         data.prompt,
         analysis_mode=mode,
         task_version=data.task_version or "v1",
+        request_context=RequestAnalysisContext(),
     )
 
 
@@ -147,7 +192,7 @@ def list_models(
                 verification_date=i.verification_date,
                 pricing_tier_summary=i.pricing_tier_summary,
                 supported_options=i.supported_models,
-                last_audit_date=getattr(i, "last_audit_date", "2026-10-26"),
+                last_audit_date=getattr(i, "last_audit_date", "2026-12-02"),
                 unverified_fields=getattr(i, "unverified_fields", [])
             )
             for i in ides
@@ -175,7 +220,7 @@ def list_models(
                 verification_date=b.verification_date,
                 pricing_tier_summary=b.pricing_tier_summary,
                 supported_options=b.supported_backends,
-                last_audit_date=getattr(b, "last_audit_date", "2026-10-26"),
+                last_audit_date=getattr(b, "last_audit_date", "2026-12-02"),
                 unverified_fields=getattr(b, "unverified_fields", [])
             )
             for b in builders
@@ -303,18 +348,22 @@ def compare_models_endpoint(req: ModelComparisonRequest):
             detail=f"Unsupported ranking method '{method_val}'. Valid: weighted_sum, topsis."
         )
 
-    report = comparison_engine.compare_prompt(
-        prompt=req.prompt,
-        category=category,
-        method=method,
-        preset=preset_val,
-        custom_weights=req.custom_weights,
-        model_ids=req.models,
-        output_tokens_override=req.expected_output_tokens,
-        include_deprecated=bool(req.include_deprecated),
-        include_preview=bool(req.include_preview),
-        task_version=req.task_version or "v1",
-    )
+    try:
+        report = comparison_engine.compare_prompt(
+            prompt=req.prompt,
+            category=category,
+            method=method,
+            preset=preset_val,
+            custom_weights=req.custom_weights,
+            model_ids=req.models,
+            output_tokens_override=req.expected_output_tokens,
+            include_deprecated=bool(req.include_deprecated),
+            include_preview=bool(req.include_preview),
+            task_version=req.task_version or "v1",
+            request_context=RequestAnalysisContext(),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return serialize_comparison_report(report)
 
 

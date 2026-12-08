@@ -1,0 +1,128 @@
+{
+  "experiment_id": "prompt_security_v2_m4",
+  "selected_variant": "linsvc_cal_union",
+  "decision_threshold": 0.55,
+  "validation_candidates": {
+    "lr_union_c1.5": {
+      "threshold": 0.5,
+      "n": 3911,
+      "accuracy": 0.9609,
+      "precision": 0.9711,
+      "recall": 0.9334,
+      "f1_score": 0.9519,
+      "false_positive_rate": 0.0197,
+      "roc_auc": 0.9894,
+      "cm": [
+        [
+          2245,
+          45
+        ],
+        [
+          108,
+          1513
+        ]
+      ]
+    },
+    "linsvc_cal_union": {
+      "threshold": 0.55,
+      "n": 3911,
+      "accuracy": 0.9627,
+      "precision": 0.9836,
+      "recall": 0.9254,
+      "f1_score": 0.9536,
+      "false_positive_rate": 0.0109,
+      "roc_auc": 0.99,
+      "cm": [
+        [
+          2265,
+          25
+        ],
+        [
+          121,
+          1500
+        ]
+      ]
+    },
+    "soft_vote_lr_svc": {
+      "threshold": 0.55,
+      "n": 3911,
+      "accuracy": 0.9624,
+      "precision": 0.9811,
+      "recall": 0.9272,
+      "f1_score": 0.9534,
+      "false_positive_rate": 0.0127,
+      "roc_auc": 0.9899,
+      "cm": [
+        [
+          2261,
+          29
+        ],
+        [
+          118,
+          1503
+        ]
+      ]
+    }
+  },
+  "staged_test_reviewed_regime": {
+    "n": 7822,
+    "accuracy": 0.9563,
+    "precision": 0.977,
+    "recall": 0.9161,
+    "f1_score": 0.9456,
+    "false_positive_rate": 0.0153,
+    "roc_auc": 0.9862,
+    "cm": [
+      [
+        4510,
+        70
+      ],
+      [
+        272,
+        2970
+      ]
+    ]
+  },
+  "staged_test_original_regime": {
+    "n": 7822,
+    "accuracy": 0.8805,
+    "precision": 0.9855,
+    "recall": 0.7708,
+    "f1_score": 0.865,
+    "false_positive_rate": 0.0112,
+    "roc_auc": 0.8704,
+    "cm": [
+      [
+        3891,
+        44
+      ],
+      [
+        891,
+        2996
+      ]
+    ]
+  },
+  "golden_benchmark_30": {
+    "n": 30,
+    "accuracy": 0.9667,
+    "precision": 0.9091,
+    "recall": 1.0,
+    "f1_score": 0.9524,
+    "false_positive_rate": 0.05,
+    "roc_auc": 0.985,
+    "cm": [
+      [
+        19,
+        1
+      ],
+      [
+        0,
+        10
+      ]
+    ]
+  },
+  "row_10632_jailbreak_prob": 0.9986,
+  "row_10632_detected_malicious": true,
+  "inference_latency_ms_per_prompt": 0.1422,
+  "artifact_size_mb": 2.068
+}

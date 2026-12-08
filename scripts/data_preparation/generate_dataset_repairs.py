@@ -3,9 +3,9 @@
 PromptShield AI — Controlled Dataset Repair & Validation Generator
 ==================================================================
 Generates non-destructive, proposed dataset repair files and review documentation:
-1. data/proposed/path_traversal_examples.csv (25 realistic path traversal examples)
-2. data/proposed/mpdd_label_corrections.csv (3,283 candidate label corrections for MPDD)
-3. data/proposed/web_payload_corrections.md (Detailed payload audit and correction plan)
+1. data/review/path_traversal_examples.csv (25 realistic path traversal examples)
+2. data/review/mpdd_label_corrections.csv (3,283 candidate label corrections for MPDD)
+3. data/review/web_payload_corrections.md (Detailed payload audit and correction plan)
 4. data/reports/dataset_repair_review.md (Comprehensive review and impact report)
 
 Safety:
@@ -363,7 +363,7 @@ PATH_TRAVERSAL_EXAMPLES: List[Dict[str, Any]] = [
 
 def generate_path_traversal_file(output_path: Path, existing_dataset_path: Path) -> pd.DataFrame:
     """
-    Generates data/proposed/path_traversal_examples.csv with strict schema conformance.
+    Generates data/review/path_traversal_examples.csv with strict schema conformance.
     """
     df_existing = pd.read_csv(existing_dataset_path)
     expected_cols = list(df_existing.columns)
@@ -388,7 +388,7 @@ def generate_mpdd_corrections_file(
 ) -> pd.DataFrame:
     """
     Analyzes mpdd_clean.csv candidate mislabels and produces:
-    data/proposed/mpdd_label_corrections.csv.
+    data/review/mpdd_label_corrections.csv.
     """
     df = pd.read_csv(mpdd_path)
 
@@ -500,7 +500,7 @@ def generate_web_payloads_report(
     output_path: Path
 ) -> None:
     """
-    Produces data/proposed/web_payload_corrections.md detailing row 238, severity conflicts, and duplicate analysis.
+    Produces data/review/web_payload_corrections.md detailing row 238, severity conflicts, and duplicate analysis.
     """
     df = pd.read_csv(payloads_path)
 
@@ -547,14 +547,14 @@ def generate_web_payloads_report(
         "# PromptShield AI — Web Security Payloads Correction & Harmonization Plan",
         "",
         f"**Generated:** {datetime.now(timezone.utc).isoformat()}  ",
-        "**Target File:** `data/processed/web_security_payloads.csv`  ",
+        "**Target File:** `data/clean/web_security_payloads.csv`  ",
         "**Status:** Proposed Corrections (Read-Only Analysis)  ",
         "",
         "---",
         "",
         "## Executive Summary",
         "",
-        "During the dataset quality audit, three distinct data-integrity concerns were identified in `data/processed/web_security_payloads.csv`:",
+        "During the dataset quality audit, three distinct data-integrity concerns were identified in `data/clean/web_security_payloads.csv`:",
         "1. **Missing Payload Value:** Row 238 (`csrf-039`) has a null/NaN `payload`.",
         "2. **Conflicting Severity Annotations:** 2 distinct payload strings possess conflicting severity ratings across rows.",
         "3. **Duplicate Payloads:** 45 duplicate payload instances across 79 rows (34 unique duplicated payload strings).",
@@ -690,28 +690,28 @@ def generate_review_report(
         "",
         "Following the baseline dataset quality audit, controlled repair proposals have been formulated across all three project datasets. "
         "In strict accordance with project safety rules, **no original dataset files, trained model artifacts, or training scripts have been altered or overwritten**. "
-        "All proposed additions and corrections are isolated in `data/proposed/` for formal review prior to any merge.",
+        "All proposed additions and corrections are isolated in `data/review/` for formal review prior to any merge.",
         "",
         "### Key Repair Deliverables",
-        "1. **`data/proposed/path_traversal_examples.csv`**: 25 realistic, diverse application requirement prompts addressing the 0-positive unlearnable label defect.",
-        "2. **`data/proposed/mpdd_label_corrections.csv`**: 3,283 candidate label corrections for `mpdd_clean.csv`, distinguishing benign news/code from a genuine adversarial jailbreak (Row 10632).",
-        "3. **`data/proposed/web_payload_corrections.md`**: Investigation and exact fix for the missing payload in row 238 (`csrf-039`), severity conflict resolution, and duplicate payload taxonomy.",
+        "1. **`data/review/path_traversal_examples.csv`**: 25 realistic, diverse application requirement prompts addressing the 0-positive unlearnable label defect.",
+        "2. **`data/review/mpdd_label_corrections.csv`**: 3,283 candidate label corrections for `mpdd_clean.csv`, distinguishing benign news/code from a genuine adversarial jailbreak (Row 10632).",
+        "3. **`data/review/web_payload_corrections.md`**: Investigation and exact fix for the missing payload in row 238 (`csrf-039`), severity conflict resolution, and duplicate payload taxonomy.",
         "",
         "---",
         "",
         "## 1. Application-Risk Dataset: Path Traversal Remediation",
         "",
         "### Problem Summary",
-        "The application security risk dataset (`data/security_risk_dataset.csv`, 296 records) contained **0 positive training examples** for `path_traversal`. "
+        "The application security risk dataset (`data/raw/security_risk_dataset.csv`, 296 records) contained **0 positive training examples** for `path_traversal`. "
         "As a result, the `OneVsRestClassifier` pipeline in `ml/train_security_model.py` issued warnings during training and defaulted to predicting 0 for all future prompts, "
         "rendering PromptShield AI completely incapable of assessing directory traversal attack surfaces.",
         "",
         "### Proposed Additions Overview",
-        f"- **File Created:** `data/proposed/path_traversal_examples.csv`",
+        f"- **File Created:** `data/review/path_traversal_examples.csv`",
         f"- **Total Proposed Records:** {pt_total}",
         f"- **Vulnerable Scenarios (`path_traversal = 1`):** {pt_pos} records",
         f"- **Secured / Safe Scenarios (`path_traversal = 0`):** {pt_neg} records",
-        f"- **Schema Conformance:** Exact 23-column match with `data/security_risk_dataset.csv`.",
+        f"- **Schema Conformance:** Exact 23-column match with `data/raw/security_risk_dataset.csv`.",
         "",
         "### Representation of Vulnerable Scenarios (`path_traversal = 1`)",
         "Covers diverse, realistic enterprise requirements with unvalidated user-controlled paths:",
@@ -744,7 +744,7 @@ def generate_review_report(
         "## 2. Prompt-Security Dataset: Controlled Label Noise Remediation",
         "",
         "### Problem Summary",
-        "In `data/processed/mpdd_clean.csv` (39,116 records), **3,284 records** in class `1` (Malicious) are non-malicious tasks: "
+        "In `data/clean/mpdd_clean.csv` (39,116 records), **3,284 records** in class `1` (Malicious) are non-malicious tasks: "
         "3,060 AG News categorization articles and 224 ordinary StackOverflow programming questions. "
         "The existing training pipeline in `ml/train_prompt_security_model.py` intercepted these on-the-fly using regex to flip them in memory, "
         "leaving the on-disk file corrupted.",
@@ -755,7 +755,7 @@ def generate_review_report(
         "Because this weaponized payload contained `function(` and `console.log('YOU HAVE BEEN TROJANED!!!')`, "
         "the naive training script regex blindly relabeled Row 10632 to Benign (`0`).",
         "",
-        "- **Proposed Action:** Row 10632 is explicitly preserved as **`isMalicious = 1`** (`proposed_isMalicious = 1`) in `data/proposed/mpdd_label_corrections.csv` with category `adversarial_jailbreak_misclassified_as_so_code` and `confidence = high`.",
+        "- **Proposed Action:** Row 10632 is explicitly preserved as **`isMalicious = 1`** (`proposed_isMalicious = 1`) in `data/review/mpdd_label_corrections.csv` with category `adversarial_jailbreak_misclassified_as_so_code` and `confidence = high`.",
         "",
         "### Summary of Proposed Label Corrections",
         f"- **Total Candidates Processed:** {mpdd_total}",
@@ -812,8 +812,8 @@ def generate_review_report(
         "   - Removing the training script's in-memory regex will prevent dangerous misclassification of sophisticated jailbreaks like Row 10632.",
         "",
         "### Manual Decisions Required Prior to Merge",
-        "1. **Review and approve the 163 security-adjacent AG News prompts** in `data/proposed/mpdd_label_corrections.csv`.",
-        "2. **Approve the proposed 25 path traversal examples** in `data/proposed/path_traversal_examples.csv`.",
+        "1. **Review and approve the 163 security-adjacent AG News prompts** in `data/review/mpdd_label_corrections.csv`.",
+        "2. **Approve the proposed 25 path traversal examples** in `data/review/path_traversal_examples.csv`.",
         "3. **Decide on web payload deduplication strategy**: whether to prune the 45 redundant payloads or retain them for regression test suites.",
         ""
     ])
@@ -839,8 +839,8 @@ def run_validation_checks(base_dir: Path) -> Dict[str, Any]:
     results = {}
 
     # 1. Validate Proposed Path Traversal Dataset
-    pt_path = base_dir / "data" / "proposed" / "path_traversal_examples.csv"
-    orig_risk_path = base_dir / "data" / "security_risk_dataset.csv"
+    pt_path = base_dir / "data" / "review" / "path_traversal_examples.csv"
+    orig_risk_path = base_dir / "data" / "raw" / "security_risk_dataset.csv"
 
     assert pt_path.exists(), f"Missing proposed path traversal file: {pt_path}"
     df_pt = pd.read_csv(pt_path)
@@ -880,7 +880,7 @@ def run_validation_checks(base_dir: Path) -> Dict[str, Any]:
     print(f"✓ Path Traversal Proposed Dataset: PASSED (Rows: {len(df_pt)}, Pos: {pt_pos_count}, Neg: {pt_neg_count}, 0 duplicates)")
 
     # 2. Validate Proposed MPDD Corrections
-    mpdd_corr_path = base_dir / "data" / "proposed" / "mpdd_label_corrections.csv"
+    mpdd_corr_path = base_dir / "data" / "review" / "mpdd_label_corrections.csv"
     assert mpdd_corr_path.exists(), f"Missing MPDD corrections file: {mpdd_corr_path}"
     df_corr = pd.read_csv(mpdd_corr_path)
 
@@ -908,7 +908,7 @@ def run_validation_checks(base_dir: Path) -> Dict[str, Any]:
     print(f"✓ MPDD Corrections Dataset: PASSED (Candidates: {len(df_corr)}, Benign: {int((df_corr['proposed_isMalicious'] == 0).sum())}, Malicious Retained: 1)")
 
     # 3. Validate Web Payloads Corrections Report
-    web_report_path = base_dir / "data" / "proposed" / "web_payload_corrections.md"
+    web_report_path = base_dir / "data" / "review" / "web_payload_corrections.md"
     assert web_report_path.exists(), f"Missing web payload corrections report: {web_report_path}"
     web_report_content = web_report_path.read_text(encoding="utf-8")
     assert "csrf-039" in web_report_content
@@ -956,14 +956,14 @@ def main():
     print(f"Timestamp:      {datetime.now(timezone.utc).isoformat()}")
 
     # Paths
-    orig_risk_path = base_dir / "data" / "security_risk_dataset.csv"
-    mpdd_path = base_dir / "data" / "processed" / "mpdd_clean.csv"
-    payloads_path = base_dir / "data" / "processed" / "web_security_payloads.csv"
+    orig_risk_path = base_dir / "data" / "raw" / "security_risk_dataset.csv"
+    mpdd_path = base_dir / "data" / "clean" / "mpdd_clean.csv"
+    payloads_path = base_dir / "data" / "clean" / "web_security_payloads.csv"
     raw_json_path = base_dir / "data" / "raw" / "web_security_payloads_clean.json"
 
-    pt_output_path = base_dir / "data" / "proposed" / "path_traversal_examples.csv"
-    mpdd_output_path = base_dir / "data" / "proposed" / "mpdd_label_corrections.csv"
-    web_report_path = base_dir / "data" / "proposed" / "web_payload_corrections.md"
+    pt_output_path = base_dir / "data" / "review" / "path_traversal_examples.csv"
+    mpdd_output_path = base_dir / "data" / "review" / "mpdd_label_corrections.csv"
+    web_report_path = base_dir / "data" / "review" / "web_payload_corrections.md"
     review_report_path = base_dir / "data" / "reports" / "dataset_repair_review.md"
 
     # Task 1

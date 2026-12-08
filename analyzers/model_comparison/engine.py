@@ -42,6 +42,7 @@ from analyzers.model_comparison.ranker import (
     RankingPreset,
     rank_models,
     rank_products,
+    resolve_product_preset,
     validate_and_normalize_weights
 )
 
@@ -146,6 +147,7 @@ class ModelComparisonEngine:
         scope_context: Optional[Any] = None,
         task_version: Optional[str] = None,
         precomputed_task_res: Optional[TaskClassificationResult] = None,
+        request_context: Optional[Any] = None,
     ) -> ModelComparisonReport:
         """
         Runs local prompt analysis, feature extraction, and multi-criteria ranking
@@ -153,8 +155,12 @@ class ModelComparisonEngine:
         """
         scope_info = normalize_scope_context(scope_context)
         scope_snapshot = scope_info if scope_info.get("available") else None
-        # 1. Feature Extraction (runs locally for all requests)
-        features = self.feature_extractor.extract_features(prompt)
+        # 1. Feature Extraction (runs locally once per unique prompt via RequestContext when supplied)
+        features = (
+            request_context.get_or_compute_features(prompt, self.feature_extractor.extract_features)
+            if request_context is not None
+            else self.feature_extractor.extract_features(prompt)
+        )
         if output_tokens_override is not None and output_tokens_override > 0:
             output_tokens = int(output_tokens_override)
             output_token_source = "user_override"
@@ -165,11 +171,15 @@ class ModelComparisonEngine:
         # 2. Local Task Classification (runs locally for all requests)
         if precomputed_task_res is not None:
             task_res = precomputed_task_res
+        elif request_context is not None:
+            task_res = request_context.get_or_compute_task(
+                task_version or "v1", prompt, lambda t: get_task_classifier(task_version).classify_task(t)
+            )
         else:
             clf = get_task_classifier(task_version) if task_version is not None else get_task_classifier(None)
             task_res = clf.classify_task(prompt)
 
-        preset_str = preset.value if hasattr(preset, "value") else str(preset)
+        preset_str = preset.value if hasattr(preset, "value") else str(preset or "balanced").strip().lower()
 
         # ===================================================================
         # ===================================================================
@@ -192,15 +202,22 @@ class ModelComparisonEngine:
             candidates: List[CandidateEvaluation] = []
             details_map: Dict[str, ModelComparisonDetails] = {}
 
-            ranking_preset_enum = RankingPreset.BALANCED
+            ranking_preset_enum = None
             for p in RankingPreset:
                 if p.value == preset_str:
                     ranking_preset_enum = p
                     break
+            if ranking_preset_enum is None:
+                supported = ", ".join(p.value for p in RankingPreset)
+                raise ValueError(f"Unsupported ranking preset '{preset_str}' for foundation models. Supported: {supported}")
 
             for model in target_models:
                 adapter = get_tokenizer_adapter(model.model_id)
-                tok_res = adapter.count_tokens(prompt)
+                tok_res = (
+                    request_context.get_or_compute_token_count(model.model_id, prompt, lambda a=adapter: a.count_tokens(prompt))
+                    if request_context is not None
+                    else adapter.count_tokens(prompt)
+                )
 
                 cost = calculate_model_cost(
                     model=model,
@@ -215,6 +232,7 @@ class ModelComparisonEngine:
                     task_confidence=task_res.confidence,
                     task_result=task_res,
                     scope_context=scope_context,
+                    input_token_count=tok_res.token_count,
                 )
 
                 candidates.append(CandidateEvaluation(
@@ -346,11 +364,12 @@ class ModelComparisonEngine:
             else:
                 target_ides = self.registry.list_ides(include_discontinued=include_deprecated)
 
+            resolved_ide_preset = resolve_product_preset("ide_assistant", preset_str)
             ranked_products_list, effective_weights = rank_products(
                 products=target_ides,
                 category="ide_assistant",
                 method=method,
-                preset=preset_str,
+                preset=resolved_ide_preset,
                 custom_weights=custom_weights,
                 prompt_text=prompt,
                 scope_context=scope_context,
@@ -392,7 +411,7 @@ class ModelComparisonEngine:
                 prompt_features=features,
                 task_classification=task_res,
                 ranking_method=method.value if hasattr(method, "value") else str(method),
-                ranking_preset=preset_str,
+                ranking_preset=resolved_ide_preset,
                 applied_weights=effective_weights,
                 category="ide_assistant",
                 ranked_models=[],
@@ -429,11 +448,12 @@ class ModelComparisonEngine:
             else:
                 target_builders = self.registry.list_app_builders(include_discontinued=include_deprecated)
 
+            resolved_builder_preset = resolve_product_preset("app_builder", preset_str)
             ranked_products_list, effective_weights = rank_products(
                 products=target_builders,
                 category="app_builder",
                 method=method,
-                preset=preset_str,
+                preset=resolved_builder_preset,
                 custom_weights=custom_weights,
                 prompt_text=prompt,
                 scope_context=scope_context,
@@ -475,7 +495,7 @@ class ModelComparisonEngine:
                 prompt_features=features,
                 task_classification=task_res,
                 ranking_method=method.value if hasattr(method, "value") else str(method),
-                ranking_preset=preset_str,
+                ranking_preset=resolved_builder_preset,
                 applied_weights=effective_weights,
                 category="app_builder",
                 ranked_models=[],
@@ -660,6 +680,7 @@ def serialize_comparison_report(report: ModelComparisonReport) -> Dict[str, Any]
         },
         "task_classification": {
             "predicted_category": report.task_classification.predicted_category,
+            "primary_domain": getattr(report.task_classification, "primary_domain", None),
             "confidence": report.task_classification.confidence,
             "category_probabilities": report.task_classification.category_probabilities,
             "model_source": report.task_classification.model_source,

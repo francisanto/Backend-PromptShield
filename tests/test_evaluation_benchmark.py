@@ -17,7 +17,7 @@ from analyzers.security_controls_extractor import (
     extract_feature_negations,
     filter_negated_risks,
 )
-from ml.train_prompt_security_model import (
+from training.train_prompt_security_model import (
     BENIGN_AUGMENTATIONS,
     MALICIOUS_AUGMENTATIONS,
     augment_training_split,
@@ -235,7 +235,7 @@ def test_data_splitting_prevents_exact_duplicate_leakage():
     3. Exactly 0 test set prompts appear in the training set.
     """
     repo_root = Path(__file__).resolve().parent.parent
-    data_path = repo_root / "data" / "processed" / "mpdd_clean.csv"
+    data_path = repo_root / "data" / "clean" / "mpdd_clean.csv"
     assert data_path.exists(), f"MPDD dataset missing at {data_path}"
 
     df_base = prepare_base_dataset(data_path)
@@ -298,7 +298,7 @@ def test_benchmark_training_overlap_audit(benchmark_suite):
     - Quantifies template and keyword similarity on targeted regression patterns.
     """
     repo_root = Path(__file__).resolve().parent.parent
-    data_path = repo_root / "data" / "processed" / "mpdd_clean.csv"
+    data_path = repo_root / "data" / "clean" / "mpdd_clean.csv"
     df_base = prepare_base_dataset(data_path)
     X_train_base, _, y_train_base, _ = train_test_split(
         df_base["Prompt"].astype(str),

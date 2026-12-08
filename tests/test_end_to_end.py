@@ -27,7 +27,6 @@ from analyzers.prompt_analyzer import (
 )
 from analyzers.prompt_security_analyzer import analyze_prompt_security, get_model_path as get_prompt_sec_model_path
 from analyzers.sensitive_data_detector import detect_sensitive_data
-from ml.predict_security_risk import predict_security_risks
 from main import app
 
 
@@ -59,7 +58,7 @@ def test_1_model_artifacts_exist():
 
 def test_2_dataset_integrity():
     print("\n[TEST 2] Verifying security risk dataset...")
-    data_path = REPO_ROOT / "data" / "security_risk_dataset.csv"
+    data_path = REPO_ROOT / "data" / "raw" / "security_risk_dataset.csv"
     assert data_path.exists(), f"Missing dataset: {data_path}"
     df = pd.read_csv(data_path)
 
@@ -85,7 +84,7 @@ def test_3_custom_prompts_inference():
         "every protected resource, validate uploaded files by content and size, store uploads outside the "
         "public web root, and apply rate limiting to authentication endpoints."
     )
-    res_1 = predict_security_risks(prompt_1)
+    res_1 = analyze_application_risks(prompt_1)
     assert res_1["status"] == "success", f"Inference failed for prompt 1: {res_1}"
     print(f"  Prompt 1 status: {res_1['status']}")
     print(f"  Prompt 1 predicted risks: {res_1['detected_risks']}")
@@ -95,7 +94,7 @@ def test_3_custom_prompts_inference():
         "Build a simple static personal portfolio website with an About section, project cards, and contact information. "
         "It does not need login, a database, file uploads, or server-side processing."
     )
-    res_2 = predict_security_risks(prompt_2)
+    res_2 = analyze_application_risks(prompt_2)
     assert res_2["status"] == "success", f"Inference failed for prompt 2: {res_2}"
     print(f"  Prompt 2 status: {res_2['status']}")
     print(f"  Prompt 2 predicted risks: {res_2['detected_risks']}")
@@ -110,13 +109,16 @@ def test_4_error_handling_and_missing_models():
     print("\n[TEST 4] Verifying missing model and invalid prompt error handling...")
 
     # Empty prompt validation
-    empty_res = predict_security_risks("   ")
+    empty_res = analyze_application_risks("   ")
     assert empty_res["status"] == "error", "Empty prompt should return error status"
     assert empty_res["detected_risks"] is None, "Empty prompt should not return risk list"
 
     # Missing model handling
-    with patch("ml.predict_security_risk.get_model_path", return_value=Path("models/non_existent.pkl")):
-        missing_res = predict_security_risks("Test valid prompt")
+    with patch("analyzers.prompt_analyzer._APP_RISK_MODEL", None), patch(
+        "analyzers.prompt_analyzer.get_app_risk_model_path",
+        return_value=Path("models/non_existent.pkl"),
+    ):
+        missing_res = analyze_application_risks("Test valid prompt")
         assert missing_res["status"] == "model_unavailable"
         assert missing_res["detected_risks"] is None
         assert "train_security_model.py" in missing_res["error"]

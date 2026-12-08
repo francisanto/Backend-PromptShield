@@ -121,7 +121,7 @@ def train_and_evaluate_task_classifier(staged_csv: Path) -> Dict[str, Any]:
     staged_df = pd.read_csv(staged_csv)
 
     # Load frozen test set
-    from ml.train_task_classifier import TASK_DATASET
+    from training.train_task_classifier import TASK_DATASET
     base_df = pd.DataFrame(TASK_DATASET, columns=["prompt", "task_category"])
     X_tr_orig, X_te, y_tr_orig, y_te = train_test_split(
         base_df["prompt"], base_df["task_category"], test_size=0.20, stratify=base_df["task_category"], random_state=42
