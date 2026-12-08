@@ -34,6 +34,29 @@ def _validate_preset(value: Optional[str]) -> str:
     return norm
 
 
+def _validate_requirement_head_versions(value: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
+    if value is None:
+        return None
+    valid_heads = {
+        "frontend_required",
+        "backend_required",
+        "database_required",
+        "api_required",
+        "authentication_required",
+        "external_integration_required",
+    }
+    valid_versions = {"v1", "v2", "v4"}
+    cleaned: Dict[str, str] = {}
+    for k, v in value.items():
+        if k not in valid_heads:
+            raise ValueError(f"Unknown requirement head '{k}'. Valid heads: {', '.join(sorted(valid_heads))}.")
+        norm_v = str(v or "").strip().lower()
+        if norm_v not in valid_versions:
+            raise ValueError(f"Unsupported version '{v}' for requirement head '{k}'. Supported: 'v1', 'v2', 'v4'.")
+        cleaned[k] = norm_v
+    return cleaned
+
+
 class AnalysisMode(str, Enum):
     PROMPT_SECURITY = "prompt_security"
     APPLICATION_RISK = "application_risk"
@@ -51,7 +74,15 @@ class PromptRequest(BaseModel):
     )
     task_version: Optional[str] = Field(
         default="v1",
-        description="Task Classifier version: 'v1' (default) or 'v4' candidate"
+        description="Task Classifier version: 'v1' (default), 'v4', or 'v5' experimental candidate"
+    )
+    prompt_security_version: Optional[str] = Field(
+        default="v1",
+        description="Prompt Security model version: 'v1' (default) or 'v2' candidate"
+    )
+    app_security_version: Optional[str] = Field(
+        default="v1",
+        description="Application Security model version: 'v1' (default), 'v7', or 'v8' candidate"
     )
 
     @field_validator("prompt")
@@ -64,7 +95,17 @@ class PromptRequest(BaseModel):
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "task_version", ("v1", "v4"))
+        return _validate_version_flag(v, "task_version", ("v1", "v4", "v5"))
+
+    @field_validator("prompt_security_version")
+    @classmethod
+    def check_prompt_security_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2"))
+
+    @field_validator("app_security_version")
+    @classmethod
+    def check_app_security_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "app_security_version", ("v1", "v7", "v8"))
 
 
 # ---------------------------------------------------------------------------
@@ -128,12 +169,12 @@ class ModelComparisonRequest(BaseModel):
     )
     task_version: Optional[str] = Field(
         default="v1",
-        description="Task Classifier version: 'v1' (default) or 'v4' candidate"
+        description="Task Classifier version: 'v1' (default), 'v4', or 'v5' experimental candidate"
     )
 
     @field_validator("prompt")
     @classmethod
-    def check_prompt(cls, v: str) -> str:
+    def check_comp_prompt(cls, v: str) -> str:
         if not isinstance(v, str) or not v.strip():
             raise ValueError("Prompt cannot be empty or contain only whitespace.")
         return v
@@ -141,7 +182,7 @@ class ModelComparisonRequest(BaseModel):
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "task_version", ("v1", "v4"))
+        return _validate_version_flag(v, "task_version", ("v1", "v4", "v5"))
 
     @field_validator("preset")
     @classmethod
@@ -352,8 +393,12 @@ class ModelMetadataSchema(BaseModel):
 class WorkflowRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to run through the unified Guardvane workflow")
     analysis_mode: Optional[AnalysisMode] = Field(default=AnalysisMode.BOTH)
-    scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default) or 'v2'")
-    task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default) or 'v4' candidate")
+    scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default), 'v2', or 'v4'")
+    task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default), 'v4', or 'v5'")
+    prompt_security_version: Optional[str] = Field(default="v1", description="Prompt Security version: 'v1' (default) or 'v2'")
+    app_security_version: Optional[str] = Field(default="v1", description="Application Security version: 'v1' (default), 'v7', or 'v8'")
+    complexity_version: Optional[str] = Field(default="scope_head", description="Complexity model version: 'scope_head' (default), 'v2', or 'v4'")
+    requirement_head_versions: Optional[Dict[str, str]] = Field(default=None, description="Optional per-requirement head version mapping e.g. {'authentication_required': 'v4'}")
     selected_scope_id: Optional[str] = Field(default=None, description="Optional user-confirmed scope ID (frontend, backend, full_stack)")
     user_clarification: Optional[str] = Field(default=None, description="Optional objective clarification for prompt optimization")
     method: Optional[RankingMethodEnum] = Field(default=RankingMethodEnum.WEIGHTED_SUM)
@@ -380,12 +425,32 @@ class WorkflowRequest(BaseModel):
     @field_validator("scope_version")
     @classmethod
     def check_scope_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "scope_version", ("v1", "v2"))
+        return _validate_version_flag(v, "scope_version", ("v1", "v2", "v4"))
 
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "task_version", ("v1", "v4"))
+        return _validate_version_flag(v, "task_version", ("v1", "v4", "v5"))
+
+    @field_validator("prompt_security_version")
+    @classmethod
+    def check_prompt_security_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2"))
+
+    @field_validator("app_security_version")
+    @classmethod
+    def check_app_security_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "app_security_version", ("v1", "v7", "v8"))
+
+    @field_validator("complexity_version")
+    @classmethod
+    def check_complexity_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "complexity_version", ("scope_head", "v2", "v4"))
+
+    @field_validator("requirement_head_versions")
+    @classmethod
+    def check_requirement_head_versions(cls, v: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
+        return _validate_requirement_head_versions(v)
 
     @field_validator("selected_scope_id")
     @classmethod
@@ -402,6 +467,10 @@ class OptimizeRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to analyze and deterministically optimize")
     scope_version: Optional[str] = Field(default="v1")
     task_version: Optional[str] = Field(default="v1")
+    prompt_security_version: Optional[str] = Field(default="v1")
+    app_security_version: Optional[str] = Field(default="v1")
+    complexity_version: Optional[str] = Field(default="scope_head")
+    requirement_head_versions: Optional[Dict[str, str]] = Field(default=None)
     task_category: Optional[str] = Field(default=None)
     user_clarification: Optional[str] = Field(default=None)
     selected_model_id: Optional[str] = Field(default=None)
@@ -416,12 +485,32 @@ class OptimizeRequest(BaseModel):
     @field_validator("scope_version")
     @classmethod
     def check_scope_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "scope_version", ("v1", "v2"))
+        return _validate_version_flag(v, "scope_version", ("v1", "v2", "v4"))
 
     @field_validator("task_version")
     @classmethod
     def check_task_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "task_version", ("v1", "v4"))
+        return _validate_version_flag(v, "task_version", ("v1", "v4", "v5"))
+
+    @field_validator("prompt_security_version")
+    @classmethod
+    def check_prompt_security_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2"))
+
+    @field_validator("app_security_version")
+    @classmethod
+    def check_app_security_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "app_security_version", ("v1", "v7", "v8"))
+
+    @field_validator("complexity_version")
+    @classmethod
+    def check_complexity_version(cls, v: Optional[str]) -> str:
+        return _validate_version_flag(v, "complexity_version", ("scope_head", "v2", "v4"))
+
+    @field_validator("requirement_head_versions")
+    @classmethod
+    def check_requirement_head_versions(cls, v: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
+        return _validate_requirement_head_versions(v)
 
 
 class WorkflowResponse(BaseModel):

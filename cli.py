@@ -28,14 +28,22 @@ REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from analyzers.complexity_predictor import (
+    SUPPORTED_COMPLEXITY_VERSIONS,
+    normalize_complexity_version,
+    predict_standalone_complexity,
+)
 from analyzers.prompt_analyzer import (
+    SUPPORTED_APP_SECURITY_VERSIONS,
     analyze_prompt,
     RISK_METADATA,
     generate_recommendations,
     summarize_risk_confidence,
 )
+from analyzers.prompt_security_analyzer import SUPPORTED_PROMPT_SECURITY_VERSIONS
 from analyzers.sensitive_data_detector import PATTERNS, detect_sensitive_data, mask_sensitive_text
 from analyzers.implementation_scope_predictor import (
+    ImplementationScopePredictor,
     get_scope_predictor,
     scope_predictor,
     ScopePredictionResult,
@@ -211,11 +219,43 @@ def save_prompt_to_file(colors: Colors, text: str) -> None:
 # Option 1: Complete End-to-End Workflow (Analyse, Compare, and Optimize)
 # ===========================================================================
 
+def _parse_req_heads(raw: Optional[str]) -> Optional[Dict[str, str]]:
+    """Parses '--scope-req-heads head=ver,head2=ver2' into a validated dict."""
+    if raw is None or not str(raw).strip():
+        return None
+    mapping: Dict[str, str] = {}
+    for pair in str(raw).split(","):
+        piece = pair.strip()
+        if not piece:
+            continue
+        if "=" not in piece:
+            raise ValueError(
+                f"Invalid --scope-req-heads item '{piece}'. Expected 'requirement_name=version'."
+            )
+        head, ver = [x.strip() for x in piece.split("=", 1)]
+        norm_ver = ver.lower()
+        if head not in ImplementationScopePredictor.REQUIREMENT_KEYS:
+            raise ValueError(
+                f"Unknown requirement head '{head}'. Valid heads: {', '.join(ImplementationScopePredictor.REQUIREMENT_KEYS)}."
+            )
+        if norm_ver not in ImplementationScopePredictor.SUPPORTED_VERSIONS:
+            raise ValueError(
+                f"Unsupported version '{ver}' for requirement head '{head}'. "
+                f"Supported: {', '.join(ImplementationScopePredictor.SUPPORTED_VERSIONS)}."
+            )
+        mapping[head] = norm_ver
+    return mapping or None
+
+
 def cli_complete_end_to_end_workflow(
     colors: Colors,
     preloaded_prompt: Optional[str] = None,
     task_version: Optional[str] = None,
     scope_version: str = "v1",
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
+    complexity_version: str = "scope_head",
+    requirement_head_versions: Optional[Dict[str, str]] = None,
 ) -> None:
     """
     Executes the primary sequential PromptShield AI workflow:
@@ -289,13 +329,22 @@ def cli_complete_end_to_end_workflow(
             print(f"{colors.CYAN}Evaluating adversarial malice, 15 application risk surfaces, credentials, and scope (V1)...{colors.RESET}\n")
 
             if cached_orig_analysis is None:
-                cached_orig_analysis = analyze_prompt(
-                    prompt,
-                    analysis_mode="both",
-                    task_version=task_version,
-                )
+                analyze_kw: Dict[str, Any] = {
+                    "analysis_mode": "both",
+                    "task_version": task_version,
+                }
+                if prompt_security_version != "v1":
+                    analyze_kw["prompt_security_version"] = prompt_security_version
+                if app_security_version != "v1":
+                    analyze_kw["app_security_version"] = app_security_version
+                cached_orig_analysis = analyze_prompt(prompt, **analyze_kw)
             if cached_scope_pred is None:
-                cached_scope_pred = get_scope_predictor(scope_version).predict(prompt)
+                pred = get_scope_predictor(scope_version)
+                cached_scope_pred = (
+                    pred.predict(prompt, requirement_head_versions=requirement_head_versions)
+                    if requirement_head_versions
+                    else pred.predict(prompt)
+                )
             orig_analysis = cached_orig_analysis
             scope_pred = cached_scope_pred
 
@@ -467,6 +516,10 @@ def cli_complete_end_to_end_workflow(
                     analysis_mode="both",
                     scope_version=scope_version,
                     task_version=task_version,
+                    prompt_security_version=prompt_security_version,
+                    app_security_version=app_security_version,
+                    complexity_version=complexity_version,
+                    requirement_head_versions=requirement_head_versions,
                     user_clarification=user_clarification,
                     ranking_method=method,
                     ranking_preset=preset,
@@ -807,6 +860,8 @@ def cli_prompt_security_analysis(
     colors: Colors,
     preloaded_prompt: Optional[str] = None,
     task_version: str = "v1",
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
 ) -> None:
     """Runs interactive prompt security and architectural risk analysis."""
     print("\n" + "=" * 80)
@@ -833,7 +888,15 @@ def cli_prompt_security_analysis(
 
     print(f"\n{colors.CYAN}Running unified security analysis (100% offline)...{colors.RESET}")
     try:
-        analysis_result = analyze_prompt(prompt, analysis_mode="both", task_version=task_version)
+        analyze_kw: Dict[str, Any] = {
+            "analysis_mode": "both",
+            "task_version": task_version,
+        }
+        if prompt_security_version != "v1":
+            analyze_kw["prompt_security_version"] = prompt_security_version
+        if app_security_version != "v1":
+            analyze_kw["app_security_version"] = app_security_version
+        analysis_result = analyze_prompt(prompt, **analyze_kw)
     except Exception as e:
         print(f"\n{colors.RED}[ERROR] Unexpected error during analysis: {e}{colors.RESET}")
         analysis_result = {
@@ -1765,6 +1828,10 @@ def run_complete_promptshield_analysis(
     include_app_builder_comparison: Optional[bool] = False,
     scope_version: str = "v1",
     task_version: Optional[str] = None,
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
+    complexity_version: str = "scope_head",
+    requirement_head_versions: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Executes the complete PromptShield AI pipeline through the shared unified orchestrator."""
     bundle = execute_unified_workflow(
@@ -1774,6 +1841,10 @@ def run_complete_promptshield_analysis(
             selected_scope_display=selected_scope_display,
             scope_version=scope_version,
             task_version=task_version,
+            prompt_security_version=prompt_security_version,
+            app_security_version=app_security_version,
+            complexity_version=complexity_version,
+            requirement_head_versions=requirement_head_versions,
             include_foundation_models=include_foundation_models,
             include_ide_comparison=include_ide_comparison,
             include_app_builder_comparison=include_app_builder_comparison,
@@ -1791,6 +1862,7 @@ def run_complete_promptshield_analysis(
         "core_analysis": bundle.orig_analysis,
         "sensitive_data": bundle.orig_analysis.get("sensitive_data") or detect_sensitive_data(prompt),
         "recommendations": bundle.recommendations,
+        "complexity_prediction": bundle.complexity_prediction,
         "optimization": bundle.optimization_result,
         "optimization_status": bundle.optimization_status,
         "token_estimation": bundle.token_and_cost_estimates,
@@ -1911,6 +1983,10 @@ def run_workflow_cli(
     interactive: bool = True,
     scope_version: str = "v1",
     task_version: Optional[str] = None,
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
+    complexity_version: str = "scope_head",
+    requirement_head_versions: Optional[Dict[str, str]] = None,
     colors: Optional[Colors] = None,
 ) -> int:
     """Drives the guided scope-first 5-step PromptShield AI terminal workflow."""
@@ -1942,7 +2018,11 @@ def run_workflow_cli(
         print(f"\n{colors.BOLD}{colors.CYAN}Evaluating implementation scope & architectural requirements...{colors.RESET}")
         active_scope_predictor = scope_predictor if scope_version == "v1" else get_scope_predictor(scope_version)
         active_task_classifier = get_task_classifier(task_version)
-        scope_pred = active_scope_predictor.predict(prompt)
+        scope_pred = (
+            active_scope_predictor.predict(prompt, requirement_head_versions=requirement_head_versions)
+            if requirement_head_versions
+            else active_scope_predictor.predict(prompt)
+        )
         task_cat = active_task_classifier.classify_task(prompt)
         display_scope_check_results(colors=colors, scope_pred=scope_pred, task_category=task_cat)
 
@@ -1977,6 +2057,10 @@ def run_workflow_cli(
             include_app_builder_comparison=(comp_choice in {"app_builder", "all"}),
             scope_version=scope_version,
             task_version=task_version,
+            prompt_security_version=prompt_security_version,
+            app_security_version=app_security_version,
+            complexity_version=complexity_version,
+            requirement_head_versions=requirement_head_versions,
         )
         print(f"{colors.GREEN}✓ Core security analysis, scope-aware comparison & prompt optimization completed.{colors.RESET}")
 
@@ -2008,22 +2092,71 @@ def run_workflow_cli(
 # Main Interactive Menu Loop
 # ===========================================================================
 
+def _select_model_versions_interactive(
+    colors: Colors,
+    versions: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Prompts user to customize runtime model versions in interactive CLI sessions."""
+    print(f"\n{colors.BOLD}MODEL VERSION SELECTION (Production defaults stay active unless changed){colors.RESET}")
+    specs = [
+        ("task_version", "Task Classification", ("v1", "v4", "v5")),
+        ("prompt_security_version", "Prompt Injection", SUPPORTED_PROMPT_SECURITY_VERSIONS),
+        ("app_security_version", "Application Security", SUPPORTED_APP_SECURITY_VERSIONS),
+        ("scope_version", "Implementation Scope", ImplementationScopePredictor.SUPPORTED_VERSIONS),
+        ("complexity_version", "Prompt Complexity", SUPPORTED_COMPLEXITY_VERSIONS),
+    ]
+    for key, label, choices in specs:
+        curr = versions.get(key) or choices[0]
+        try:
+            raw = input(
+                f"  {label} [{'/'.join(choices)}] (current: {curr}, Enter to keep): "
+            ).strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return versions
+        if raw:
+            if raw in choices:
+                versions[key] = raw
+            else:
+                print(f"  {colors.YELLOW}Ignored invalid '{raw}'; keeping '{curr}'.{colors.RESET}")
+    return versions
+
+
 def run_interactive_cli(
     colors: Colors,
     task_version: Optional[str] = None,
     scope_version: str = "v1",
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
+    complexity_version: str = "scope_head",
+    requirement_head_versions: Optional[Dict[str, str]] = None,
 ) -> None:
     """
     Runs the main interactive workspace loop for PromptShield AI.
     The menu remains available after each completed action until option 0 is chosen.
     """
     print(get_banner(colors))
+    versions: Dict[str, Any] = {
+        "task_version": task_version,
+        "scope_version": scope_version,
+        "prompt_security_version": prompt_security_version,
+        "app_security_version": app_security_version,
+        "complexity_version": complexity_version,
+        "requirement_head_versions": requirement_head_versions,
+    }
 
     while True:
         print("\n" + "=" * 80)
         print(f"{colors.BOLD}PROMPTSHIELD AI{colors.RESET}")
         print("Local Prompt Security & Model Recommendation Workspace")
         print("=" * 80)
+        print(
+            f"  Active Versions: task={versions['task_version'] or 'v1'}, "
+            f"prompt_sec={versions['prompt_security_version']}, "
+            f"app_sec={versions['app_security_version']}, "
+            f"scope={versions['scope_version']}, "
+            f"complexity={versions['complexity_version']}"
+        )
         print("  1. Analyse, compare and optimize a prompt (Complete Workflow)")
         print("  2. Standalone security analysis")
         print("  3. Compare foundation models for a task")
@@ -2033,38 +2166,63 @@ def run_interactive_cli(
         print("  7. Analyse a prompt from a file")
         print("  8. View help and limitations")
         print("  9. Guided scope-first workflow (Unified Workflow)")
+        print("  v. Select experimental/production model versions")
         print("  0. Exit")
         print("=" * 80)
 
         try:
-            choice = input(f"{colors.CYAN}Select an option (0-9):{colors.RESET} ").strip().lower()
+            choice = input(f"{colors.CYAN}Select an option (0-9, v):{colors.RESET} ").strip().lower()
         except (KeyboardInterrupt, EOFError):
             print(f"\n\n{colors.CYAN}Exiting PromptShield AI. Goodbye!{colors.RESET}\n")
             sys.exit(0)
 
         if choice in {"1", "flow", "workflow", "optimize", "complete"}:
-            cli_complete_end_to_end_workflow(colors, scope_version=scope_version, task_version=task_version)
+            cli_complete_end_to_end_workflow(
+                colors,
+                scope_version=versions["scope_version"],
+                task_version=versions["task_version"],
+                prompt_security_version=versions["prompt_security_version"],
+                app_security_version=versions["app_security_version"],
+                complexity_version=versions["complexity_version"],
+                requirement_head_versions=versions["requirement_head_versions"],
+            )
         elif choice in {"2", "analyse", "security"}:
-            cli_prompt_security_analysis(colors, task_version=task_version)
+            cli_prompt_security_analysis(
+                colors,
+                task_version=versions["task_version"] or "v1",
+                prompt_security_version=versions["prompt_security_version"],
+                app_security_version=versions["app_security_version"],
+            )
         elif choice in {"3", "compare", "models"}:
-            cli_compare_foundation_models(colors, task_version=task_version)
+            cli_compare_foundation_models(colors, task_version=versions["task_version"] or "v1")
         elif choice in {"4", "ide", "ides"}:
-            cli_compare_ide_assistants(colors, task_version=task_version)
+            cli_compare_ide_assistants(colors, task_version=versions["task_version"] or "v1")
         elif choice in {"5", "app", "builder", "builders"}:
-            cli_compare_app_builders(colors, task_version=task_version)
+            cli_compare_app_builders(colors, task_version=versions["task_version"] or "v1")
         elif choice in {"6", "inspect", "catalogue"}:
             cli_inspect_catalogue(colors)
         elif choice in {"7", "file"}:
-            cli_file_analysis(colors, task_version=task_version, scope_version=scope_version)
+            cli_file_analysis(colors, task_version=versions["task_version"] or "v1", scope_version=versions["scope_version"])
         elif choice in {"8", "help"}:
             cli_view_help_and_limitations(colors)
         elif choice in {"9", "guided"}:
-            run_workflow_cli(interactive=True, scope_version=scope_version, task_version=task_version, colors=colors)
+            run_workflow_cli(
+                interactive=True,
+                scope_version=versions["scope_version"],
+                task_version=versions["task_version"],
+                prompt_security_version=versions["prompt_security_version"],
+                app_security_version=versions["app_security_version"],
+                complexity_version=versions["complexity_version"],
+                requirement_head_versions=versions["requirement_head_versions"],
+                colors=colors,
+            )
+        elif choice in {"v", "ver", "version", "versions"}:
+            versions = _select_model_versions_interactive(colors, versions)
         elif choice in {"0", "exit", "quit", "q"}:
             print(f"\n{colors.CYAN}Thank you for using PromptShield AI. Goodbye!{colors.RESET}\n")
             sys.exit(0)
         else:
-            print(f"{colors.RED}[!] Invalid choice '{choice}'. Please select a number between 0 and 9.{colors.RESET}")
+            print(f"{colors.RED}[!] Invalid choice '{choice}'. Please select a number between 0 and 9, or v.{colors.RESET}")
 
 
 def _make_json_safe(obj: Any) -> Any:
@@ -2089,27 +2247,19 @@ def _parse_ranking_method(raw_method: str) -> RankingMethod:
     return RankingMethod.WEIGHTED_SUM
 
 
-def _predict_standalone_complexity(prompt: str) -> Dict[str, Any]:
-    """Runs the standalone 4-tier complexity model if available alongside scope complexity."""
-    model_path = REPO_ROOT / "models" / "complexity" / "model.pkl"
-    if not model_path.exists():
-        return {"status": "model_unavailable", "error": f"Missing {model_path}"}
-    try:
-        import joblib
-        artifact = joblib.load(model_path)
-        pipeline = artifact["pipeline"]
-        pred = str(pipeline.predict([prompt])[0])
-        probs_raw = pipeline.predict_proba([prompt])[0]
-        classes = [str(c) for c in artifact.get("classes", pipeline.classes_)]
-        probs = {c: round(float(p), 4) for c, p in zip(classes, probs_raw)}
+def _predict_standalone_complexity(prompt: str, version: str = "v2") -> Dict[str, Any]:
+    """Runs standalone 'v2' (4-tier) or 'v4' (3-tier) complexity predictor without silent fallback."""
+    res = predict_standalone_complexity(prompt, version=version)
+    if res.get("status") == "success":
         return {
             "status": "success",
-            "predicted_tier": pred,
-            "confidence": round(float(max(probs_raw)), 4),
-            "probabilities": probs,
+            "model_version": res.get("model_version"),
+            "taxonomy": res.get("taxonomy"),
+            "predicted_tier": res.get("complexity"),
+            "confidence": res.get("confidence"),
+            "probabilities": res.get("probabilities"),
         }
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
+    return res
 
 
 def _load_batch_prompts(file_path: Path) -> List[str]:
@@ -2139,6 +2289,10 @@ def _print_unified_cli_report(
     scope_version: str,
     colors: Colors,
     task_version: Optional[str] = None,
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
+    complexity_version: str = "scope_head",
+    requirement_head_versions: Optional[Dict[str, str]] = None,
     selected_scope_id: Optional[str] = None,
     user_clarification: Optional[str] = None,
     compare_mode: str = "none",
@@ -2162,6 +2316,10 @@ def _print_unified_cli_report(
             user_clarification=user_clarification,
             scope_version=scope_version,
             task_version=task_version,
+            prompt_security_version=prompt_security_version,
+            app_security_version=app_security_version,
+            complexity_version=complexity_version,
+            requirement_head_versions=requirement_head_versions,
             include_foundation_models=include_fm,
             include_ide_comparison=include_ide,
             include_app_builder_comparison=include_builder,
@@ -2171,24 +2329,7 @@ def _print_unified_cli_report(
         ),
     )
     if as_json:
-        payload = {
-            "prompt": bundle.masked_prompt,
-            "selected_scope_id": bundle.selected_scope_id,
-            "selected_scope_display": bundle.selected_scope_display,
-            "scope_prediction": bundle.scope_prediction,
-            "scope_alignment": bundle.scope_alignment,
-            "core_analysis": bundle.orig_analysis,
-            "recommendations": bundle.recommendations,
-            "optimization": bundle.optimization_result,
-            "optimization_status": bundle.optimization_status,
-            "post_optimization_analysis": bundle.opt_analysis,
-            "before_after_comparison": bundle.before_after_comparison,
-            "token_estimation": bundle.token_and_cost_estimates,
-            "model_comparison_report": serialize_comparison_report(bundle.orig_model_report) if bundle.orig_model_report else None,
-            "ide_comparison_report": serialize_comparison_report(bundle.ide_report) if bundle.ide_report else None,
-            "app_builder_comparison_report": serialize_comparison_report(bundle.app_builder_report) if bundle.app_builder_report else None,
-            "relevance_decisions": bundle.relevance_decisions,
-        }
+        payload = bundle.to_dict()
         print(json.dumps(_make_json_safe(payload), indent=2))
         return
 
@@ -2204,6 +2345,7 @@ def _print_unified_cli_report(
         "core_analysis": bundle.orig_analysis,
         "sensitive_data": bundle.orig_analysis.get("sensitive_data") or {},
         "recommendations": bundle.recommendations,
+        "complexity_prediction": bundle.complexity_prediction,
         "optimization": bundle.optimization_result,
         "optimization_status": bundle.optimization_status,
         "token_estimation": bundle.token_and_cost_estimates,
@@ -2223,6 +2365,10 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
     mode = args.mode
     req_ctx = RequestAnalysisContext()
     method_enum = _parse_ranking_method(args.method)
+    req_heads = _parse_req_heads(getattr(args, "scope_req_heads", None))
+    ps_ver = getattr(args, "prompt_security_version", "v1") or "v1"
+    app_ver = getattr(args, "app_security_version", "v1") or "v1"
+    comp_ver = getattr(args, "complexity_version", "scope_head") or "scope_head"
 
     if mode == "workflow":
         comp_mode = args.compare if args.compare != "none" else "foundation_model"
@@ -2231,6 +2377,10 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
             scope_version=args.scope_version,
             colors=colors,
             task_version=args.task_version,
+            prompt_security_version=ps_ver,
+            app_security_version=app_ver,
+            complexity_version=comp_ver,
+            requirement_head_versions=req_heads,
             selected_scope_id=args.scope,
             user_clarification=args.clarify,
             compare_mode=comp_mode,
@@ -2242,12 +2392,16 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         return 0
 
     if mode == "analyze":
-        result = analyze_prompt(
-            prompt,
-            analysis_mode="both",
-            task_version=args.task_version,
-            request_context=req_ctx,
-        )
+        analyze_kw: Dict[str, Any] = {
+            "analysis_mode": "both",
+            "task_version": args.task_version,
+            "request_context": req_ctx,
+        }
+        if ps_ver != "v1":
+            analyze_kw["prompt_security_version"] = ps_ver
+        if app_ver != "v1":
+            analyze_kw["app_security_version"] = app_ver
+        result = analyze_prompt(prompt, **analyze_kw)
         if args.json:
             print(json.dumps(_make_json_safe(result), indent=2))
         else:
@@ -2256,12 +2410,14 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         return 0
 
     if mode == "prompt-security":
-        result = analyze_prompt(
-            prompt,
-            analysis_mode="prompt_security",
-            task_version=args.task_version,
-            request_context=req_ctx,
-        )
+        analyze_kw = {
+            "analysis_mode": "prompt_security",
+            "task_version": args.task_version,
+            "request_context": req_ctx,
+        }
+        if ps_ver != "v1":
+            analyze_kw["prompt_security_version"] = ps_ver
+        result = analyze_prompt(prompt, **analyze_kw)
         if args.json:
             print(json.dumps(_make_json_safe(result.get("prompt_security")), indent=2))
         else:
@@ -2269,12 +2425,14 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         return 0
 
     if mode == "app-security":
-        result = analyze_prompt(
-            prompt,
-            analysis_mode="application_security",
-            task_version=args.task_version,
-            request_context=req_ctx,
-        )
+        analyze_kw = {
+            "analysis_mode": "application_risk",
+            "task_version": args.task_version,
+            "request_context": req_ctx,
+        }
+        if app_ver != "v1":
+            analyze_kw["app_security_version"] = app_ver
+        result = analyze_prompt(prompt, **analyze_kw)
         if args.json:
             print(json.dumps(_make_json_safe(result.get("application_risks")), indent=2))
         else:
@@ -2292,10 +2450,17 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         return 0
 
     if mode == "scope":
-        scope_res = get_scope_predictor(args.scope_version).predict(prompt)
+        pred = get_scope_predictor(args.scope_version)
+        scope_res = (
+            pred.predict(prompt, requirement_head_versions=req_heads)
+            if req_heads else pred.predict(prompt)
+        )
         if args.json:
             print(json.dumps(_make_json_safe(scope_res), indent=2))
         else:
+            print(f"Model Version:      {scope_res.model_version}")
+            if scope_res.requirement_head_sources and len(set(scope_res.requirement_head_sources.values())) > 1:
+                print(f"Per-Head Versions:  {scope_res.requirement_head_sources}")
             print(f"Primary Scope:      {scope_res.primary_scope} ({scope_res.primary_scope_confidence:.1%})")
             print(f"Complexity / Int:   {scope_res.complexity} / {scope_res.task_intent}")
             active_reqs = [k for k, v in scope_res.requirements.items() if v.is_required]
@@ -2304,8 +2469,21 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
 
     if mode == "complexity":
         scope_res = get_scope_predictor(args.scope_version).predict(prompt)
-        standalone = _predict_standalone_complexity(prompt)
+        standalone_target = "v2" if comp_ver == "scope_head" else comp_ver
+        standalone = _predict_standalone_complexity(prompt, version=standalone_target)
+        selected_payload = (
+            {
+                "complexity": scope_res.complexity,
+                "confidence": scope_res.complexity_confidence,
+                "model_version": f"scope_head:{scope_res.model_version}",
+                "taxonomy": "3-tier",
+            }
+            if comp_ver == "scope_head"
+            else standalone
+        )
         payload = {
+            "requested_version": comp_ver,
+            "selected_complexity": selected_payload,
             "scope_complexity": {
                 "complexity": scope_res.complexity,
                 "confidence": scope_res.complexity_confidence,
@@ -2316,8 +2494,9 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         if args.json:
             print(json.dumps(_make_json_safe(payload), indent=2))
         else:
+            print(f"Selected ({comp_ver}): {selected_payload.get('complexity', selected_payload.get('predicted_tier', selected_payload.get('status')))} ({float(selected_payload.get('confidence', 0.0)):.1%})")
             print(f"Scope Complexity ({scope_res.model_version}): {scope_res.complexity} ({scope_res.complexity_confidence:.1%})")
-            print(f"Standalone Model (4-tier):        {standalone.get('predicted_tier', standalone.get('status'))} ({standalone.get('confidence', 0.0):.1%})")
+            print(f"Standalone Model ({standalone_target}): {standalone.get('predicted_tier', standalone.get('status'))} ({float(standalone.get('confidence', 0.0)):.1%})")
         return 0
 
     if mode == "secrets":
@@ -2330,7 +2509,11 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
         return 0
 
     if mode == "compare":
-        scope_res = get_scope_predictor(args.scope_version).predict(prompt)
+        pred = get_scope_predictor(args.scope_version)
+        scope_res = (
+            pred.predict(prompt, requirement_head_versions=req_heads)
+            if req_heads else pred.predict(prompt)
+        )
         cat_arg = args.category
         categories = (
             [ProductCategory.FOUNDATION_MODEL, ProductCategory.IDE_ASSISTANT, ProductCategory.APP_BUILDER]
@@ -2371,6 +2554,10 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
             scope_version=args.scope_version,
             colors=colors,
             task_version=args.task_version,
+            prompt_security_version=ps_ver,
+            app_security_version=app_ver,
+            complexity_version=comp_ver,
+            requirement_head_versions=req_heads,
             selected_scope_id=args.scope,
             user_clarification=args.clarify,
             compare_mode=args.compare,
@@ -2480,19 +2667,52 @@ def main():
         "--scope-version",
         type=str,
         default="v1",
-        choices=["v1", "v2"],
-        help="Implementation Scope Predictor version when running unified workflow (default: v1)."
+        choices=["v1", "v2", "v4"],
+        help="Implementation Scope Predictor version when running unified workflow or scope mode (default: v1)."
+    )
+    parser.add_argument(
+        "--scope-req-heads",
+        type=str,
+        default=None,
+        help="Optional per-requirement head version overrides e.g. authentication_required=v4,external_integration_required=v1."
     )
     parser.add_argument(
         "--task-version",
         type=str,
         default=None,
-        choices=["v1", "v4"],
+        choices=["v1", "v4", "v5"],
         help="Task Classifier version across analysis, comparison, and workflow (default: v1 unless GUARDVANE_TASK_CLASSIFIER_VERSION is set)."
+    )
+    parser.add_argument(
+        "--prompt-security-version",
+        type=str,
+        default="v1",
+        choices=["v1", "v2"],
+        help="Prompt Injection / Security classifier version (default: v1)."
+    )
+    parser.add_argument(
+        "--app-security-version",
+        type=str,
+        default="v1",
+        choices=["v1", "v7", "v8"],
+        help="Application Security multi-label classifier version (default: v1)."
+    )
+    parser.add_argument(
+        "--complexity-version",
+        type=str,
+        default="scope_head",
+        choices=["scope_head", "v2", "v4"],
+        help="Prompt Complexity model version: 'scope_head' (default), 'v2' (4-tier), or 'v4' (3-tier)."
     )
 
     args = parser.parse_args()
     colors = Colors(enabled=(not args.no_color and not args.json and is_color_supported()))
+
+    try:
+        parsed_req_heads = _parse_req_heads(args.scope_req_heads)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     if args.mode == "batch":
         if not args.file:
@@ -2511,7 +2731,13 @@ def main():
             print("Error: Batch file contains no non-empty prompts.", file=sys.stderr)
             sys.exit(1)
         results = [
-            analyze_prompt(p, analysis_mode="both", task_version=args.task_version)
+            analyze_prompt(
+                p,
+                analysis_mode="both",
+                task_version=args.task_version,
+                prompt_security_version=args.prompt_security_version,
+                app_security_version=args.app_security_version,
+            )
             for p in prompts
         ]
         if args.json:
@@ -2525,7 +2751,15 @@ def main():
     # Interactive guided workflow when requested without prompt/file
     if not args.file and args.prompt is None:
         if args.interactive:
-            run_interactive_cli(colors, task_version=args.task_version, scope_version=args.scope_version)
+            run_interactive_cli(
+                colors,
+                task_version=args.task_version,
+                scope_version=args.scope_version,
+                prompt_security_version=args.prompt_security_version,
+                app_security_version=args.app_security_version,
+                complexity_version=args.complexity_version,
+                requirement_head_versions=parsed_req_heads,
+            )
             sys.exit(0)
         if args.workflow or args.mode == "workflow":
             sys.exit(
@@ -2533,13 +2767,25 @@ def main():
                     interactive=True,
                     scope_version=args.scope_version,
                     task_version=args.task_version,
+                    prompt_security_version=args.prompt_security_version,
+                    app_security_version=args.app_security_version,
+                    complexity_version=args.complexity_version,
+                    requirement_head_versions=parsed_req_heads,
                     colors=colors,
                 )
             )
         if args.mode is not None:
             print(f"Error: --mode '{args.mode}' requires --prompt or --file in non-interactive mode.", file=sys.stderr)
             sys.exit(1)
-        run_interactive_cli(colors, task_version=args.task_version, scope_version=args.scope_version)
+        run_interactive_cli(
+            colors,
+            task_version=args.task_version,
+            scope_version=args.scope_version,
+            prompt_security_version=args.prompt_security_version,
+            app_security_version=args.app_security_version,
+            complexity_version=args.complexity_version,
+            requirement_head_versions=parsed_req_heads,
+        )
         sys.exit(0)
 
     # Resolve prompt from --file or --prompt
@@ -2561,27 +2807,41 @@ def main():
     if args.mode is not None:
         try:
             sys.exit(_execute_cli_mode(prompt, args, colors))
-        except ValueError as exc:
+        except (ValueError, FileNotFoundError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
 
     if args.workflow:
-        _print_unified_cli_report(
-            prompt=prompt,
-            scope_version=args.scope_version,
-            colors=colors,
-            task_version=args.task_version,
-            selected_scope_id=args.scope,
-            user_clarification=args.clarify,
-            compare_mode=args.compare,
-            preset=args.preset,
-            method=args.method,
-            model_ids=args.model_id,
-            as_json=args.json,
-        )
-        sys.exit(0)
+        try:
+            _print_unified_cli_report(
+                prompt=prompt,
+                scope_version=args.scope_version,
+                colors=colors,
+                task_version=args.task_version,
+                prompt_security_version=args.prompt_security_version,
+                app_security_version=args.app_security_version,
+                complexity_version=args.complexity_version,
+                requirement_head_versions=parsed_req_heads,
+                selected_scope_id=args.scope,
+                user_clarification=args.clarify,
+                compare_mode=args.compare,
+                preset=args.preset,
+                method=args.method,
+                model_ids=args.model_id,
+                as_json=args.json,
+            )
+            sys.exit(0)
+        except (ValueError, FileNotFoundError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
 
-    result = analyze_prompt(prompt, analysis_mode="both", task_version=args.task_version)
+    result = analyze_prompt(
+        prompt,
+        analysis_mode="both",
+        task_version=args.task_version,
+        prompt_security_version=args.prompt_security_version,
+        app_security_version=args.app_security_version,
+    )
     if args.json:
         print(json.dumps(_make_json_safe(result), indent=2))
     else:

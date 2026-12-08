@@ -1,0 +1,96 @@
+{
+  "model_version": "v4.0-next-candidate",
+  "random_state": 42,
+  "train_existing_rows": 667,
+  "incoming_train_accepted_rows": 200,
+  "combined_train_rows": 867,
+  "auth_ext_supplement_rows": 200,
+  "val_combined_rows": 179,
+  "training_time_seconds": 5.24,
+  "selection_log": {
+    "primary_scope_selected": "svc_cal_c0.6",
+    "primary_scope_candidates": {
+      "lr_c1.5_bal": {
+        "val_comb_acc": 0.7598,
+        "val_comb_macro_f1": 0.7321
+      },
+      "lr_c3.0_bal": {
+        "val_comb_acc": 0.7654,
+        "val_comb_macro_f1": 0.7354
+      },
+      "lr_c5.0_bal": {
+        "val_comb_acc": 0.7542,
+        "val_comb_macro_f1": 0.719
+      },
+      "svc_cal_c0.6": {
+        "val_comb_acc": 0.7877,
+        "val_comb_macro_f1": 0.7772
+      },
+      "svc_cal_c1.0": {
+        "val_comb_acc": 0.7877,
+        "val_comb_macro_f1": 0.7764
+      }
+    },
+    "requirements": {
+      "frontend_required": {
+        "estimator": "lr_c1.5_none",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.8254,
+        "thr": 0.45
+      },
+      "backend_required": {
+        "estimator": "lr_c3.0_bal",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.9211,
+        "thr": 0.45
+      },
+      "database_required": {
+        "estimator": "svc_c0.6_bal",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.8769,
+        "thr": 0.35
+      },
+      "api_required": {
+        "estimator": "lr_c1.5_none",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.8462,
+        "thr": 0.35
+      },
+      "authentication_required": {
+        "estimator": "lr_c3.0_bal",
+        "supp_weight": 0.45,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.5366,
+        "thr": 0.3
+      },
+      "external_integration_required": {
+        "estimator": "lr_c3.0_bal",
+        "supp_weight": 0.0,
+        "drop_inc_design_fe": false,
+        "val_f1": 0.5135,
+        "thr": 0.3
+      }
+    },
+    "secondary": {
+      "complexity": {
+        "estimator": "lr_c2.5_bal",
+        "val_acc": 0.648,
+        "val_macro_f1": 0.5952
+      },
+      "design_emphasis": {
+        "estimator": "svc_c0.6_bal",
+        "val_acc": 0.7674,
+        "val_macro_f1": 0.5272
+      },
+      "task_intent": {
+        "estimator": "lr_c2.5_bal",
+        "val_acc": 0.8101,
+        "val_macro_f1": 0.7521
+      }
+    }
+  }
+}

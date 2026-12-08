@@ -91,12 +91,17 @@ def health_check():
 @app.post("/analyze")
 def analyze(data: PromptRequest):
     mode = data.analysis_mode.value if hasattr(data.analysis_mode, "value") else str(data.analysis_mode)
-    return analyze_prompt(
-        data.prompt,
-        analysis_mode=mode,
-        task_version=data.task_version or "v1",
-        request_context=RequestAnalysisContext(),
-    )
+    try:
+        return analyze_prompt(
+            data.prompt,
+            analysis_mode=mode,
+            task_version=data.task_version or "v1",
+            request_context=RequestAnalysisContext(),
+            prompt_security_version=data.prompt_security_version or "v1",
+            app_security_version=data.app_security_version or "v1",
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +367,7 @@ def compare_models_endpoint(req: ModelComparisonRequest):
             task_version=req.task_version or "v1",
             request_context=RequestAnalysisContext(),
         )
-    except ValueError as e:
+    except (ValueError, FileNotFoundError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     return serialize_comparison_report(report)
 
@@ -406,6 +411,10 @@ def unified_workflow_endpoint(req: WorkflowRequest):
             ),
             scope_version=req.scope_version or "v1",
             task_version=req.task_version or "v1",
+            prompt_security_version=req.prompt_security_version or "v1",
+            app_security_version=req.app_security_version or "v1",
+            complexity_version=req.complexity_version or "scope_head",
+            requirement_head_versions=req.requirement_head_versions,
             user_clarification=req.user_clarification,
             ranking_method=method,
             ranking_preset=req.preset or "balanced",
@@ -423,7 +432,7 @@ def unified_workflow_endpoint(req: WorkflowRequest):
         )
         result = execute_unified_workflow(prompt=req.prompt, options=opts)
         return result.to_dict()
-    except ValueError as e:
+    except (ValueError, FileNotFoundError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -443,9 +452,13 @@ def optimize_prompt_endpoint(req: OptimizeRequest):
             prompt=req.prompt,
             scope_version=req.scope_version or "v1",
             task_version=req.task_version or "v1",
+            prompt_security_version=req.prompt_security_version or "v1",
+            app_security_version=req.app_security_version or "v1",
+            complexity_version=req.complexity_version or "scope_head",
+            requirement_head_versions=req.requirement_head_versions,
             task_category=req.task_category,
             user_clarification=req.user_clarification,
             selected_model_id=req.selected_model_id,
         )
-    except ValueError as e:
+    except (ValueError, FileNotFoundError) as e:
         raise HTTPException(status_code=400, detail=str(e))

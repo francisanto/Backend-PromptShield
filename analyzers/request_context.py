@@ -33,10 +33,16 @@ class RequestAnalysisContext:
             self.features_cache[text] = fn(text)
         return self.features_cache[text]
 
-    def get_or_compute_prompt_security(self, text: str, fn: Callable[[str], Dict[str, Any]]) -> Dict[str, Any]:
-        if text not in self.prompt_security_cache:
-            self.prompt_security_cache[text] = fn(text)
-        return self.prompt_security_cache[text]
+    def get_or_compute_prompt_security(
+        self,
+        text: str,
+        fn: Callable[[str], Dict[str, Any]],
+        version: str = "v1",
+    ) -> Dict[str, Any]:
+        cache_key = text if version == "v1" else f"{version}::{text}"
+        if cache_key not in self.prompt_security_cache:
+            self.prompt_security_cache[cache_key] = fn(text)
+        return self.prompt_security_cache[cache_key]
 
     def get_or_compute_token_count(self, model_id: str, text: str, fn: Callable[[], Any]) -> Any:
         key = (model_id, text)

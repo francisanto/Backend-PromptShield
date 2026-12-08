@@ -1,0 +1,24 @@
+{
+  "staging_manifest_ref": "data/staging/phase_next/dataset_integration_manifest.json",
+  "domain_summary": {
+    "source_file": "data/incoming/prompt_complexity_expansion_01.csv",
+    "source_rows": 300,
+    "accepted_rows": 300,
+    "excluded_rows": 0,
+    "incoming_train_rows": 240,
+    "incoming_val_rows": 60,
+    "taxonomy": "3-tier (low/medium/high) aligned with ImplementationScopePredictor",
+    "class_distribution": {
+      "medium": 100,
+      "high": 100,
+      "low": 100
+    }
+  },
+  "excluded_review_candidates": {
+    "source_file": "data/incoming/review_candidates_excluded_from_training.csv",
+    "total_rows": 10,
+    "included_in_training_or_val": 0,
+    "excluded_rows": 10,
+    "reason": "Flagged borderline/disputed review candidates excluded until explicit human approval."
+  }
+}

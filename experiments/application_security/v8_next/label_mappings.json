@@ -1,0 +1,29 @@
+{
+  "classes": [
+    "sqli",
+    "xss",
+    "ssrf",
+    "idor",
+    "auth_weakness",
+    "authz_weakness",
+    "file_upload",
+    "path_traversal",
+    "command_injection",
+    "csrf",
+    "sensitive_data",
+    "prompt_injection",
+    "data_poisoning",
+    "model_extraction",
+    "ai_tool_risk"
+  ],
+  "incoming_mappings": {
+    "sensitive_data_exposure": "sensitive_data"
+  },
+  "excluded_unsupported_only_rows": 45,
+  "masked_ai_columns_on_incoming": [
+    "prompt_injection",
+    "data_poisoning",
+    "model_extraction",
+    "ai_tool_risk"
+  ]
+}

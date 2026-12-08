@@ -1,0 +1,8 @@
+{
+  "dataset_manifest.json": "cce5b8b710d0d2cccc6a60cd79c5c2218f571147111f1c219aae006ce9cd39e2",
+  "evaluation_results.json": "cb47d90f31fb0494adc35c0e028d39c843a4635f28d763bad6c6d19621dab6a1",
+  "label_mappings.json": "cd256e8a3f17350bda64d678e2c72e4a82cd438d0e967e8b1876fe5101e7c736",
+  "model.pkl": "207a6dbae363776d9395897e7877be208b0e1f334b47e244a9c915bdc1aa86c0",
+  "run.py": "136892b9514e5251cba8bb1305090c15f4acf13fdd36bf083319f2ae33f8a2bd",
+  "training_config.json": "c9de6ac69e24c8050fb9a7c1cf2c5d564087c8313900950a5b6949b4ba5dfd8e"
+}

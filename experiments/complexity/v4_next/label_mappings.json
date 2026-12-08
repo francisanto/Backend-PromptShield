@@ -1,0 +1,13 @@
+{
+  "classes": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "reconciled_4_tier_mapping": {
+    "simple": "low",
+    "moderate": "medium",
+    "complex": "high",
+    "extreme": "high"
+  }
+}

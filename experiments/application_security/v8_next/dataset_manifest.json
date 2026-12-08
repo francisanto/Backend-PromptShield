@@ -1,0 +1,51 @@
+{
+  "staging_manifest_ref": "data/staging/phase_next/dataset_integration_manifest.json",
+  "domain_summary": {
+    "source_file": "data/incoming/application_security_expansion_01.csv",
+    "source_rows": 500,
+    "accepted_rows": 455,
+    "excluded_rows": 45,
+    "incoming_train_rows": 364,
+    "incoming_val_rows": 91,
+    "shared_labels_mapped": [
+      "sqli",
+      "xss",
+      "csrf",
+      "ssrf",
+      "idor",
+      "auth_weakness",
+      "authz_weakness",
+      "command_injection",
+      "path_traversal",
+      "file_upload",
+      "sensitive_data_exposure->sensitive_data"
+    ],
+    "ai_labels_masked_as_minus1": [
+      "prompt_injection",
+      "data_poisoning",
+      "model_extraction",
+      "ai_tool_risk"
+    ],
+    "positive_counts_accepted": {
+      "sqli": 21,
+      "xss": 23,
+      "ssrf": 30,
+      "idor": 34,
+      "auth_weakness": 37,
+      "authz_weakness": 40,
+      "file_upload": 34,
+      "path_traversal": 33,
+      "command_injection": 21,
+      "csrf": 31,
+      "sensitive_data": 35
+    },
+    "hard_negative_zero_rows": 200
+  },
+  "excluded_review_candidates": {
+    "source_file": "data/incoming/review_candidates_excluded_from_training.csv",
+    "total_rows": 10,
+    "included_in_training_or_val": 0,
+    "excluded_rows": 10,
+    "reason": "Flagged borderline/disputed review candidates excluded until explicit human approval."
+  }
+}

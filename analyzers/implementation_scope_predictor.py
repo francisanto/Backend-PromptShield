@@ -57,6 +57,7 @@ class ScopePredictionResult:
     task_intent_confidence: float
     task_intent_probabilities: Dict[str, float]
     model_version: str = "v1.0-baseline"
+    requirement_head_sources: Dict[str, str] = field(default_factory=dict)
     error: Optional[str] = None
     disclaimer: str = (
         "Statistical classification based on synthetic requirements training distribution (v1). "
@@ -72,7 +73,7 @@ class ImplementationScopePredictor:
     Caches model artifacts in memory after initial load.
     """
 
-    SUPPORTED_VERSIONS = ("v1", "v2")
+    SUPPORTED_VERSIONS = ("v1", "v2", "v4")
 
     REQUIREMENT_KEYS = [
         "frontend_required",
@@ -90,10 +91,13 @@ class ImplementationScopePredictor:
     ]
 
     def __init__(self, models_dir: Optional[Path] = None, version: str = "v1"):
-        base_dir = Path(__file__).resolve().parent.parent / "models" / "implementation_scope"
+        repo_root = Path(__file__).resolve().parent.parent
+        base_dir = repo_root / "models" / "implementation_scope"
         if models_dir is not None:
             self.models_dir = Path(models_dir)
-            inferred = self.models_dir.name if self.models_dir.name in self.SUPPORTED_VERSIONS else (version or "custom")
+            inferred = self.models_dir.name if self.models_dir.name in self.SUPPORTED_VERSIONS else (
+                "v4" if self.models_dir.name == "v4_next" else (version or "custom")
+            )
             self.version = inferred
         else:
             normalized = (version or "v1").strip().lower()
@@ -103,7 +107,10 @@ class ImplementationScopePredictor:
                     f"Supported versions: {', '.join(self.SUPPORTED_VERSIONS)}"
                 )
             self.version = normalized
-            self.models_dir = base_dir / normalized
+            if normalized == "v4":
+                self.models_dir = repo_root / "experiments" / "implementation_scope" / "v4_next"
+            else:
+                self.models_dir = base_dir / normalized
         self.is_loaded = False
         self.load_error: Optional[str] = None
         self._feature_pipeline = None
@@ -115,6 +122,8 @@ class ImplementationScopePredictor:
     def _default_model_version_label(self) -> str:
         if isinstance(self._metadata, dict) and self._metadata.get("model_version"):
             return str(self._metadata["model_version"])
+        if self.version == "v4":
+            return "v4.0-next-candidate"
         return "v2.0-guardvane" if self.version == "v2" else "v1.0-baseline"
 
     def load_models(self) -> bool:
@@ -164,15 +173,35 @@ class ImplementationScopePredictor:
             self.is_loaded = False
             return False
 
-    def predict(self, prompt: str) -> ScopePredictionResult:
+    def predict(
+        self,
+        prompt: str,
+        requirement_head_versions: Optional[Dict[str, str]] = None,
+    ) -> ScopePredictionResult:
         """
         Runs complete Scope Predictor inference on a prompt.
+        Optional `requirement_head_versions` routes individual requirement heads
+        (e.g. {'authentication_required': 'v4'}) through their own version's
+        isolated feature pipeline and model without cross-version dimension mixing.
         """
         disclaimer = (
             f"Statistical classification based on synthetic requirements training distribution ({self.version}). "
             "Predictions indicate architectural signals and required subsystems, not hard guarantees."
         )
         default_version_label = self._default_model_version_label()
+
+        if requirement_head_versions:
+            for head_name, head_ver in requirement_head_versions.items():
+                if head_name not in self.REQUIREMENT_KEYS:
+                    raise ValueError(
+                        f"Unknown requirement head '{head_name}'. Valid heads: {', '.join(self.REQUIREMENT_KEYS)}"
+                    )
+                norm_hv = (head_ver or "").strip().lower()
+                if norm_hv not in self.SUPPORTED_VERSIONS:
+                    raise ValueError(
+                        f"Unsupported scope version '{head_ver}' for requirement head '{head_name}'. "
+                        f"Supported versions: {', '.join(self.SUPPORTED_VERSIONS)}"
+                    )
 
         if not self.is_loaded:
             success = self.load_models()
@@ -233,14 +262,34 @@ class ImplementationScopePredictor:
             primary_pred = self._primary_scope_model.predict(features)[0]
             primary_conf = round(float(max(scope_probas)), 4)
 
-            # 3. Requirement Predictions (using calibrated thresholds)
+            # 3. Requirement Predictions (with isolated per-head version routing & calibrated thresholds)
             requirements_map: Dict[str, RequirementPrediction] = {}
+            req_head_sources: Dict[str, str] = {}
+            override_features_cache: Dict[str, Any] = {self.version: features}
+            override_predictors: Dict[str, "ImplementationScopePredictor"] = {self.version: self}
+
             for req_key in self.REQUIREMENT_KEYS:
-                if req_key in self._requirement_models:
-                    model_entry = self._requirement_models[req_key]
+                head_ver = (
+                    (requirement_head_versions or {}).get(req_key, self.version) or self.version
+                ).strip().lower()
+                req_head_sources[req_key] = head_ver
+                if head_ver not in override_predictors:
+                    head_pred = get_scope_predictor(head_ver)
+                    if not head_pred.is_loaded and not head_pred.load_models():
+                        raise FileNotFoundError(
+                            f"Requirement head '{req_key}' requested version '{head_ver}', "
+                            f"but artifacts are unavailable: {head_pred.load_error}"
+                        )
+                    override_predictors[head_ver] = head_pred
+                    override_features_cache[head_ver] = head_pred._feature_pipeline.transform([clean_prompt])
+
+                target_pred = override_predictors[head_ver]
+                target_feats = override_features_cache[head_ver]
+                if req_key in target_pred._requirement_models:
+                    model_entry = target_pred._requirement_models[req_key]
                     clf = model_entry["model"]
                     threshold = float(model_entry.get("threshold", 0.5))
-                    proba = float(clf.predict_proba(features)[0][1])
+                    proba = float(clf.predict_proba(target_feats)[0][1])
                     is_req = bool(proba >= threshold)
                     requirements_map[req_key] = RequirementPrediction(
                         name=req_key,
@@ -299,6 +348,7 @@ class ImplementationScopePredictor:
                 task_intent_confidence=intent_conf,
                 task_intent_probabilities=intent_probas,
                 model_version=version,
+                requirement_head_sources=req_head_sources,
                 error=None,
                 disclaimer=disclaimer
             )
@@ -402,6 +452,7 @@ def normalize_scope_context(scope_context: Any) -> Dict[str, Any]:
         "available": True,
         "status": "success",
         "model_version": getattr(scope_context, "model_version", "unknown"),
+        "requirement_head_sources": dict(getattr(scope_context, "requirement_head_sources", {}) or {}),
         "primary_scope": str(getattr(scope_context, "primary_scope", "unknown")),
         "requirements": reqs,
         "active_requirements": [k for k, v in reqs.items() if v],

@@ -10,43 +10,93 @@ import joblib
 
 
 _MODEL_ARTIFACT: Optional[Dict[str, Any]] = None
+_MODEL_CACHE: Dict[str, Dict[str, Any]] = {}
+
+SUPPORTED_PROMPT_SECURITY_VERSIONS = ("v1", "v2")
 
 
-def get_model_path() -> Path:
+def _normalize_security_version(version: Optional[str]) -> str:
+    norm = (version or "v1").strip().lower()
+    if norm not in SUPPORTED_PROMPT_SECURITY_VERSIONS:
+        raise ValueError(
+            f"Unsupported prompt security model version '{version}'. "
+            f"Supported versions: {', '.join(SUPPORTED_PROMPT_SECURITY_VERSIONS)}"
+        )
+    return norm
+
+
+def get_model_path(version: Optional[str] = None) -> Path:
     """
-    Returns the absolute path to the saved Prompt Security Model artifact.
+    Returns the absolute path to the requested Prompt Security Model artifact.
+    Defaults to production baseline 'v1'.
     """
-    primary = Path(__file__).resolve().parent.parent / "models" / "prompt_security" / "model.pkl"
+    norm = _normalize_security_version(version)
+    root = Path(__file__).resolve().parent.parent
+    if norm == "v2":
+        return root / "experiments" / "prompt_security" / "v2_m4" / "model.pkl"
+    primary = root / "models" / "prompt_security" / "model.pkl"
     if primary.exists():
         return primary
-    return Path(__file__).resolve().parent.parent / "models" / "prompt_security_model.pkl"
+    return root / "models" / "prompt_security_model.pkl"
 
 
-def load_security_model() -> Dict[str, Any]:
+def load_security_model(version: Optional[str] = None) -> Dict[str, Any]:
     """
-    Loads and caches the Prompt Security Model artifact.
-    Raises FileNotFoundError if the artifact is missing.
+    Loads and caches the requested Prompt Security Model artifact without silent fallback.
+    Raises FileNotFoundError or ValueError if the requested artifact is missing or invalid.
     """
     global _MODEL_ARTIFACT
-    if _MODEL_ARTIFACT is None:
-        model_path = get_model_path()
+    norm = _normalize_security_version(version)
+    if norm == "v1":
+        if _MODEL_ARTIFACT is not None:
+            return _MODEL_ARTIFACT
+        model_path = get_model_path(version=norm)
         if not model_path.exists():
             raise FileNotFoundError(
                 f"Prompt Security Model artifact not found at: {model_path}. "
                 "Train the model using '.venv/bin/python training/train_prompt_security_model.py'."
             )
-        _MODEL_ARTIFACT = joblib.load(model_path)
-    return _MODEL_ARTIFACT
+        artifact = joblib.load(model_path)
+        if not isinstance(artifact, dict) or (
+            artifact.get("pipeline") is None
+            and (artifact.get("vectorizer") is None or artifact.get("classifier") is None)
+        ):
+            raise ValueError(
+                f"Prompt Security Model ({norm}) artifact at {model_path} has an invalid structure."
+            )
+        _MODEL_ARTIFACT = artifact
+        return _MODEL_ARTIFACT
+
+    if norm in _MODEL_CACHE:
+        return _MODEL_CACHE[norm]
+
+    model_path = get_model_path(version=norm)
+    if not model_path.exists():
+        raise FileNotFoundError(
+            f"Prompt Security Model ({norm}) artifact not found at: {model_path}."
+        )
+    artifact = joblib.load(model_path)
+    if not isinstance(artifact, dict) or (
+        artifact.get("pipeline") is None
+        and (artifact.get("vectorizer") is None or artifact.get("classifier") is None)
+    ):
+        raise ValueError(
+            f"Prompt Security Model ({norm}) artifact at {model_path} has an invalid structure."
+        )
+    _MODEL_CACHE[norm] = artifact
+    return artifact
 
 
-def analyze_prompt_security(prompt: str) -> Dict[str, Any]:
+def analyze_prompt_security(prompt: str, version: Optional[str] = None) -> Dict[str, Any]:
     """
-    Analyzes whether an input prompt is benign or malicious using the trained Prompt Security Model.
+    Analyzes whether an input prompt is benign or malicious using the selected Prompt Security Model.
 
     Returns:
         dict:
             - status (str): 'success', 'model_unavailable', or 'error'
-            - is_malicious (bool or None): True if malicious probability >= 0.5, False if benign, None on error/unavailable
+            - model_version (str): Requested/loaded model version ('v1' or 'v2')
+            - decision_threshold (float or None): Applied classification threshold
+            - is_malicious (bool or None): True if malicious probability >= decision_threshold
             - malicious_probability (float or None): Raw model probability for malicious class
             - benign_probability (float or None): Raw model probability for benign class
             - error (str, optional): Explanatory message when unavailable or failed
@@ -56,10 +106,13 @@ def analyze_prompt_security(prompt: str) -> Dict[str, Any]:
         "Statistical classification based on MPDD training distribution. "
         "Predictions indicate prompt pattern similarity, not conclusive proof of malicious intent."
     )
+    norm = _normalize_security_version(version)
 
     if not isinstance(prompt, str) or not prompt.strip():
         return {
             "status": "error",
+            "model_version": norm,
+            "decision_threshold": None,
             "is_malicious": None,
             "malicious_probability": None,
             "benign_probability": None,
@@ -68,7 +121,7 @@ def analyze_prompt_security(prompt: str) -> Dict[str, Any]:
         }
 
     try:
-        artifact = load_security_model()
+        artifact = load_security_model(version=norm)
         pipeline = artifact.get("pipeline")
 
         if pipeline is not None:
@@ -85,6 +138,9 @@ def analyze_prompt_security(prompt: str) -> Dict[str, Any]:
         threshold = float(artifact.get("decision_threshold", 0.5))
         return {
             "status": "success",
+            "model_version": norm,
+            "selected_variant": artifact.get("selected_variant"),
+            "decision_threshold": round(threshold, 4),
             "is_malicious": bool(malicious_proba >= threshold),
             "malicious_probability": round(malicious_proba, 4),
             "benign_probability": round(benign_proba, 4),
@@ -93,6 +149,8 @@ def analyze_prompt_security(prompt: str) -> Dict[str, Any]:
     except FileNotFoundError as e:
         return {
             "status": "model_unavailable",
+            "model_version": norm,
+            "decision_threshold": None,
             "is_malicious": None,
             "malicious_probability": None,
             "benign_probability": None,
@@ -102,6 +160,8 @@ def analyze_prompt_security(prompt: str) -> Dict[str, Any]:
     except Exception as e:
         return {
             "status": "error",
+            "model_version": norm,
+            "decision_threshold": None,
             "is_malicious": None,
             "malicious_probability": None,
             "benign_probability": None,
