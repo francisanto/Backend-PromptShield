@@ -1,0 +1,45 @@
+{
+  "experiment_id": "implementation_scope_v3_m4",
+  "splits_test_131": {
+    "n": 131,
+    "primary_scope_accuracy": 0.8702,
+    "primary_scope_macro_f1": 0.3972,
+    "requirement_f1": {
+      "frontend_required": 0.8857,
+      "backend_required": 0.9453,
+      "database_required": 0.8462,
+      "api_required": 0.8333,
+      "authentication_required": 0.359,
+      "external_integration_required": 0.5
+    },
+    "mean_requirement_f1": 0.7283,
+    "complexity_accuracy": 0.6565,
+    "complexity_macro_f1": 0.5684,
+    "design_emphasis_accuracy": 0.8855,
+    "design_emphasis_macro_f1": 0.7065,
+    "task_intent_accuracy": 0.8092,
+    "task_intent_macro_f1": 0.6083
+  },
+  "independent_eval_36": {
+    "n": 36,
+    "primary_scope_accuracy": 0.5556,
+    "primary_scope_macro_f1": 0.5476,
+    "requirement_f1": {
+      "frontend_required": 0.7692,
+      "backend_required": 0.6286,
+      "database_required": 0.7273,
+      "api_required": 0.8,
+      "authentication_required": 0.4706,
+      "external_integration_required": 0.2857
+    },
+    "mean_requirement_f1": 0.6136,
+    "complexity_accuracy": 0.4167,
+    "complexity_macro_f1": 0.3878,
+    "design_emphasis_accuracy": 0.75,
+    "design_emphasis_macro_f1": 0.6171,
+    "task_intent_accuracy": 0.6111,
+    "task_intent_macro_f1": 0.4011
+  },
+  "inference_latency_ms_per_prompt": 1.7378,
+  "artifact_bundle_size_mb": 3.673
+}
