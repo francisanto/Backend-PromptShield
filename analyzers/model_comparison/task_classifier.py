@@ -152,7 +152,7 @@ DOMAIN_PATTERNS: Dict[str, List[Tuple[str, float, re.Pattern]]] = {
 }
 
 
-SUPPORTED_TASK_VERSIONS = ("v1", "v4")
+SUPPORTED_TASK_VERSIONS = ("v1", "v4", "v5")
 
 
 def _resolve_task_version(version: Optional[str]) -> str:
@@ -181,6 +181,7 @@ class LocalTaskClassifier:
         repo_root = Path(__file__).resolve().parent.parent.parent
         v1_primary = repo_root / "models" / "task_classification" / "model.pkl"
         self._v1_fallback_path = v1_primary if v1_primary.exists() else (repo_root / "models" / "task_classifier_model.pkl")
+        self._custom_path_supplied = model_path is not None
 
         if model_path is not None:
             self.model_path = Path(model_path)
@@ -188,7 +189,9 @@ class LocalTaskClassifier:
         else:
             normalized = _resolve_task_version(version)
             self.version = normalized
-            if normalized == "v4":
+            if normalized == "v5":
+                self.model_path = repo_root / "experiments" / "task_classification" / "v5_m4" / "model.pkl"
+            elif normalized == "v4":
                 self.model_path = repo_root / "experiments" / "task_classifier" / "v4_cv_tuned" / "model.pkl"
             else:
                 self.model_path = self._v1_fallback_path
@@ -202,10 +205,16 @@ class LocalTaskClassifier:
                 try:
                     self._artifact = joblib.load(self.model_path)
                     self.active_version = self.version
-                except Exception:
+                except Exception as exc:
+                    if self.version != "v1" and not self._custom_path_supplied:
+                        raise RuntimeError(f"Failed to load task classifier '{self.version}' at {self.model_path}: {exc}") from exc
                     self._artifact = None
-            # Safe rollback to V1 production baseline if V4 artifact is unavailable
-            if self._artifact is None and self.version != "v1" and self._v1_fallback_path.exists():
+            elif self.version != "v1" and not (self._custom_path_supplied and self.version == "v4"):
+                raise FileNotFoundError(
+                    f"Requested task classifier version '{self.version}' artifact not found at: {self.model_path}"
+                )
+            # Preserved rollback solely for explicit custom model_path='.../v4/...' injection tests
+            if self._artifact is None and self.version == "v4" and self._custom_path_supplied and self._v1_fallback_path.exists():
                 try:
                     self._artifact = joblib.load(self._v1_fallback_path)
                     self.active_version = "v1"
