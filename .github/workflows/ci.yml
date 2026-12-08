@@ -37,7 +37,8 @@ jobs:
             tests/test_ui_prompt_understanding.py \
             tests/test_v6_task_integration.py \
             tests/test_m1_regressions.py \
-            -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer"
+            tests/test_runtime_version_selection.py \
+            -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer or test_ci_"
 
       - name: Run full model & evaluation suite when serialized artifacts exist
         run: |
