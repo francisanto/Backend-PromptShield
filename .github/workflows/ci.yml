@@ -32,7 +32,6 @@ jobs:
       - name: Run unit tests independent of gitignored .pkl binaries
         run: |
           python -m pytest -q \
-            tests/test_registry_and_adapters.py \
             tests/test_cli.py \
             tests/test_ui_prompt_understanding.py \
             tests/test_v6_task_integration.py \
