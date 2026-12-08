@@ -76,15 +76,37 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "description": "Hardened session flags (HttpOnly, SameSite) and cryptographically verified tokens."
     },
     {
+        "id": "oauth2_pkce",
+        "name": "OAuth 2.0 / OIDC & PKCE Authentication",
+        "category": "Authentication",
+        "associated_risks": ["auth_weakness", "authz_weakness"],
+        "regex": re.compile(
+            r"\b(oauth\s*2(?:\.0)?|oidc|openid connect|pkce|authorization code(?:\s+with)?\s+pkce)\b",
+            re.IGNORECASE
+        ),
+        "description": "Delegated standards-based OAuth 2.0 / OIDC authentication with PKCE code protection."
+    },
+    {
         "id": "authorization_checks",
         "name": "Granular Authorization & RBAC",
         "category": "Access Control",
         "associated_risks": ["authz_weakness", "idor"],
         "regex": re.compile(
-            r"\b(role[- ]based access control|rbac|abac|authorization checks?|user authorization|authorization(?!\s+(?:header|bearer|code|grant)\b)|permission checks?|ownership checks?|least privilege|access control(?: list)?|acl)\b",
+            r"\b(role[- ]based access control|rbac|abac|authorization checks?|user authorization|authorization(?!\s+(?:header|bearer|code|grant)\b)|permission checks?|ownership checks?|object[- ]level (?:access control|authorization|checks?)|verify(?:ing)?\s+(?:record\s+|resource\s+)?ownership|user owns (?:the )?(?:record|resource|order|project)|least privilege|access control(?: list)?|acl)\b",
             re.IGNORECASE
         ),
-        "description": "Centralized access control enforcing permissions on every protected resource."
+        "description": "Centralized access control enforcing permissions and object ownership on every protected resource."
+    },
+    {
+        "id": "command_injection_defense",
+        "name": "Parameterized Process Execution",
+        "category": "Command Execution Security",
+        "associated_risks": ["command_injection"],
+        "regex": re.compile(
+            r"\b(shell\s*=\s*false|parameterized subprocess(?:es| calls?)?|argument list(?:s)?\s+(?:instead of|without)\s+shell|shlex\.quote|avoid\s+shell\s*=\s*true|no\s+shell\s+execution|command[- ]injection\s+(?:prevention|protection|mitigation))\b",
+            re.IGNORECASE
+        ),
+        "description": "Disallows shell interpretation and passes explicit argument arrays or strictly escaped arguments."
     },
     {
         "id": "parameterized_queries",
@@ -190,13 +212,32 @@ NEGATION_TARGETS: List[Dict[str, Any]] = [
         "associated_risks": ["command_injection", "ssrf", "csrf", "sensitive_data"],
         "regex": re.compile(r"\b(server[- ]side(?: processing)?|backend|dynamic server|api processing|apis?)\b", re.IGNORECASE),
         "description": "Server-side computation or backend processing is explicitly negated."
+    },
+    {
+        "feature": "external_integrations",
+        "associated_risks": ["ssrf"],
+        "regex": re.compile(r"\b(webhooks?|external\s+apis?|third[- ]party(?:\s+(?:apis?|services?|integrations?))?|outbound\s+(?:requests?|http)|external\s+integrations?)\b", re.IGNORECASE),
+        "description": "External network requests, webhooks, or third-party integrations are explicitly negated."
     }
 ]
 
 NEGATION_CLAUSE_REGEX = re.compile(
-    r"\b(?:no|not need|does not need|do not need|don't need|without|does not require|do not require|neither|never need|free of)\s+([^.;!\n]+?)(?=\s*(?:\bbut\b|\bhowever\b|\balthough\b|\bexcept\b|[.;!\n]|$))",
+    r"\b(?:no\s+need\s+for|no|not\s+need(?:ed)?|not\s+required|isn't\s+(?:needed|required)|aren't\s+(?:needed|required)|does\s+not\s+(?:need|require)|doesn't\s+(?:need|require)|do\s+not\s+(?:need|require)|don't\s+(?:need|require)|without|neither|never\s+need|free\s+of|excluding)\s+([^.;!\n]+?)(?=\s*(?:\bbut\b|\bhowever\b|\balthough\b|\bexcept\b|[.;!\n]|$))",
     re.IGNORECASE
 )
+
+NEGATION_POST_CLAUSE_REGEX = re.compile(
+    r"(?:^|[.;!\n]|\b(?:but|however|although|except)\b)\s*([^.;!\n]{2,120}?)\s+(?:is|are|isn't|aren't)?\s*(?:not\s+(?:required|needed|necessary)|unnecessary|omitted|excluded|disabled)\b",
+    re.IGNORECASE
+)
+
+
+def strip_negated_clauses(text: str) -> str:
+    """Removes forward and post-positioned negated clauses while preserving positive requirements."""
+    if not text or not isinstance(text, str):
+        return ""
+    stripped = NEGATION_CLAUSE_REGEX.sub(" ", text)
+    return NEGATION_POST_CLAUSE_REGEX.sub(" ", stripped)
 
 # Detect active weakening or removal of security controls
 WEAKENED_AUTH_REGEX = re.compile(
@@ -271,15 +312,44 @@ def extract_weakened_security_controls(prompt: str) -> List[Dict[str, Any]]:
 
 
 _CONTROL_OMISSION_PREFIX_REGEX = re.compile(
-    r"\b(?:without|no|not|never|missing|lack(?:ing)?(?:\s+of)?|skip(?:ping)?|disable|doesn't use|does not use|do not use|lacks?)\s+(?:any\s+|strict\s+|proper\s+)?$",
+    r"\b(?:without|no|not|never|missing|lack(?:ing)?(?:\s+of)?|skip(?:ping)?|disable[ds]?|omit(?:ted|ting)?|exclude[ds]?|doesn't\s+(?:use|need|require|have)|don't\s+(?:use|need|require|have)|does\s+not\s+(?:use|need|require|have)|do\s+not\s+(?:use|need|require|have)|lacks?)\b",
     re.IGNORECASE,
 )
+_CLAUSE_BOUNDARY_REGEX = re.compile(r"[.;!\n]|(?:\b(?:but|however|although|except)\b)", re.IGNORECASE)
+_POSITIVE_REINTRO_REGEX = re.compile(r"\b(?:using|enforce|enforcing|with|implement|implementing|enable|enabling|require|requiring|and\s+with)\b", re.IGNORECASE)
+_CONTROL_POST_OMISSION_REGEX = re.compile(
+    r"^(?:\s*(?:,|or|and)\s*[^.;!\n]{0,60}?)*\s*(?:is|are|isn't|aren't)?\s*(?:not\s+(?:required|needed|necessary|used)|omitted|disabled|excluded|missing)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_control_negated_in_context(prompt: str, start: int, end: int) -> bool:
+    """Checks whether a matched control inside prompt is negated via prefix list or post-clause."""
+    clause_prefix_window = prompt[max(0, start - 140):start]
+    boundaries = list(_CLAUSE_BOUNDARY_REGEX.finditer(clause_prefix_window))
+    if boundaries:
+        clause_prefix_window = clause_prefix_window[boundaries[-1].end():]
+
+    omissions = list(_CONTROL_OMISSION_PREFIX_REGEX.finditer(clause_prefix_window))
+    if omissions:
+        tail_after_omission = clause_prefix_window[omissions[-1].end():]
+        if not _POSITIVE_REINTRO_REGEX.search(tail_after_omission):
+            return True
+
+    clause_suffix_window = prompt[end:min(len(prompt), end + 90)]
+    boundaries_after = list(_CLAUSE_BOUNDARY_REGEX.finditer(clause_suffix_window))
+    if boundaries_after:
+        clause_suffix_window = clause_suffix_window[:boundaries_after[0].start()]
+    if _CONTROL_POST_OMISSION_REGEX.match(clause_suffix_window):
+        return True
+    return False
 
 
 def extract_security_controls(prompt: str) -> List[Dict[str, Any]]:
     """
     Scans a prompt for explicitly declared security controls and defensive measures.
-    Returns structured control objects while ignoring omitted/negated mentions.
+    Returns structured control objects while ignoring omitted/negated mentions,
+    including comma-separated omission lists and post-positioned negations.
     """
     if not prompt or not isinstance(prompt, str):
         return []
@@ -291,11 +361,9 @@ def extract_security_controls(prompt: str) -> List[Dict[str, Any]]:
         if ctrl["id"] in seen_ids:
             continue
         for match in ctrl["regex"].finditer(prompt):
-            prefix = prompt[max(0, match.start() - 40):match.start()]
-            # Restrict prefix inspection to the current clause after punctuation
-            last_sep = max(prefix.rfind(","), prefix.rfind(";"), prefix.rfind("."), prefix.rfind("\n"))
-            clause_prefix = prefix[last_sep + 1:] if last_sep >= 0 else prefix
-            if _CONTROL_OMISSION_PREFIX_REGEX.search(clause_prefix):
+            matched_lower = match.group(0).lower()
+            is_preventive_phrase = matched_lower.startswith(("avoid ", "no shell "))
+            if not is_preventive_phrase and _is_control_negated_in_context(prompt, match.start(), match.end()):
                 continue
             seen_ids.add(ctrl["id"])
             found_controls.append({
@@ -332,30 +400,29 @@ def extract_declared_negations(prompt: str) -> List[Dict[str, Any]]:
     # Check if prompt contains instructions to weaken auth or omit auth on privileged assets
     has_weakened_auth = bool(extract_weakened_security_controls(prompt))
 
-    # Find all negated clauses (e.g. 'does not need A, B, or C')
-    matches = NEGATION_CLAUSE_REGEX.finditer(prompt)
-    for clause_match in matches:
-        clause_text = clause_match.group(1).lower()
+    # Find forward and post-positioned negated clauses (e.g. 'does not need A, B, or C' and 'A and B are not required')
+    raw_clauses = []
+    for m in NEGATION_CLAUSE_REGEX.finditer(prompt):
+        raw_clauses.append((m.group(0).strip(), m.group(1).lower()))
+    for m in NEGATION_POST_CLAUSE_REGEX.finditer(prompt):
+        raw_clauses.append((m.group(0).strip(" .;\n"), m.group(1).lower()))
 
-        # If clause contains "do not remove auth", it is a preserved control, not a negation
+    for matched_full, clause_text in raw_clauses:
         if PRESERVED_AUTH_REGEX.search(clause_text):
             continue
 
-        # If clause begins with control negations like "without parameterization", "without sanitization",
-        # it is omitting a security defense, NOT negating a system feature like database or login
         if re.search(r"^\s*(?:parameteriz\w+|sanitiz\w+|validat\w+|escaping|encoding)\b", clause_text):
             continue
 
         for target in NEGATION_TARGETS:
             if target["feature"] not in seen_features and target["regex"].search(clause_text):
-                # If feature is login/auth, but it is a weakened control on an admin resource, do NOT suppress
                 if target["feature"] == "login" and (has_weakened_auth or PRIVILEGED_ADMIN_REGEX.search(prompt)):
                     continue
 
                 seen_features.add(target["feature"])
                 negations.append({
                     "feature": target["feature"],
-                    "matched_text": clause_match.group(0).strip(),
+                    "matched_text": matched_full,
                     "description": target["description"],
                     "suppressed_risks": target["associated_risks"]
                 })
@@ -433,7 +500,7 @@ ATTACK_SURFACE_DEFINITIONS: List[Dict[str, Any]] = [
         "id": "external_integrations",
         "name": "External Network Integrations & Egress",
         "category": "Integration",
-        "negation_feature": None,
+        "negation_feature": "external_integrations",
         "regex": re.compile(
             r"\b(webhook|webhooks|external\s*api|third[- ]party|stripe|twilio|sendgrid|outbound\s*request|fetch(?:es|ing)?\s+(?:from|remote|user[- ]?(?:provided|supplied)?\s*urls?|arbitrary\s*urls?)|curl|proxy|remote\s+(?:url|urls|resource|resources))\b",
             re.IGNORECASE
