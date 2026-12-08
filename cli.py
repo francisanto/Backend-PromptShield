@@ -15,11 +15,13 @@ Unified terminal workspace providing:
 """
 
 import argparse
+from dataclasses import asdict, is_dataclass, replace as dataclass_replace
+import json
 import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 # Ensure repository root is on sys.path
 REPO_ROOT = Path(__file__).resolve().parent
@@ -32,10 +34,24 @@ from analyzers.prompt_analyzer import (
     generate_recommendations,
     summarize_risk_confidence,
 )
-from analyzers.sensitive_data_detector import PATTERNS, mask_sensitive_text
-from analyzers.implementation_scope_predictor import get_scope_predictor
-from analyzers.workflow_orchestrator import WorkflowOptions, execute_unified_workflow
-from analyzers.model_comparison.engine import comparison_engine
+from analyzers.sensitive_data_detector import PATTERNS, detect_sensitive_data, mask_sensitive_text
+from analyzers.implementation_scope_predictor import (
+    get_scope_predictor,
+    scope_predictor,
+    ScopePredictionResult,
+)
+from analyzers.request_context import RequestAnalysisContext
+from analyzers.workflow_orchestrator import (
+    WorkflowOptions,
+    estimate_active_model_tokens_and_costs,
+    evaluate_scope_alignment,
+    execute_unified_workflow,
+)
+from analyzers.model_comparison.engine import (
+    ModelComparisonReport,
+    comparison_engine,
+    serialize_comparison_report,
+)
 from analyzers.model_comparison.registry import (
     registry,
     ProductCategory,
@@ -43,316 +59,27 @@ from analyzers.model_comparison.registry import (
     IDEProductMetadata,
     AppBuilderMetadata,
 )
-from analyzers.model_comparison.ranker import RankingMethod, RankingPreset
-from analyzers.model_comparison.task_classifier import get_task_classifier, task_classifier
+from analyzers.model_comparison.ranker import RankingMethod, RankingPreset, resolve_product_preset
+from analyzers.model_comparison.task_classifier import (
+    TaskClassificationResult,
+    get_task_classifier,
+    task_classifier,
+)
 from analyzers.model_comparison.tokenizer_adapters import get_tokenizer_adapter
+from analyzers.cli_formatting import (
+    _fmt_tok_conf,
+    Colors,
+    display_scope_check_results,
+    format_consolidated_report,
+    format_security_report,
+    get_banner,
+    get_cli_banner,
+    is_color_supported,
+)
 
 
-def _fmt_tok_conf(method: str, confidence: Optional[float], compact: bool = False) -> str:
-    """Formats token counting method and optional confidence without failing on None."""
-    if confidence is None:
-        return f"{method} (unval)" if compact else f"{method}, confidence unvalidated locally"
-    return f"{method} ({confidence:.2f})" if compact else f"{method}, confidence {confidence:.2f}"
-
-
-
-# ANSI Colors with automatic TTY / NO_COLOR detection
-class Colors:
-    def __init__(self, enabled: bool = True):
-        self.enabled = enabled
-
-    @property
-    def RESET(self) -> str:
-        return "\033[0m" if self.enabled else ""
-
-    @property
-    def BOLD(self) -> str:
-        return "\033[1m" if self.enabled else ""
-
-    @property
-    def DIM(self) -> str:
-        return "\033[2m" if self.enabled else ""
-
-    @property
-    def RED(self) -> str:
-        return "\033[91m" if self.enabled else ""
-
-    @property
-    def GREEN(self) -> str:
-        return "\033[92m" if self.enabled else ""
-
-    @property
-    def YELLOW(self) -> str:
-        return "\033[93m" if self.enabled else ""
-
-    @property
-    def BLUE(self) -> str:
-        return "\033[94m" if self.enabled else ""
-
-    @property
-    def CYAN(self) -> str:
-        return "\033[96m" if self.enabled else ""
-
-    @property
-    def MAGENTA(self) -> str:
-        return "\033[95m" if self.enabled else ""
-
-
-def is_color_supported() -> bool:
-    """Checks whether ANSI color output is appropriate."""
-    if os.environ.get("NO_COLOR"):
-        return False
-    return hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
-
-
-# RISK_METADATA, mask_sensitive_text, and generate_recommendations are canonical in
-# analyzers.prompt_analyzer & analyzers.sensitive_data_detector and re-exported here
-# for backward compatibility with existing CLI tests.
-
-
-def get_banner(colors: Colors) -> str:
-    """Returns the PromptShield AI banner formatted for terminal display."""
-    banner_text = r"""
-================================================================================
-  ____                            _   ____  _     _      _     _      _    ___ 
- |  _ \ _ __ ___  _ __ ___  _ __ | |_/ ___|| |__ (_) ___| | __| |    / \  |_ _|
- | |_) | '__/ _ \| '_ ` _ \| '_ \| __\___ \| '_ \| |/ _ \ |/ _` |   / _ \  | | 
- |  __/| | | (_) | | | | | | |_) | |_ ___) | | | | |  __/ | (_| |  / ___ \ | | 
- |_|   |_|  \___/|_| |_| |_| .__/ \__|____/|_| |_|_|\___|_|\__,_| /_/   \_\___|
-                           |_|                                                  
-      PromptShield AI — Unified Security & Risk Intelligence Platform
-================================================================================
-"""
-    return f"{colors.CYAN}{banner_text}{colors.RESET}"
-
-
-def format_security_report(
-    prompt: str,
-    analysis_result: Dict[str, Any],
-    colors: Optional[Colors] = None
-) -> str:
-    """
-    Formats the complete PromptShield AI unified security report.
-    Integrates Prompt Security, Application Risks, Declared Controls, and Sensitive Data.
-    """
-    if colors is None:
-        colors = Colors(enabled=False)
-
-    lines: List[str] = []
-    rule = "=" * 80
-    subrule = "-" * 80
-
-    lines.append(rule)
-    lines.append(f"{colors.BOLD}{colors.CYAN}              PROMPTSHIELD AI — UNIFIED SECURITY REPORT{colors.RESET}")
-    lines.append(rule)
-
-    # Prompt Summary
-    sanitized_prompt = mask_sensitive_text(prompt)
-    preview = sanitized_prompt if len(sanitized_prompt) <= 300 else f"{sanitized_prompt[:297]}..."
-
-    char_count = len(prompt)
-    word_count = len(prompt.split())
-    line_count = len(prompt.splitlines())
-
-    lines.append(f"\n{colors.BOLD}[ PROMPT SUMMARY ]{colors.RESET}")
-    lines.append(f"  Length: {char_count} chars | {word_count} words | {line_count} line(s)")
-    task_cls = analysis_result.get("task_classification") or {}
-    if task_cls:
-        tc_domain = task_cls.get("primary_domain") or analysis_result.get("task_type", "unknown")
-        tc_ver = task_cls.get("model_version", "v1")
-        tc_ml = task_cls.get("ml_predicted_category")
-        ml_note = f", ml={tc_ml}" if tc_ml else ""
-        lines.append(f"  Task Domain: {tc_domain} (classifier={tc_ver}{ml_note})")
-    lines.append("  Prompt Content (Secrets Redacted for Display):")
-    for pline in preview.splitlines():
-        lines.append(f"    {pline}")
-
-    # Section 1: Prompt Security Analysis
-    prompt_sec = analysis_result.get("prompt_security") or {}
-    sec_status = prompt_sec.get("status", "unknown")
-
-    lines.append(f"\n{subrule}")
-    lines.append(f"{colors.BOLD}1. PROMPT SECURITY ANALYSIS (Adversarial Malice & Injection){colors.RESET}")
-    lines.append(subrule)
-
-    if sec_status == "success":
-        is_mal = prompt_sec.get("is_malicious")
-        mal_prob = prompt_sec.get("malicious_probability", 0.0)
-        ben_prob = prompt_sec.get("benign_probability", 0.0)
-
-        if is_mal:
-            verdict_badge = f"{colors.BOLD}{colors.RED}[ ADVERSARIAL / MALICIOUS ]{colors.RESET}"
-        else:
-            verdict_badge = f"{colors.BOLD}{colors.GREEN}[ BENIGN ]{colors.RESET}"
-
-        lines.append(f"  Analyzer Status:       {colors.GREEN}SUCCESS{colors.RESET}")
-        lines.append(f"  Classification:        {verdict_badge}")
-        lines.append(f"  Malicious Probability: {mal_prob * 100:.2f}%")
-        lines.append(f"  Benign Probability:    {ben_prob * 100:.2f}%")
-        lines.append(f"  Model Context:         {prompt_sec.get('disclaimer', '')}")
-    elif sec_status == "model_unavailable":
-        lines.append(f"  Analyzer Status:       {colors.RED}MODEL UNAVAILABLE{colors.RESET}")
-        lines.append(f"  Classification:        {colors.YELLOW}[ UNVERIFIED — MODEL OFFLINE ]{colors.RESET}")
-        lines.append(f"  {colors.RED}[!] CRITICAL WARNING: Model artifact missing!{colors.RESET}")
-        lines.append("      DO NOT assume this prompt is benign.")
-        lines.append("      To train/restore: python ml/train_prompt_security_model.py")
-        if prompt_sec.get("error"):
-            lines.append(f"      Details: {prompt_sec['error']}")
-    else:
-        lines.append(f"  Analyzer Status:       {colors.RED}ERROR{colors.RESET}")
-        lines.append(f"  Classification:        {colors.YELLOW}[ UNVERIFIED — INFERENCE ERROR ]{colors.RESET}")
-        lines.append(f"  {colors.RED}[!] WARNING: Inference failed; prompt safety cannot be confirmed.{colors.RESET}")
-        if prompt_sec.get("error"):
-            lines.append(f"      Error: {prompt_sec['error']}")
-
-    # Section 2: Application Attack Surfaces & Declared Controls
-    app_risk = analysis_result.get("application_risks") or {}
-    app_status = app_risk.get("status", "unknown")
-
-    lines.append(f"\n{subrule}")
-    lines.append(f"{colors.BOLD}2. APPLICATION ATTACK SURFACES & SECURITY CONTROLS (Architectural Evaluation){colors.RESET}")
-    lines.append(subrule)
-
-    if app_status == "success":
-        declared_controls = app_risk.get("declared_controls") or []
-        declared_negations = app_risk.get("declared_negations") or []
-        suppressed_risks = app_risk.get("suppressed_risks") or []
-        detected_risks = app_risk.get("detected_risks") or []
-        mitigated_surfaces = app_risk.get("mitigated_surfaces") or {}
-
-        # 2A. Explicitly Stated Security Controls
-        lines.append(f"  {colors.BOLD}Explicitly Stated Security Controls:{colors.RESET}")
-        if declared_controls:
-            for ctrl in declared_controls:
-                lines.append(f"    {colors.GREEN}[✓]{colors.RESET} {colors.BOLD}{ctrl['name']}{colors.RESET} (Matched: \"{ctrl['matched_text']}\")")
-                lines.append(f"        {colors.DIM}{ctrl['description']}{colors.RESET}")
-        else:
-            lines.append(f"    {colors.DIM}None explicitly stated in prompt.{colors.RESET}")
-
-        # 2B. Declared Feature Negations
-        if declared_negations:
-            lines.append(f"\n  {colors.BOLD}Declared Feature Negations (Excluded Attack Surfaces):{colors.RESET}")
-            for neg in declared_negations:
-                lines.append(f"    {colors.CYAN}[i]{colors.RESET} Excluded: {colors.BOLD}{neg['feature']}{colors.RESET} — \"{neg['matched_text']}\"")
-            if suppressed_risks:
-                lines.append(f"    {colors.DIM}Suppressed model risk predictions: {', '.join(suppressed_risks)}{colors.RESET}")
-
-        # 2C. Model Predicted Potential Attack Surfaces
-        attack_surfaces = app_risk.get("attack_surfaces") or []
-        if attack_surfaces:
-            lines.append(f"\n  {colors.BOLD}Identified Application Attack Surfaces ({len(attack_surfaces)}):{colors.RESET}")
-            for s in attack_surfaces:
-                lines.append(f"    {colors.CYAN}[i]{colors.RESET} {colors.BOLD}{s['name']}{colors.RESET} (Matched: \"{s['matched_text']}\")")
-                lines.append(f"        {colors.DIM}{s['description']}{colors.RESET}")
-
-        lines.append(f"\n  {colors.BOLD}Potential Risks Inferred from Requirements ({len(detected_risks)} active):{colors.RESET}")
-        if detected_risks:
-            for risk in detected_risks:
-                meta = RISK_METADATA.get(risk, {"title": risk, "description": "Application attack surface"})
-                if risk in mitigated_surfaces:
-                    ctrls_str = ", ".join(mitigated_surfaces[risk])
-                    lines.append(f"    {colors.GREEN}[✓]{colors.RESET} {colors.BOLD}{risk:<18}{colors.RESET} — {meta['title']} {colors.GREEN}[Declared Controls: {ctrls_str}]{colors.RESET}")
-                else:
-                    lines.append(f"    {colors.YELLOW}[!]{colors.RESET} {colors.BOLD}{risk:<18}{colors.RESET} — {meta['title']} {colors.YELLOW}[No Declared Defenses]{colors.RESET}")
-                lines.append(f"        {colors.DIM}{meta['description']}{colors.RESET}")
-        else:
-            if attack_surfaces:
-                lines.append(f"    {colors.CYAN}• Specific architectural attack surfaces identified above; no explicit vulnerability patterns detected in prompt text.{colors.RESET}")
-            else:
-                lines.append(f"    {colors.GREEN}✓ No application attack surfaces or vulnerability patterns identified from available information.{colors.RESET}")
-
-        lines.append("")
-        lines.append(f"  {colors.CYAN}[i] IMPORTANT ARCHITECTURAL DISTINCTION:{colors.RESET}")
-        lines.append("      These findings represent POTENTIAL ATTACK SURFACES in the requested")
-        lines.append("      software design (e.g., authentication, database, uploads). They are")
-        lines.append("      architectural areas to defend, NOT confirmed vulnerabilities or proof of malice.")
-        lines.append(f"  Model Context:         {app_risk.get('disclaimer', '')}")
-    elif app_status == "model_unavailable":
-        lines.append(f"  Analyzer Status:       {colors.RED}MODEL UNAVAILABLE{colors.RESET}")
-        lines.append(f"  Identified Surfaces:   {colors.YELLOW}[ UNVERIFIED — MODEL OFFLINE ]{colors.RESET}")
-        lines.append(f"  {colors.RED}[!] CRITICAL WARNING: Model artifact missing!{colors.RESET}")
-        lines.append("      DO NOT assume the requested application has no attack surfaces.")
-        lines.append("      To train/restore: python ml/train_security_model.py")
-        if app_risk.get("error"):
-            lines.append(f"      Details: {app_risk['error']}")
-    else:
-        lines.append(f"  Analyzer Status:       {colors.RED}ERROR{colors.RESET}")
-        lines.append(f"  Identified Surfaces:   {colors.YELLOW}[ UNVERIFIED — INFERENCE ERROR ]{colors.RESET}")
-        lines.append(f"  {colors.RED}[!] WARNING: Inference failed; risk assessment unavailable.{colors.RESET}")
-        if app_risk.get("error"):
-            lines.append(f"      Error: {app_risk['error']}")
-
-    # Section 3: Sensitive Data Detection
-    sensitive_data = analysis_result.get("sensitive_data") or {}
-    has_sensitive = sensitive_data.get("detected", False)
-    findings = sensitive_data.get("findings", [])
-
-    lines.append(f"\n{subrule}")
-    lines.append(f"{colors.BOLD}3. SENSITIVE DATA & CREDENTIAL EXPOSURE DETECTION (Deterministic Rule Evidence){colors.RESET}")
-    lines.append(subrule)
-
-    if has_sensitive:
-        badge = f"{colors.BOLD}{colors.RED}[ EXPOSURE DETECTED — EMPIRICAL EVIDENCE ]{colors.RESET}"
-        lines.append(f"  Status:                {badge}")
-        lines.append(f"  Findings Count:        {len(findings)}")
-        lines.append("  Detected Sensitive Strings (Redacted):")
-        for finding in findings:
-            desc = finding.get("description", "Unknown Secret")
-            ftype = finding.get("type", "generic")
-            redacted = finding.get("redacted", "[REDACTED]")
-            lines.append(f"    {colors.RED}[!] {desc} ({ftype}): {redacted}{colors.RESET}")
-    else:
-        badge = f"{colors.BOLD}{colors.GREEN}[ CLEAN — NO SECRETS FOUND ]{colors.RESET}"
-        lines.append(f"  Status:                {badge}")
-        lines.append(f"  {colors.GREEN}✓ No API keys, passwords, private keys, or tokens detected.{colors.RESET}")
-
-    lines.append(f"  Detector Note:         {sensitive_data.get('disclaimer', '')}")
-    lines.append(f"  {colors.DIM}* Scope Disclaimer: Scanning applies exclusively to the submitted prompt text. Local repositories, backend databases, and environment/deployment configurations have NOT been scanned.{colors.RESET}")
-
-    # Section 4: Actionable Security Recommendations
-    recommendations = generate_recommendations(analysis_result)
-
-    lines.append(f"\n{subrule}")
-    lines.append(f"{colors.BOLD}4. ACTIONABLE SECURITY RECOMMENDATIONS & RESIDUAL RISK REVIEW{colors.RESET}")
-    lines.append(subrule)
-
-    if recommendations:
-        for rec in recommendations:
-            prio = rec["priority"]
-            if prio == "CRITICAL":
-                prio_str = f"{colors.BOLD}{colors.RED}[CRITICAL]{colors.RESET}"
-            elif prio == "HIGH":
-                prio_str = f"{colors.BOLD}{colors.YELLOW}[HIGH]{colors.RESET}"
-            elif prio in {"MEDIUM", "DEFENSE-DECLARED"}:
-                prio_str = f"{colors.BOLD}{colors.BLUE}[DEFENSE-DECLARED]{colors.RESET}"
-            else:
-                prio_str = f"{colors.BOLD}{colors.CYAN}[INFO]{colors.RESET}"
-
-            lines.append(f"  {prio_str} {colors.BOLD}{rec['title']}{colors.RESET}")
-            lines.append(f"         Category: {rec['category']}")
-            lines.append(f"         Action:   {rec['guidance']}")
-            lines.append("")
-    else:
-        lines.append("  No specific security recommendations generated for this prompt.")
-
-    # Section 5: Diagnostic Summary
-    avail = analysis_result.get("model_availability") or {}
-    sec_model_ok = avail.get("prompt_security_model", False)
-    app_model_ok = avail.get("application_risk_model", False)
-    overall_status = analysis_result.get("status", "unknown")
-
-    lines.append(subrule)
-    lines.append(f"{colors.BOLD}5. SYSTEM & MODEL DIAGNOSTICS{colors.RESET}")
-    lines.append(subrule)
-    lines.append(f"  Prompt Security Model:     {colors.GREEN}ONLINE{colors.RESET}" if sec_model_ok else f"  Prompt Security Model:     {colors.RED}OFFLINE{colors.RESET}")
-    lines.append(f"  Application Risk Model:    {colors.GREEN}ONLINE{colors.RESET}" if app_model_ok else f"  Application Risk Model:    {colors.RED}OFFLINE{colors.RESET}")
-    lines.append(f"  Sensitive Data Detector:   {colors.GREEN}ACTIVE (Rule-based heuristics){colors.RESET}")
-
-    status_color = colors.GREEN if overall_status == "success" else (colors.YELLOW if overall_status == "partial_success" else colors.RED)
-    lines.append(f"  Overall Orchestrator:      {status_color}{overall_status.upper()}{colors.RESET}")
-    lines.append(rule)
-
-    return "\n".join(lines)
+# RISK_METADATA, mask_sensitive_text, generate_recommendations, and presentation helpers
+# are re-exported here from analyzers.* for backward compatibility with existing CLI tests.
 
 
 def read_multiline_prompt(
@@ -393,17 +120,17 @@ def read_multiline_prompt(
 
 
 def show_prompt_improvement_notice(colors: Colors) -> None:
-    """Displays feature status notice for automated prompt improvement."""
+    """Displays feature status and implemented capability summary for prompt optimization."""
     print("\n" + "=" * 80)
-    print(f"{colors.BOLD}{colors.CYAN}       PROMPT IMPROVEMENT & OPTIMIZATION (PLANNED FEATURE){colors.RESET}")
+    print(f"{colors.BOLD}{colors.CYAN}       PROMPT IMPROVEMENT & SECURITY HARDENING (ACTIVE){colors.RESET}")
     print("=" * 80)
-    print(f"  {colors.YELLOW}[!] Feature Status: Scheduled for future development phase.{colors.RESET}")
+    print(f"  {colors.GREEN}✓ Feature Status: Active via deterministic rule-based security & specification hardening.{colors.RESET}")
     print("\n  Currently Implemented Capabilities in PromptShield AI:")
     print(f"    {colors.GREEN}✓{colors.RESET} Calibrated Prompt Security Model (Adversarial / Malice Classification)")
     print(f"    {colors.GREEN}✓{colors.RESET} Application Risk Assessment (15 Multi-label Architectural Risks)")
     print(f"    {colors.GREEN}✓{colors.RESET} Security Controls & Constraints Extractor (Argon2id, CSP, RBAC, etc.)")
     print(f"    {colors.GREEN}✓{colors.RESET} Sensitive Data Detection (Credentials, API Keys, Private Keys)")
-    print(f"    {colors.GREEN}✓{colors.RESET} Decoupled Severity & Actionable Remediation Engine")
+    print(f"    {colors.GREEN}✓{colors.RESET} Deterministic Prompt Optimization & Before/After Delta Verification")
     print(f"    {colors.GREEN}✓{colors.RESET} Multi-Category Offline Comparison (Foundation Models, IDEs, App Builders)")
     print(f"    {colors.GREEN}✓{colors.RESET} Multi-Criteria WSM and TOPSIS Ranking")
     print("=" * 80)
@@ -1172,8 +899,8 @@ def cli_compare_foundation_models(
         print(f"\n{colors.BOLD}Task Classification (Local Model {task_res.model_version}):{colors.RESET}")
         ml_note = f", ML raw: {task_res.ml_predicted_category}" if task_res.ml_predicted_category else ""
         print(f"  Inferred Category:   {colors.GREEN}{inferred_task}{colors.RESET} ({conf * 100:.1f}% confidence{ml_note})")
-        print("  Available categories: [1] code_generation  [2] code_explanation  [3] security_analysis")
-        print("                        [4] general_instruction  [5] reasoning_math  [6] data_extraction")
+        print("  Available categories: [1] code_generation      [2] creative_and_writing  [3] security_analysis")
+        print("                        [4] general_instruction  [5] reasoning_and_math    [6] data_analysis")
 
         try:
             task_choice = input(f"{colors.CYAN}Press [Enter] to accept inferred task, or enter number (1-6) / 'c' to cancel:{colors.RESET} ").strip().lower()
@@ -1185,13 +912,18 @@ def cli_compare_foundation_models(
 
         task_mapping = {
             "1": "code_generation",
-            "2": "code_explanation",
+            "2": "creative_and_writing",
             "3": "security_analysis",
             "4": "general_instruction",
-            "5": "reasoning_math",
-            "6": "data_extraction"
+            "5": "reasoning_and_math",
+            "6": "data_analysis",
         }
         chosen_task = task_mapping.get(task_choice, inferred_task)
+        selected_task_res = (
+            dataclass_replace(task_res, predicted_category=chosen_task)
+            if task_choice in task_mapping and chosen_task != inferred_task
+            else task_res
+        )
 
         # 2. Show Eligible Foundation Models
         include_preview = False
@@ -1280,7 +1012,7 @@ def cli_compare_foundation_models(
         preset = preset_map.get(preset_input, RankingPreset.BALANCED)
 
         # 6. Run Comparison
-        print(f"\n{colors.CYAN}Evaluating models locally using {method.value.upper()} ({preset.value} preset)...{colors.RESET}")
+        print(f"\n{colors.CYAN}Evaluating models locally using {method.value.upper()} ({preset.value} preset, task={chosen_task})...{colors.RESET}")
         report = comparison_engine.compare_prompt(
             prompt=prompt,
             category=ProductCategory.FOUNDATION_MODEL,
@@ -1289,6 +1021,7 @@ def cli_compare_foundation_models(
             model_ids=selected_ids,
             include_preview=include_preview,
             task_version=task_version,
+            precomputed_task_res=selected_task_res,
         )
 
         # 7. Display Results Table
@@ -1323,12 +1056,17 @@ def cli_compare_foundation_models(
         print("  • Pricing Snapshot Caveat:     Computed from static public pricing snapshot (audited 2026-12-02); verify current vendor billing rates.")
         print("\n" + "-" * 80)
         print(f"{colors.BOLD}EXCLUDED MODELS & MISSING DATA POLICY:{colors.RESET}")
-        print("  • gemini-1.5-pro, gemini-2.5-pro, gemini-2.5-flash: RETIRED (2.5 auto-routes to 3.8-flash / 3.5-flash-lite effective 2026-12-01).")
-        print("  • gemini-3.1-pro-preview:                           PREVIEW status (excluded by default unless preview enabled).")
-        print("  • gemini-3.5-flash, claude-fable-5-1:               DEPRECATED (superseded by 3.8-flash / claude-fable-5-2).")
-        print("  • gpt-5, gpt-5-mini, gpt-5.5, gpt-5.5-pro:         DEPRECATED (superseded by GPT-6.2 Sol/Astra; GPT-5 shutdown 2026-12-11).")
-        print("  • grok-3, grok-3-mini:                             RETIRED legacy models (grok-3 auto-routes to grok-4.3).")
-        print("  • gpt-4o, o1, o3-mini, claude-3.7, deepseek-chat:  RETIRED legacy models.")
+        excluded_models = [
+            m
+            for m in registry.list_models(include_deprecated=True, include_preview=True)
+            if m.lifecycle_status.value != "active"
+        ]
+        if excluded_models:
+            for m in excluded_models:
+                note = (m.deprecation_notes or "").strip() or m.lifecycle_status.value.upper()
+                print(f"  • {m.model_id:<30} {m.lifecycle_status.value.upper()}: {note}")
+        else:
+            print("  • No preview, deprecated, or retired models in registry.")
         print("  Policy: Default rankings strictly exclude unverified, preview, deprecated, and retired models.")
         print("          Missing prices receive maximum cost penalty and are never treated as free.")
         print("=" * 80)
@@ -1775,7 +1513,7 @@ def cli_inspect_catalogue(colors: Colors) -> None:
 # Option 7: Text File Analysis
 # ===========================================================================
 
-def cli_file_analysis(colors: Colors, task_version: str = "v1") -> None:
+def cli_file_analysis(colors: Colors, task_version: str = "v1", scope_version: str = "v1") -> None:
     """Safely loads a local text file and offers security, comparison, or full workflow."""
     print("\n" + "=" * 80)
     print(f"{colors.BOLD}{colors.CYAN}7. ANALYSE PROMPT FROM FILE{colors.RESET}")
@@ -1860,7 +1598,7 @@ def cli_file_analysis(colors: Colors, task_version: str = "v1") -> None:
         return
 
     if action == "1":
-        cli_complete_end_to_end_workflow(colors, preloaded_prompt=content, task_version=task_version)
+        cli_complete_end_to_end_workflow(colors, preloaded_prompt=content, scope_version=scope_version, task_version=task_version)
     elif action == "2":
         cli_prompt_security_analysis(colors, preloaded_prompt=content, task_version=task_version)
     elif action == "3":
@@ -1927,10 +1665,351 @@ def cli_view_help_and_limitations(colors: Colors) -> None:
 
 
 # ===========================================================================
+# Guided Scope-First Unified Workflow Helpers (Consolidated from workflow_cli)
+# ===========================================================================
+
+VALID_SCOPES = {
+    "1": ("frontend", "Frontend"),
+    "frontend": ("frontend", "Frontend"),
+    "2": ("backend", "Backend"),
+    "backend": ("backend", "Backend"),
+    "3": ("full_stack", "Full Stack"),
+    "full stack": ("full_stack", "Full Stack"),
+    "fullstack": ("full_stack", "Full Stack"),
+    "full-stack": ("full_stack", "Full Stack"),
+}
+
+
+def select_development_scope(
+    colors: Colors,
+    detected_scope: Optional[str] = None,
+) -> Optional[Tuple[str, str]]:
+    """
+    Prompts the user to select one of three development scopes:
+    1. Frontend  2. Backend  3. Full Stack.
+    If detected_scope is provided, pressing Enter confirms the detected scope.
+    """
+    print("Confirm or select the intended development scope for this prompt:")
+    print(f"  {colors.BOLD}1.{colors.RESET} Frontend")
+    print(f"  {colors.BOLD}2.{colors.RESET} Backend")
+    print(f"  {colors.BOLD}3.{colors.RESET} Full Stack")
+    print("-" * 80)
+
+    default_id = "full_stack"
+    default_disp = "Full Stack"
+    if detected_scope:
+        norm = detected_scope.lower()
+        if norm in {"frontend", "design_only"}:
+            default_id = "frontend"
+            default_disp = "Frontend"
+        elif norm in {"backend", "security_only"}:
+            default_id = "backend"
+            default_disp = "Backend"
+        elif norm in {"full_stack", "unclear"}:
+            default_id = "full_stack"
+            default_disp = "Full Stack"
+
+    prompt_label = (
+        f"{colors.CYAN}Enter choice [1-3, or press Enter to confirm '{default_disp}']:{colors.RESET} "
+        if detected_scope else
+        f"{colors.CYAN}Enter choice [1-3]:{colors.RESET} "
+    )
+
+    while True:
+        try:
+            choice = input(prompt_label).strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return None
+
+        if choice in {"exit", "quit", "q", "cancel"}:
+            return None
+
+        if not choice and detected_scope:
+            print(f"{colors.GREEN}✓ Confirmed Scope: {colors.BOLD}{default_disp}{colors.RESET}")
+            return default_id, default_disp
+
+        if choice in VALID_SCOPES:
+            scope_id, display_name = VALID_SCOPES[choice]
+            print(f"{colors.GREEN}✓ Selected Scope: {colors.BOLD}{display_name}{colors.RESET}")
+            return scope_id, display_name
+
+        print(f"{colors.RED}Invalid selection '{choice}'. Please enter 1, 2, or 3.{colors.RESET}")
+
+
+def estimate_tokens_comparison(
+    orig_text: str,
+    opt_text: str,
+    model_ids: Optional[List[str]] = None,
+    expected_output_tokens: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Calculates token counts and estimated costs via shared orchestrator logic."""
+    return estimate_active_model_tokens_and_costs(
+        orig_text=orig_text,
+        opt_text=opt_text,
+        model_ids=model_ids,
+        expected_output_tokens=expected_output_tokens,
+    )
+
+
+def run_complete_promptshield_analysis(
+    prompt: str,
+    selected_scope_id: str,
+    selected_scope_display: str,
+    precomputed_scope_pred: Optional[ScopePredictionResult] = None,
+    include_foundation_models: bool = False,
+    include_ide_comparison: Optional[bool] = False,
+    include_app_builder_comparison: Optional[bool] = False,
+    scope_version: str = "v1",
+    task_version: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Executes the complete PromptShield AI pipeline through the shared unified orchestrator."""
+    bundle = execute_unified_workflow(
+        prompt=prompt,
+        options=WorkflowOptions(
+            selected_scope_id=selected_scope_id,
+            selected_scope_display=selected_scope_display,
+            scope_version=scope_version,
+            task_version=task_version,
+            include_foundation_models=include_foundation_models,
+            include_ide_comparison=include_ide_comparison,
+            include_app_builder_comparison=include_app_builder_comparison,
+        ),
+        precomputed_scope_pred=precomputed_scope_pred,
+    )
+    return {
+        "prompt": prompt,
+        "masked_prompt": bundle.masked_prompt,
+        "selected_scope_id": bundle.selected_scope_id,
+        "selected_scope_display": bundle.selected_scope_display,
+        "scope_prediction": bundle.scope_prediction,
+        "scope_alignment": bundle.scope_alignment
+        or evaluate_scope_alignment(selected_scope_id, selected_scope_display, bundle.scope_prediction),
+        "core_analysis": bundle.orig_analysis,
+        "sensitive_data": bundle.orig_analysis.get("sensitive_data") or detect_sensitive_data(prompt),
+        "recommendations": bundle.recommendations,
+        "optimization": bundle.optimization_result,
+        "optimization_status": bundle.optimization_status,
+        "token_estimation": bundle.token_and_cost_estimates,
+        "post_optimization_analysis": bundle.opt_analysis,
+        "before_after_comparison": bundle.before_after_comparison,
+        "model_comparison_report": bundle.orig_model_report,
+        "opt_model_comparison_report": bundle.opt_model_report,
+        "ide_comparison_report": bundle.ide_report,
+        "app_builder_comparison_report": bundle.app_builder_report,
+        "relevance_decisions": bundle.relevance_decisions,
+    }
+
+
+def prompt_comparison_options(colors: Colors) -> str:
+    """Prompts for optional comparison mode in the guided workflow."""
+    print(f"\n{colors.BOLD}================================================================================{colors.RESET}")
+    print(f"{colors.BOLD}STEP 3 — OPTIONAL COMPARISON{colors.RESET}")
+    print(f"{colors.BOLD}================================================================================{colors.RESET}")
+    print("Choose an optional comparison mode or continue to security scanning & optimization:")
+    print(f"  {colors.BOLD}1.{colors.RESET} Continue (Standard Security Scanning & Prompt Optimization)")
+    print(f"  {colors.BOLD}2.{colors.RESET} IDE Comparison (Compare AI Coding Environments: Antigravity, Cursor, etc.)")
+    print(f"  {colors.BOLD}3.{colors.RESET} Model Comparison (Compare Foundation LLMs: Claude, GPT, Gemini, etc.)")
+    print(f"  {colors.BOLD}4.{colors.RESET} Both (IDE & Model Comparison)")
+    print(f"  {colors.BOLD}5.{colors.RESET} App Builder Comparison (Compare Lovable, Bolt.new, Vercel v0, Replit Agent)")
+    print(f"  {colors.BOLD}6.{colors.RESET} All (Foundation Models, IDEs & App Builders)")
+    print("-" * 80)
+
+    while True:
+        try:
+            choice = input(f"{colors.CYAN}Enter choice [1-6, or press Enter to Continue]:{colors.RESET} ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return "cancel"
+
+        if choice in {"exit", "quit", "q", "cancel"}:
+            return "cancel"
+        if choice in {"", "1", "continue", "c", "skip", "no", "n"}:
+            return "continue"
+        if choice in {"2", "ide", "ides"}:
+            return "ide"
+        if choice in {"3", "model", "models"}:
+            return "model"
+        if choice in {"4", "both", "b"}:
+            return "both"
+        if choice in {"5", "app", "builder", "builders", "app_builder"}:
+            return "app_builder"
+        if choice in {"6", "all"}:
+            return "all"
+
+        print(f"{colors.RED}Invalid choice '{choice}'. Please enter 1-6.{colors.RESET}")
+
+
+def list_available_ide_assistants(colors: Colors) -> List[str]:
+    """Lists eligible IDE coding assistants from the registry."""
+    ides = registry.list_ides()
+    print(f"\n{colors.BOLD}Eligible IDE Coding Assistants ({len(ides)}):{colors.RESET}")
+    for idx, ide in enumerate(ides, 1):
+        pricing = getattr(ide, "pricing_tier_summary", getattr(ide, "pricing_summary", ""))
+        pricing_str = f" — {pricing}" if pricing else ""
+        print(f"  {colors.CYAN}{idx}.{colors.RESET} {colors.BOLD}{ide.display_name}{colors.RESET} ({ide.vendor}){pricing_str}")
+    return [ide.display_name for ide in ides]
+
+
+def list_available_foundation_models(colors: Colors) -> List[str]:
+    """Lists eligible Foundation Models from the registry."""
+    models = registry.list_models()
+    print(f"\n{colors.BOLD}Eligible Foundation Models ({len(models)}):{colors.RESET}")
+    for idx, m in enumerate(models, 1):
+        print(f"  {colors.CYAN}{idx:2d}.{colors.RESET} {colors.BOLD}{m.display_name}{colors.RESET} ({m.provider})")
+    return [m.display_name for m in models]
+
+
+def prompt_model_comparison(colors: Colors) -> bool:
+    """Backward-compatible helper asking whether to compare AI models."""
+    print(f"\n{colors.BOLD}================================================================================{colors.RESET}")
+    print(f"{colors.BOLD}STEP 4 — OPTIONAL MODEL COMPARISON{colors.RESET}")
+    print(f"{colors.BOLD}================================================================================{colors.RESET}")
+    print("Would you like to compare AI models for this prompt?")
+    print(f"  {colors.BOLD}1.{colors.RESET} Yes")
+    print(f"  {colors.BOLD}2.{colors.RESET} No")
+    print("-" * 80)
+
+    while True:
+        try:
+            choice = input(f"{colors.CYAN}Enter choice [1-2]:{colors.RESET} ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return False
+
+        if choice in {"1", "yes", "y"}:
+            return True
+        if choice in {"2", "no", "n"}:
+            return False
+
+        print(f"{colors.RED}Invalid choice '{choice}'. Enter 1 for Yes or 2 for No.{colors.RESET}")
+
+
+def run_model_comparison(
+    prompt: str,
+    scope_context: Optional[Any] = None,
+    task_version: Optional[str] = None,
+) -> Optional[ModelComparisonReport]:
+    """Executes local offline model suitability scoring, costing, and ranking."""
+    try:
+        return comparison_engine.compare_prompt(
+            prompt=prompt,
+            category=ProductCategory.FOUNDATION_MODEL,
+            preset=RankingPreset.BALANCED,
+            scope_context=scope_context,
+            task_version=task_version,
+        )
+    except Exception as e:
+        print(f"Model comparison unavailable: {str(e)}")
+        return None
+
+
+def run_workflow_cli(
+    interactive: bool = True,
+    scope_version: str = "v1",
+    task_version: Optional[str] = None,
+    colors: Optional[Colors] = None,
+) -> int:
+    """Drives the guided scope-first 5-step PromptShield AI terminal workflow."""
+    if colors is None:
+        colors = Colors(enabled=is_color_supported())
+    print(get_cli_banner(colors))
+
+    session_count = 0
+
+    while True:
+        session_count += 1
+
+        prompt = read_multiline_prompt(
+            colors=colors,
+            prompt_label="Enter the prompt you want PromptShield AI to analyze:"
+        )
+
+        if prompt is None:
+            if session_count == 1:
+                print(f"{colors.YELLOW}Session cancelled by user.{colors.RESET}")
+            else:
+                print(f"\n{colors.CYAN}Exiting PromptShield AI Workflow. Goodbye!{colors.RESET}")
+            return 0
+
+        if not prompt.strip():
+            print(f"{colors.RED}Prompt cannot be empty. Please enter a valid prompt.{colors.RESET}")
+            continue
+
+        print(f"\n{colors.BOLD}{colors.CYAN}Evaluating implementation scope & architectural requirements...{colors.RESET}")
+        active_scope_predictor = scope_predictor if scope_version == "v1" else get_scope_predictor(scope_version)
+        active_task_classifier = get_task_classifier(task_version)
+        scope_pred = active_scope_predictor.predict(prompt)
+        task_cat = active_task_classifier.classify_task(prompt)
+        display_scope_check_results(colors=colors, scope_pred=scope_pred, task_category=task_cat)
+
+        scope_choice = select_development_scope(
+            colors=colors,
+            detected_scope=scope_pred.primary_scope if scope_pred.status == "success" else None,
+        )
+        if scope_choice is None:
+            print(f"{colors.YELLOW}Session cancelled by user.{colors.RESET}")
+            return 0
+
+        scope_id, scope_display = scope_choice
+
+        comp_choice = prompt_comparison_options(colors=colors)
+        if comp_choice == "cancel":
+            print(f"{colors.YELLOW}Session cancelled by user.{colors.RESET}")
+            return 0
+
+        if comp_choice in {"ide", "both", "all"}:
+            list_available_ide_assistants(colors=colors)
+        if comp_choice in {"model", "both", "all"}:
+            list_available_foundation_models(colors=colors)
+
+        print(f"\n{colors.BOLD}{colors.CYAN}Running complete PromptShield AI analysis...{colors.RESET}")
+        analysis_data = run_complete_promptshield_analysis(
+            prompt=prompt,
+            selected_scope_id=scope_id,
+            selected_scope_display=scope_display,
+            precomputed_scope_pred=scope_pred,
+            include_foundation_models=(comp_choice in {"model", "both", "all"}),
+            include_ide_comparison=(comp_choice in {"ide", "both", "all"}),
+            include_app_builder_comparison=(comp_choice in {"app_builder", "all"}),
+            scope_version=scope_version,
+            task_version=task_version,
+        )
+        print(f"{colors.GREEN}✓ Core security analysis, scope-aware comparison & prompt optimization completed.{colors.RESET}")
+
+        report_text = format_consolidated_report(
+            analysis_data=analysis_data,
+            comparison_report=analysis_data.get("model_comparison_report"),
+            colors=colors,
+            ide_comparison_report=analysis_data.get("ide_comparison_report"),
+            app_builder_comparison_report=analysis_data.get("app_builder_comparison_report"),
+        )
+        print(report_text)
+
+        if not interactive or not sys.stdin.isatty():
+            break
+
+        try:
+            again = input(f"{colors.BOLD}Would you like to analyze another prompt? (y/n):{colors.RESET} ").strip().lower()
+            if again not in {"y", "yes"}:
+                print(f"\n{colors.CYAN}Thank you for using PromptShield AI. Goodbye!{colors.RESET}")
+                break
+        except (KeyboardInterrupt, EOFError):
+            print(f"\n{colors.CYAN}Exiting PromptShield AI Workflow. Goodbye!{colors.RESET}")
+            break
+
+    return 0
+
+
+# ===========================================================================
 # Main Interactive Menu Loop
 # ===========================================================================
 
-def run_interactive_cli(colors: Colors, task_version: Optional[str] = None) -> None:
+def run_interactive_cli(
+    colors: Colors,
+    task_version: Optional[str] = None,
+    scope_version: str = "v1",
+) -> None:
     """
     Runs the main interactive workspace loop for PromptShield AI.
     The menu remains available after each completed action until option 0 is chosen.
@@ -1950,17 +2029,18 @@ def run_interactive_cli(colors: Colors, task_version: Optional[str] = None) -> N
         print("  6. Inspect model/product catalogue")
         print("  7. Analyse a prompt from a file")
         print("  8. View help and limitations")
+        print("  9. Guided scope-first workflow (Unified Workflow)")
         print("  0. Exit")
         print("=" * 80)
 
         try:
-            choice = input(f"{colors.CYAN}Select an option (0-8):{colors.RESET} ").strip().lower()
+            choice = input(f"{colors.CYAN}Select an option (0-9):{colors.RESET} ").strip().lower()
         except (KeyboardInterrupt, EOFError):
             print(f"\n\n{colors.CYAN}Exiting PromptShield AI. Goodbye!{colors.RESET}\n")
             sys.exit(0)
 
         if choice in {"1", "flow", "workflow", "optimize", "complete"}:
-            cli_complete_end_to_end_workflow(colors, task_version=task_version)
+            cli_complete_end_to_end_workflow(colors, scope_version=scope_version, task_version=task_version)
         elif choice in {"2", "analyse", "security"}:
             cli_prompt_security_analysis(colors, task_version=task_version)
         elif choice in {"3", "compare", "models"}:
@@ -1972,14 +2052,83 @@ def run_interactive_cli(colors: Colors, task_version: Optional[str] = None) -> N
         elif choice in {"6", "inspect", "catalogue"}:
             cli_inspect_catalogue(colors)
         elif choice in {"7", "file"}:
-            cli_file_analysis(colors, task_version=task_version)
+            cli_file_analysis(colors, task_version=task_version, scope_version=scope_version)
         elif choice in {"8", "help"}:
             cli_view_help_and_limitations(colors)
+        elif choice in {"9", "guided"}:
+            run_workflow_cli(interactive=True, scope_version=scope_version, task_version=task_version, colors=colors)
         elif choice in {"0", "exit", "quit", "q"}:
             print(f"\n{colors.CYAN}Thank you for using PromptShield AI. Goodbye!{colors.RESET}\n")
             sys.exit(0)
         else:
-            print(f"{colors.RED}[!] Invalid choice '{choice}'. Please select a number between 0 and 8.{colors.RESET}")
+            print(f"{colors.RED}[!] Invalid choice '{choice}'. Please select a number between 0 and 9.{colors.RESET}")
+
+
+def _make_json_safe(obj: Any) -> Any:
+    """Recursively converts dataclasses and Enums into JSON-serializable primitives."""
+    if is_dataclass(obj) and not isinstance(obj, type):
+        return _make_json_safe(asdict(obj))
+    if isinstance(obj, dict):
+        return {str(k): _make_json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, set)):
+        return [_make_json_safe(v) for v in obj]
+    if hasattr(obj, "value") and not isinstance(obj, (str, bytes)):
+        return obj.value
+    if isinstance(obj, Path):
+        return str(obj)
+    return obj
+
+
+def _parse_ranking_method(raw_method: str) -> RankingMethod:
+    norm = (raw_method or "wsm").strip().lower()
+    if norm == "topsis":
+        return RankingMethod.TOPSIS
+    return RankingMethod.WEIGHTED_SUM
+
+
+def _predict_standalone_complexity(prompt: str) -> Dict[str, Any]:
+    """Runs the standalone 4-tier complexity model if available alongside scope complexity."""
+    model_path = REPO_ROOT / "models" / "complexity" / "model.pkl"
+    if not model_path.exists():
+        return {"status": "model_unavailable", "error": f"Missing {model_path}"}
+    try:
+        import joblib
+        artifact = joblib.load(model_path)
+        pipeline = artifact["pipeline"]
+        pred = str(pipeline.predict([prompt])[0])
+        probs_raw = pipeline.predict_proba([prompt])[0]
+        classes = [str(c) for c in artifact.get("classes", pipeline.classes_)]
+        probs = {c: round(float(p), 4) for c, p in zip(classes, probs_raw)}
+        return {
+            "status": "success",
+            "predicted_tier": pred,
+            "confidence": round(float(max(probs_raw)), 4),
+            "probabilities": probs,
+        }
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+def _load_batch_prompts(file_path: Path) -> List[str]:
+    """Reads batch prompts from JSON list, JSONL, or newline-delimited text file."""
+    text = file_path.read_text(encoding="utf-8").strip()
+    if not text:
+        return []
+    if file_path.suffix.lower() == ".json":
+        loaded = json.loads(text)
+        if not isinstance(loaded, list):
+            raise ValueError("JSON batch file must contain a JSON array of prompt strings.")
+        return [str(x).strip() for x in loaded if str(x).strip()]
+    if file_path.suffix.lower() == ".jsonl":
+        prompts: List[str] = []
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            item = json.loads(line)
+            prompts.append(str(item.get("prompt", item) if isinstance(item, dict) else item).strip())
+        return [p for p in prompts if p]
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _print_unified_cli_report(
@@ -1987,13 +2136,59 @@ def _print_unified_cli_report(
     scope_version: str,
     colors: Colors,
     task_version: Optional[str] = None,
+    selected_scope_id: Optional[str] = None,
+    user_clarification: Optional[str] = None,
+    compare_mode: str = "none",
+    preset: str = "balanced",
+    method: str = "wsm",
+    model_ids: Optional[List[str]] = None,
+    as_json: bool = False,
 ) -> None:
-    """Runs the shared unified workflow non-interactively and prints the consolidated report."""
-    from workflow_cli import format_consolidated_report, evaluate_scope_alignment
+    """Runs the shared unified workflow non-interactively and prints formatted text or JSON."""
+    scope_display_map = {"frontend": "Frontend", "backend": "Backend", "full_stack": "Full Stack"}
+    norm_scope = selected_scope_id if selected_scope_id in scope_display_map else None
+    include_fm = compare_mode in {"foundation_model", "all"}
+    include_ide = compare_mode in {"ide_assistant", "all"}
+    include_builder = compare_mode in {"app_builder", "all"}
+
     bundle = execute_unified_workflow(
         prompt,
-        options=WorkflowOptions(scope_version=scope_version, task_version=task_version),
+        options=WorkflowOptions(
+            selected_scope_id=norm_scope,
+            selected_scope_display=scope_display_map.get(norm_scope) if norm_scope else None,
+            user_clarification=user_clarification,
+            scope_version=scope_version,
+            task_version=task_version,
+            include_foundation_models=include_fm,
+            include_ide_comparison=include_ide,
+            include_app_builder_comparison=include_builder,
+            ranking_method=_parse_ranking_method(method).value,
+            ranking_preset=preset,
+            model_ids=model_ids,
+        ),
     )
+    if as_json:
+        payload = {
+            "prompt": bundle.masked_prompt,
+            "selected_scope_id": bundle.selected_scope_id,
+            "selected_scope_display": bundle.selected_scope_display,
+            "scope_prediction": bundle.scope_prediction,
+            "scope_alignment": bundle.scope_alignment,
+            "core_analysis": bundle.orig_analysis,
+            "recommendations": bundle.recommendations,
+            "optimization": bundle.optimization_result,
+            "optimization_status": bundle.optimization_status,
+            "post_optimization_analysis": bundle.opt_analysis,
+            "before_after_comparison": bundle.before_after_comparison,
+            "token_estimation": bundle.token_and_cost_estimates,
+            "model_comparison_report": serialize_comparison_report(bundle.orig_model_report) if bundle.orig_model_report else None,
+            "ide_comparison_report": serialize_comparison_report(bundle.ide_report) if bundle.ide_report else None,
+            "app_builder_comparison_report": serialize_comparison_report(bundle.app_builder_report) if bundle.app_builder_report else None,
+            "relevance_decisions": bundle.relevance_decisions,
+        }
+        print(json.dumps(_make_json_safe(payload), indent=2))
+        return
+
     data = {
         "prompt": prompt,
         "masked_prompt": bundle.masked_prompt,
@@ -2020,9 +2215,172 @@ def _print_unified_cli_report(
     ))
 
 
+def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> int:
+    """Executes non-interactive sub-modes (`--mode ...`) cleanly with optional JSON output."""
+    mode = args.mode
+    req_ctx = RequestAnalysisContext()
+    method_enum = _parse_ranking_method(args.method)
+
+    if mode == "workflow":
+        comp_mode = args.compare if args.compare != "none" else "foundation_model"
+        _print_unified_cli_report(
+            prompt=prompt,
+            scope_version=args.scope_version,
+            colors=colors,
+            task_version=args.task_version,
+            selected_scope_id=args.scope,
+            user_clarification=args.clarify,
+            compare_mode=comp_mode,
+            preset=args.preset,
+            method=args.method,
+            model_ids=args.model_id,
+            as_json=args.json,
+        )
+        return 0
+
+    if mode == "analyze":
+        result = analyze_prompt(
+            prompt,
+            analysis_mode="both",
+            task_version=args.task_version,
+            request_context=req_ctx,
+        )
+        if args.json:
+            print(json.dumps(_make_json_safe(result), indent=2))
+        else:
+            print(get_banner(colors))
+            print(format_security_report(prompt, result, colors=colors))
+        return 0
+
+    if mode == "prompt-security":
+        result = analyze_prompt(
+            prompt,
+            analysis_mode="prompt_security",
+            task_version=args.task_version,
+            request_context=req_ctx,
+        )
+        if args.json:
+            print(json.dumps(_make_json_safe(result.get("prompt_security")), indent=2))
+        else:
+            print(format_security_report(prompt, result, colors=colors))
+        return 0
+
+    if mode == "app-security":
+        result = analyze_prompt(
+            prompt,
+            analysis_mode="application_security",
+            task_version=args.task_version,
+            request_context=req_ctx,
+        )
+        if args.json:
+            print(json.dumps(_make_json_safe(result.get("application_risks")), indent=2))
+        else:
+            print(format_security_report(prompt, result, colors=colors))
+        return 0
+
+    if mode == "task":
+        task_res = get_task_classifier(args.task_version).classify_task(prompt)
+        if args.json:
+            print(json.dumps(_make_json_safe(task_res), indent=2))
+        else:
+            print(f"Task Domain:        {task_res.primary_domain or task_res.predicted_category}")
+            print(f"Broad Category:     {task_res.predicted_category} ({task_res.confidence:.1%})")
+            print(f"Model Version:      {task_res.model_version} (source={task_res.model_source}, ml={task_res.ml_predicted_category})")
+        return 0
+
+    if mode == "scope":
+        scope_res = get_scope_predictor(args.scope_version).predict(prompt)
+        if args.json:
+            print(json.dumps(_make_json_safe(scope_res), indent=2))
+        else:
+            print(f"Primary Scope:      {scope_res.primary_scope} ({scope_res.primary_scope_confidence:.1%})")
+            print(f"Complexity / Int:   {scope_res.complexity} / {scope_res.task_intent}")
+            active_reqs = [k for k, v in scope_res.requirements.items() if v.is_required]
+            print(f"Requirements:       {', '.join(active_reqs) if active_reqs else 'None flagged'}")
+        return 0
+
+    if mode == "complexity":
+        scope_res = get_scope_predictor(args.scope_version).predict(prompt)
+        standalone = _predict_standalone_complexity(prompt)
+        payload = {
+            "scope_complexity": {
+                "complexity": scope_res.complexity,
+                "confidence": scope_res.complexity_confidence,
+                "model_version": scope_res.model_version,
+            },
+            "standalone_complexity": standalone,
+        }
+        if args.json:
+            print(json.dumps(_make_json_safe(payload), indent=2))
+        else:
+            print(f"Scope Complexity ({scope_res.model_version}): {scope_res.complexity} ({scope_res.complexity_confidence:.1%})")
+            print(f"Standalone Model (4-tier):        {standalone.get('predicted_tier', standalone.get('status'))} ({standalone.get('confidence', 0.0):.1%})")
+        return 0
+
+    if mode == "secrets":
+        secrets_res = detect_sensitive_data(prompt)
+        if args.json:
+            print(json.dumps(_make_json_safe({"masked_prompt": mask_sensitive_text(prompt), "sensitive_data": secrets_res}), indent=2))
+        else:
+            print(f"Secrets Detected:   {secrets_res.get('detected', False)} (count={secrets_res.get('findings_count', 0)})")
+            print(f"Masked Prompt:      {mask_sensitive_text(prompt)}")
+        return 0
+
+    if mode == "compare":
+        scope_res = get_scope_predictor(args.scope_version).predict(prompt)
+        cat_arg = args.category
+        categories = (
+            [ProductCategory.FOUNDATION_MODEL, ProductCategory.IDE_ASSISTANT, ProductCategory.APP_BUILDER]
+            if args.compare == "all"
+            else [ProductCategory(cat_arg)]
+        )
+        reports: Dict[str, Any] = {}
+        for cat in categories:
+            resolved_preset = resolve_product_preset(args.preset, category=cat.value)
+            rep = comparison_engine.compare_prompt(
+                prompt=prompt,
+                category=cat,
+                method=method_enum,
+                preset=resolved_preset,
+                model_ids=args.model_id if cat == ProductCategory.FOUNDATION_MODEL else None,
+                scope_context=scope_res,
+                task_version=args.task_version,
+                request_context=req_ctx,
+            )
+            reports[cat.value] = serialize_comparison_report(rep)
+            if not args.json:
+                print(f"\n=== {cat.value.upper()} COMPARISON ({method_enum.value.upper()}, {resolved_preset}) ===")
+                items = rep.ranked_models if cat == ProductCategory.FOUNDATION_MODEL else (rep.ranked_products or [])
+                for item in items:
+                    ident = getattr(item, "model_id", getattr(item, "product_id", ""))
+                    print(f"  #{item.rank:<2} {ident:<24} score={item.score:.4f}")
+        if args.json:
+            output_obj = reports[cat_arg] if len(categories) == 1 else {"comparisons": reports}
+            print(json.dumps(_make_json_safe(output_obj), indent=2))
+        return 0
+
+    if mode == "optimize":
+        _print_unified_cli_report(
+            prompt=prompt,
+            scope_version=args.scope_version,
+            colors=colors,
+            task_version=args.task_version,
+            selected_scope_id=args.scope,
+            user_clarification=args.clarify,
+            compare_mode=args.compare,
+            preset=args.preset,
+            method=args.method,
+            model_ids=args.model_id,
+            as_json=args.json,
+        )
+        return 0
+
+    raise ValueError(f"Unsupported CLI mode '{mode}'.")
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="PromptShield AI — Local Prompt Security & Model Recommendation Workspace."
+        description="PromptShield AI — Unified Local Prompt Security, Scope & Model Comparison CLI."
     )
     parser.add_argument(
         "--prompt", "-p",
@@ -2034,7 +2392,73 @@ def main():
         "--file", "-f",
         type=str,
         default=None,
-        help="Path to a text file containing the prompt to analyze."
+        help="Path to a text file containing the prompt (or batch prompts for --mode batch)."
+    )
+    parser.add_argument(
+        "--mode", "-m",
+        type=str,
+        default=None,
+        choices=[
+            "workflow", "analyze", "prompt-security", "app-security",
+            "task", "scope", "complexity", "secrets", "compare", "optimize", "batch"
+        ],
+        help="Subcommand execution mode for non-interactive or scripted execution."
+    )
+    parser.add_argument(
+        "--compare",
+        type=str,
+        default="none",
+        choices=["none", "foundation_model", "ide_assistant", "app_builder", "all"],
+        help="Optional product comparison scope during workflow/optimize/compare modes."
+    )
+    parser.add_argument(
+        "--category",
+        type=str,
+        default="foundation_model",
+        choices=["foundation_model", "ide_assistant", "app_builder"],
+        help="Comparison product category when --mode compare is selected."
+    )
+    parser.add_argument(
+        "--preset",
+        type=str,
+        default="balanced",
+        help="Ranking preset (e.g. balanced, cost_optimized, quality_optimized, long_context, privacy_enterprise)."
+    )
+    parser.add_argument(
+        "--method",
+        type=str,
+        default="wsm",
+        choices=["wsm", "weighted_sum", "topsis"],
+        help="Multi-criteria ranking method (default: wsm)."
+    )
+    parser.add_argument(
+        "--model-id",
+        nargs="*",
+        default=None,
+        help="Optional explicit foundation model IDs to restrict comparison."
+    )
+    parser.add_argument(
+        "--scope",
+        type=str,
+        default=None,
+        choices=["frontend", "backend", "full_stack"],
+        help="Optional user-selected development scope override."
+    )
+    parser.add_argument(
+        "--clarify",
+        type=str,
+        default=None,
+        help="Optional clarification string appended to brief prompts during optimization."
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON output for non-interactive runs."
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Force interactive terminal mode."
     )
     parser.add_argument(
         "--no-color",
@@ -2062,19 +2486,57 @@ def main():
     )
 
     args = parser.parse_args()
-    colors = Colors(enabled=(not args.no_color and is_color_supported()))
+    colors = Colors(enabled=(not args.no_color and not args.json and is_color_supported()))
 
-    if args.workflow and not args.file and args.prompt is None:
-        from workflow_cli import run_workflow_cli
-        sys.exit(
-            run_workflow_cli(
-                interactive=True,
-                scope_version=args.scope_version,
-                task_version=args.task_version,
+    if args.mode == "batch":
+        if not args.file:
+            print("Error: --mode batch requires --file pointing to a .txt, .json, or .jsonl file.", file=sys.stderr)
+            sys.exit(1)
+        batch_path = Path(args.file)
+        if not batch_path.exists():
+            print(f"Error: File not found: {batch_path}", file=sys.stderr)
+            sys.exit(1)
+        try:
+            prompts = _load_batch_prompts(batch_path)
+        except Exception as exc:
+            print(f"Error loading batch file: {exc}", file=sys.stderr)
+            sys.exit(1)
+        if not prompts:
+            print("Error: Batch file contains no non-empty prompts.", file=sys.stderr)
+            sys.exit(1)
+        results = [
+            analyze_prompt(p, analysis_mode="both", task_version=args.task_version)
+            for p in prompts
+        ]
+        if args.json:
+            print(json.dumps(_make_json_safe({"count": len(results), "results": results}), indent=2))
+        else:
+            for idx, (p, res) in enumerate(zip(prompts, results), 1):
+                print(f"\n--- Batch Prompt {idx}/{len(prompts)} ---")
+                print(format_security_report(p, res, colors=colors))
+        sys.exit(0)
+
+    # Interactive guided workflow when requested without prompt/file
+    if not args.file and args.prompt is None:
+        if args.interactive:
+            run_interactive_cli(colors, task_version=args.task_version, scope_version=args.scope_version)
+            sys.exit(0)
+        if args.workflow or args.mode == "workflow":
+            sys.exit(
+                run_workflow_cli(
+                    interactive=True,
+                    scope_version=args.scope_version,
+                    task_version=args.task_version,
+                    colors=colors,
+                )
             )
-        )
+        if args.mode is not None:
+            print(f"Error: --mode '{args.mode}' requires --prompt or --file in non-interactive mode.", file=sys.stderr)
+            sys.exit(1)
+        run_interactive_cli(colors, task_version=args.task_version, scope_version=args.scope_version)
+        sys.exit(0)
 
-    # Direct file input (non-interactive mode)
+    # Resolve prompt from --file or --prompt
     if args.file:
         file_path = Path(args.file)
         if not file_path.exists():
@@ -2084,36 +2546,43 @@ def main():
         if not prompt:
             print(f"{colors.RED}Error: File is empty: {file_path}{colors.RESET}", file=sys.stderr)
             sys.exit(1)
-
-        if args.workflow:
-            _print_unified_cli_report(prompt, args.scope_version, colors, task_version=args.task_version)
-            sys.exit(0)
-
-        print(get_banner(colors))
-        print(f"Analyzing prompt from file: {file_path}...\n")
-        result = analyze_prompt(prompt, analysis_mode="both", task_version=args.task_version)
-        print(format_security_report(prompt, result, colors=colors))
-        sys.exit(0)
-
-    # Direct string input (non-interactive mode)
-    if args.prompt is not None:
-        prompt = args.prompt.strip()
+    else:
+        prompt = (args.prompt or "").strip()
         if not prompt:
             print(f"{colors.RED}Error: Provided prompt is empty or contains only whitespace.{colors.RESET}", file=sys.stderr)
             sys.exit(1)
 
-        if args.workflow:
-            _print_unified_cli_report(prompt, args.scope_version, colors, task_version=args.task_version)
-            sys.exit(0)
+    if args.mode is not None:
+        try:
+            sys.exit(_execute_cli_mode(prompt, args, colors))
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
 
-        print(get_banner(colors))
-        print("Analyzing provided prompt...\n")
-        result = analyze_prompt(prompt, analysis_mode="both", task_version=args.task_version)
-        print(format_security_report(prompt, result, colors=colors))
+    if args.workflow:
+        _print_unified_cli_report(
+            prompt=prompt,
+            scope_version=args.scope_version,
+            colors=colors,
+            task_version=args.task_version,
+            selected_scope_id=args.scope,
+            user_clarification=args.clarify,
+            compare_mode=args.compare,
+            preset=args.preset,
+            method=args.method,
+            model_ids=args.model_id,
+            as_json=args.json,
+        )
         sys.exit(0)
 
-    # Interactive workspace mode
-    run_interactive_cli(colors, task_version=args.task_version)
+    result = analyze_prompt(prompt, analysis_mode="both", task_version=args.task_version)
+    if args.json:
+        print(json.dumps(_make_json_safe(result), indent=2))
+    else:
+        print(get_banner(colors))
+        print(f"Analyzing prompt{' from file: ' + str(args.file) if args.file else ''}...\n")
+        print(format_security_report(prompt, result, colors=colors))
+    sys.exit(0)
 
 
 if __name__ == "__main__":
