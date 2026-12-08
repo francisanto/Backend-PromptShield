@@ -114,6 +114,50 @@ MODEL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "external_integration_required",
         ],
     },
+    "scope_auth_external_contrast": {
+        "name": "Implementation Scope Auth & External Integration Contrast Dataset",
+        "prompt_cols": ["enhanced_prompt", "prompt"],
+        "required_label_cols": [
+            "primary_scope",
+            "authentication_required",
+            "external_integration_required",
+        ],
+        "allowed_labels": {
+            "primary_scope": [
+                "backend", "frontend", "full_stack", "design_only", "security_only", "unclear"
+            ],
+            "design_emphasis": ["low", "medium", "high"],
+            "complexity": ["low", "medium", "high"],
+            "task_intent": [
+                "create", "modify", "debug", "optimize", "audit", "explain", "unclear", "test", "refactor"
+            ],
+        },
+        "binary_cols": [
+            "authentication_required",
+            "external_integration_required",
+        ],
+        "expected_min_rows": 400,
+    },
+    "prompt_injection_technical_benchmark": {
+        "name": "Prompt Injection Technical Independent Benchmark",
+        "prompt_cols": ["prompt", "Prompt"],
+        "required_label_cols": ["isMalicious"],
+        "label_aliases": {"isMalicious": ["label", "is_malicious"]},
+        "allowed_labels": {},
+        "binary_cols": ["isMalicious"],
+        "expected_min_rows": 300,
+    },
+    "prompt_complexity_independent_benchmark": {
+        "name": "3-Tier Prompt Complexity Independent Benchmark",
+        "prompt_cols": ["prompt", "enhanced_prompt"],
+        "required_label_cols": ["complexity"],
+        "label_aliases": {"complexity": ["complexity_tier"]},
+        "allowed_labels": {
+            "complexity": ["low", "medium", "high"]
+        },
+        "binary_cols": [],
+        "expected_min_rows": 240,
+    },
 }
 
 
@@ -169,13 +213,88 @@ def load_reference_datasets(model_key: str) -> Tuple[pd.Series, pd.Series]:
         test_prompts = te_df["enhanced_prompt"]
         return train_prompts.reset_index(drop=True), test_prompts.reset_index(drop=True)
 
+    elif model_key == "scope_auth_external_contrast":
+        train_parts: List[pd.Series] = []
+        test_parts: List[pd.Series] = []
+        for p, col, target in [
+            (REPO_ROOT / "data" / "splits" / "train.csv", "enhanced_prompt", train_parts),
+            (REPO_ROOT / "data" / "splits" / "val.csv", "enhanced_prompt", train_parts),
+            (REPO_ROOT / "data" / "clean" / "implementation_scope_batch_01_clean.csv", "enhanced_prompt", train_parts),
+            (REPO_ROOT / "data" / "incoming" / "implementation_scope_expansion_01.csv", "prompt", train_parts),
+            (REPO_ROOT / "data" / "splits" / "test.csv", "enhanced_prompt", test_parts),
+            (REPO_ROOT / "data" / "clean" / "independent_eval_dataset.csv", "prompt", test_parts),
+        ]:
+            if p.exists():
+                sub_df = pd.read_csv(p)
+                if col in sub_df.columns:
+                    target.append(sub_df[col].dropna().astype(str))
+        tr_s = pd.concat(train_parts, ignore_index=True) if train_parts else pd.Series([], dtype=str)
+        te_s = pd.concat(test_parts, ignore_index=True) if test_parts else pd.Series([], dtype=str)
+        return tr_s.reset_index(drop=True), te_s.reset_index(drop=True)
+
+    elif model_key == "prompt_injection_technical_benchmark":
+        train_parts = []
+        test_parts = []
+        mpdd_p = REPO_ROOT / "data" / "clean" / "mpdd_clean.csv"
+        if mpdd_p.exists():
+            mpdd_df = pd.read_csv(mpdd_p)
+            pcol = "Prompt" if "Prompt" in mpdd_df.columns else "prompt"
+            train_parts.append(mpdd_df[pcol].dropna().astype(str))
+        for staged_rel in [
+            "data/staging/prompt_security/mpdd_staged_train.csv",
+            "data/staging/prompt_security/mpdd_staged_val.csv",
+            "data/staging/prompt_security/mpdd_staged_test.csv",
+        ]:
+            sp = REPO_ROOT / staged_rel
+            if sp.exists():
+                sdf = pd.read_csv(sp)
+                for col in ("Prompt", "prompt"):
+                    if col in sdf.columns:
+                        target_list = test_parts if ("val" in staged_rel or "test" in staged_rel) else train_parts
+                        target_list.append(sdf[col].dropna().astype(str))
+                        break
+        golden_p = REPO_ROOT / "tests" / "data" / "model_comparison_benchmark_suite.json"
+        if golden_p.exists():
+            suite = json.loads(golden_p.read_text(encoding="utf-8"))
+            cases = suite.get("test_cases", suite if isinstance(suite, list) else [])
+            test_parts.append(pd.Series([str(c.get("prompt", "")) for c in cases if c.get("prompt")]))
+        tr_s = pd.concat(train_parts, ignore_index=True) if train_parts else pd.Series([], dtype=str)
+        te_s = pd.concat(test_parts, ignore_index=True) if test_parts else pd.Series([], dtype=str)
+        return tr_s.reset_index(drop=True), te_s.reset_index(drop=True)
+
+    elif model_key == "prompt_complexity_independent_benchmark":
+        train_parts = []
+        test_parts = []
+        for p, col, target in [
+            (REPO_ROOT / "data" / "splits" / "train.csv", "enhanced_prompt", train_parts),
+            (REPO_ROOT / "data" / "splits" / "val.csv", "enhanced_prompt", train_parts),
+            (REPO_ROOT / "data" / "incoming" / "prompt_complexity_expansion_01.csv", "prompt", train_parts),
+            (REPO_ROOT / "data" / "incoming" / "review_candidates_excluded_from_training.csv", "prompt", test_parts),
+            (REPO_ROOT / "data" / "splits" / "test.csv", "enhanced_prompt", test_parts),
+            (REPO_ROOT / "data" / "clean" / "independent_eval_dataset.csv", "prompt", test_parts),
+        ]:
+            if p.exists():
+                sub_df = pd.read_csv(p)
+                if col in sub_df.columns:
+                    target.append(sub_df[col].dropna().astype(str))
+        tr_s = pd.concat(train_parts, ignore_index=True) if train_parts else pd.Series([], dtype=str)
+        te_s = pd.concat(test_parts, ignore_index=True) if test_parts else pd.Series([], dtype=str)
+        return tr_s.reset_index(drop=True), te_s.reset_index(drop=True)
+
     else:
         raise ValueError(f"Unknown model key: {model_key}")
 
 
-def auto_detect_model_type(df: pd.DataFrame) -> Optional[str]:
-    """Infers target model from DataFrame columns."""
+def auto_detect_model_type(df: pd.DataFrame, file_name: Optional[str] = None) -> Optional[str]:
+    """Infers target model from filename hints and DataFrame columns."""
     cols = set(df.columns)
+    lower_name = (file_name or "").lower()
+    if "contrast" in lower_name or ({"authentication_required", "external_integration_required"}.issubset(cols) and "contrast_group" in cols):
+        return "scope_auth_external_contrast"
+    if "injection" in lower_name or "isMalicious" in cols or "is_malicious" in cols:
+        return "prompt_injection_technical_benchmark"
+    if "complexity_independent" in lower_name or ("complexity" in cols and "primary_scope" not in cols):
+        return "prompt_complexity_independent_benchmark"
     if "task_category" in cols:
         return "task_classifier"
     if {"sqli", "xss", "ssrf"}.issubset(cols):
@@ -217,7 +336,7 @@ def validate_incoming_dataset(
 
     # Detect model type
     if not target_model:
-        target_model = auto_detect_model_type(df)
+        target_model = auto_detect_model_type(df, file_name=csv_path.name)
         if not target_model:
             raise ValueError(
                 f"Could not auto-detect target model from columns: {list(df.columns)}. "
@@ -225,6 +344,13 @@ def validate_incoming_dataset(
             )
 
     schema = MODEL_SCHEMAS[target_model]
+    # Normalize alias label columns if present (e.g., 'label' -> 'isMalicious')
+    for canonical_col, alias_list in (schema.get("label_aliases") or {}).items():
+        if canonical_col not in df.columns:
+            for alias in alias_list:
+                if alias in df.columns:
+                    df[canonical_col] = df[alias]
+                    break
     model_name = schema["name"]
     print(f"Target Model: {model_name} (`{target_model}`)")
 
