@@ -11,6 +11,10 @@ All execution occurs 100% offline with zero external API transmission.
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
 
+from analyzers.complexity_predictor import (
+    normalize_complexity_version,
+    predict_standalone_complexity,
+)
 from analyzers.implementation_scope_predictor import (
     ScopePredictionResult,
     get_scope_predictor,
@@ -60,6 +64,10 @@ class WorkflowOptions:
     selected_scope_display: Optional[str] = None
     scope_version: str = "v1"
     task_version: Optional[str] = None
+    prompt_security_version: str = "v1"
+    app_security_version: str = "v1"
+    complexity_version: str = "scope_head"
+    requirement_head_versions: Optional[Dict[str, str]] = None
     user_clarification: Optional[str] = None
     ranking_method: RankingMethod = RankingMethod.WEIGHTED_SUM
     ranking_preset: Union[RankingPreset, str] = RankingPreset.BALANCED
@@ -103,6 +111,7 @@ class WorkflowExecutionResult:
     token_and_cost_estimates: Dict[str, Any]
     before_after_comparison: Dict[str, Any]
     selected_model_applied: Optional[str] = None
+    complexity_prediction: Optional[Dict[str, Any]] = None
     errors: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -125,6 +134,7 @@ class WorkflowExecutionResult:
             "complexity_and_requirements": _build_complexity_and_requirements_summary(
                 self.prompt_features,
                 self.scope_prediction,
+                complexity_prediction=self.complexity_prediction,
             ),
             "recommendations": self.recommendations,
             "comparisons": {
@@ -161,8 +171,15 @@ class WorkflowExecutionResult:
             "warnings_or_errors": self.errors,
             "provenance": {
                 "offline_execution": "100% local execution; zero prompts sent to external model or cloud APIs.",
+                "prompt_security_version": (self.orig_analysis.get("prompt_security") or {}).get("model_version", "v1"),
+                "app_security_version": (self.orig_analysis.get("application_risks") or {}).get("model_version", "v1"),
                 "scope_predictor_version": self.scope_prediction.model_version,
+                "requirement_head_sources": dict(getattr(self.scope_prediction, "requirement_head_sources", {}) or {}),
                 "task_classifier_version": self.task_classification.model_version,
+                "complexity_version": (
+                    (self.complexity_prediction or {}).get("model_version")
+                    if self.complexity_prediction else f"scope_head:{self.scope_prediction.model_version}"
+                ),
                 "selected_model_in_optimizer": self.selected_model_applied,
                 "note": (
                     "Model suitability, tool scores, and token/cost figures outside OpenAI tiktoken "
@@ -276,19 +293,36 @@ def _enrich_app_risks_for_api(app_risks: Dict[str, Any]) -> Dict[str, Any]:
 def _build_complexity_and_requirements_summary(
     features: PromptFeatures,
     scope_pred: ScopePredictionResult,
+    complexity_prediction: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     scope_info = normalize_scope_context(scope_pred)
     heuristic_tier = "high" if features.complexity_score >= 0.40 else ("low" if features.complexity_score <= 0.25 else "medium")
+    comp_ver = (
+        complexity_prediction.get("model_version", "scope_head")
+        if complexity_prediction else "scope_head"
+    )
+    ml_tier = (
+        complexity_prediction.get("complexity", "unavailable")
+        if complexity_prediction and complexity_prediction.get("status") == "success"
+        else (scope_info.get("complexity", "unknown") if scope_info.get("available") else "unavailable")
+    )
     return {
         "heuristic_features": serialize_prompt_features(features),
         "heuristic_complexity_tier": heuristic_tier,
-        "ml_complexity_tier": scope_info.get("complexity", "unknown") if scope_info.get("available") else "unavailable",
+        "ml_complexity_tier": ml_tier,
+        "complexity_model_version": comp_ver,
+        "complexity_prediction": complexity_prediction,
         "primary_scope": scope_info.get("primary_scope", "unknown"),
         "task_intent": scope_info.get("task_intent", "unknown"),
         "design_emphasis": scope_info.get("design_emphasis", "unknown"),
         "required_subsystems": scope_info.get("active_requirements", []),
         "requirements_flags": scope_info.get("requirements", {}),
-        "note": "Legacy models/complexity/model.pkl is intentionally omitted; complexity uses PromptFeatureExtractor and Scope Predictor.",
+        "requirement_head_sources": scope_info.get("requirement_head_sources", {}),
+        "note": (
+            f"Complexity evaluated using '{comp_ver}' alongside PromptFeatureExtractor."
+            if comp_ver != "scope_head"
+            else "Default complexity uses PromptFeatureExtractor and Scope Predictor head; standalone v2/v4 selectable via complexity_version."
+        ),
     }
 
 
@@ -856,23 +890,39 @@ def execute_unified_workflow(
     active_task_classifier = get_task_classifier(opts.task_version)
     task_res = active_task_classifier.classify_task(prompt)
 
-    orig_analysis = (
-        precomputed_orig_analysis
-        if precomputed_orig_analysis is not None
-        else analyze_prompt(
-            prompt,
-            analysis_mode=opts.analysis_mode,
-            task_version=opts.task_version,
-            precomputed_task_res=task_res,
-        )
-    )
+    complexity_ver = normalize_complexity_version(opts.complexity_version)
+    complexity_prediction: Optional[Dict[str, Any]] = None
+    if complexity_ver != "scope_head":
+        complexity_prediction = predict_standalone_complexity(prompt, complexity_ver)
+        if complexity_prediction.get("status") != "success":
+            errors.append(
+                f"Complexity ({complexity_ver}): {complexity_prediction.get('error')}"
+            )
 
-    # Step 6: Implementation-scope prediction (V1 baseline default; explicit V2 preserved)
+    if precomputed_orig_analysis is not None:
+        orig_analysis = precomputed_orig_analysis
+    else:
+        analyze_kwargs: Dict[str, Any] = {
+            "analysis_mode": opts.analysis_mode,
+            "task_version": opts.task_version,
+            "precomputed_task_res": task_res,
+        }
+        if opts.prompt_security_version and opts.prompt_security_version != "v1":
+            analyze_kwargs["prompt_security_version"] = opts.prompt_security_version
+        if opts.app_security_version and opts.app_security_version != "v1":
+            analyze_kwargs["app_security_version"] = opts.app_security_version
+        orig_analysis = analyze_prompt(prompt, **analyze_kwargs)
+
+    # Step 6: Implementation-scope prediction (V1 baseline default; V2/V4 & per-head routing)
     if precomputed_scope_pred is not None:
         scope_pred = precomputed_scope_pred
     else:
         predictor = get_scope_predictor(opts.scope_version)
-        scope_pred = predictor.predict(prompt)
+        scope_pred = (
+            predictor.predict(prompt, requirement_head_versions=opts.requirement_head_versions)
+            if opts.requirement_head_versions
+            else predictor.predict(prompt)
+        )
 
     effective_scope_id = opts.selected_scope_id or (
         scope_pred.primary_scope if scope_pred.status == "success" else "unknown"
@@ -1023,12 +1073,16 @@ def execute_unified_workflow(
 
     # Step 13: Re-analyze optimized prompt (classify ONCE and reuse across security + comparison)
     opt_task_res = active_task_classifier.classify_task(opt_res.optimized_prompt)
-    opt_analysis = analyze_prompt(
-        opt_res.optimized_prompt,
-        analysis_mode=opts.analysis_mode,
-        task_version=opts.task_version,
-        precomputed_task_res=opt_task_res,
-    )
+    opt_analyze_kwargs: Dict[str, Any] = {
+        "analysis_mode": opts.analysis_mode,
+        "task_version": opts.task_version,
+        "precomputed_task_res": opt_task_res,
+    }
+    if opts.prompt_security_version and opts.prompt_security_version != "v1":
+        opt_analyze_kwargs["prompt_security_version"] = opts.prompt_security_version
+    if opts.app_security_version and opts.app_security_version != "v1":
+        opt_analyze_kwargs["app_security_version"] = opts.app_security_version
+    opt_analysis = analyze_prompt(opt_res.optimized_prompt, **opt_analyze_kwargs)
     opt_features = feature_extractor.extract_features(opt_res.optimized_prompt)
 
     opt_model_report: Optional[ModelComparisonReport] = None
@@ -1085,6 +1139,7 @@ def execute_unified_workflow(
         token_and_cost_estimates=token_cost_est,
         before_after_comparison=before_after,
         selected_model_applied=selected_model_id_applied,
+        complexity_prediction=complexity_prediction,
         errors=errors,
     )
 
@@ -1093,6 +1148,10 @@ def run_optimize_operation(
     prompt: str,
     scope_version: str = "v1",
     task_version: str = "v1",
+    prompt_security_version: str = "v1",
+    app_security_version: str = "v1",
+    complexity_version: str = "scope_head",
+    requirement_head_versions: Optional[Dict[str, str]] = None,
     task_category: Optional[str] = None,
     user_clarification: Optional[str] = None,
     selected_model_id: Optional[str] = None,
@@ -1108,6 +1167,10 @@ def run_optimize_operation(
             task_category_override=task_category,
             scope_version=scope_version,
             task_version=task_version,
+            prompt_security_version=prompt_security_version,
+            app_security_version=app_security_version,
+            complexity_version=complexity_version,
+            requirement_head_versions=requirement_head_versions,
             user_clarification=user_clarification,
             include_foundation_models=bool(selected_model_id),
             model_ids=[selected_model_id] if selected_model_id else None,
