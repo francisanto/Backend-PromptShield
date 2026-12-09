@@ -326,7 +326,10 @@ def cli_complete_end_to_end_workflow(
             print(f"\n{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
             print(f"{colors.BOLD}[STAGE 1/6] ORIGINAL PROMPT SECURITY ANALYSIS{colors.RESET}")
             print(f"{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
-            print(f"{colors.CYAN}Evaluating adversarial malice, 15 application risk surfaces, credentials, and scope (V1)...{colors.RESET}\n")
+            print(
+                f"{colors.CYAN}Active Models: task={task_version or 'v1'}, prompt_security={prompt_security_version}, "
+                f"app_security={app_security_version}, scope={scope_version}, complexity={complexity_version}{colors.RESET}\n"
+            )
 
             if cached_orig_analysis is None:
                 analyze_kw: Dict[str, Any] = {
@@ -348,13 +351,31 @@ def cli_complete_end_to_end_workflow(
             orig_analysis = cached_orig_analysis
             scope_pred = cached_scope_pred
 
+            tc_info = orig_analysis.get("task_classification") or {}
+            ps_info = orig_analysis.get("prompt_security") or {}
+            ar_info = orig_analysis.get("application_risks") or {}
+            print(
+                f"  • Loaded Artifacts: task={tc_info.get('model_version', task_version or 'v1')}, "
+                f"prompt_sec={ps_info.get('model_version', prompt_security_version)} "
+                f"(thr={ps_info.get('decision_threshold', 0.5)}), "
+                f"app_sec={ar_info.get('model_version', app_security_version)} "
+                f"({ar_info.get('model_variant') or 'default'}), "
+                f"scope={scope_pred.model_version}, complexity={complexity_version}"
+            )
+
             if scope_pred.status == "success":
-                active_reqs = [k.replace("_required", "") for k, r in scope_pred.requirements.items() if r.is_required]
+                raw_reqs = [k.replace("_required", "") for k, r in (getattr(scope_pred, "raw_ml_requirements", None) or scope_pred.requirements).items() if r.is_required]
+                res_info = getattr(scope_pred, "requirement_resolution", None) or {}
+                resolved_reqs = [k.replace("_required", "") for k, flag in (res_info.get("resolved_flags") or {}).items() if flag]
+                excl_reqs = [k.replace("_required", "") for k in (res_info.get("explicitly_excluded") or [])]
                 print(
                     f"  • Implementation Scope ({scope_pred.model_version}): {colors.BOLD}{scope_pred.primary_scope}{colors.RESET} "
-                    f"({scope_pred.primary_scope_confidence:.1%}) | Intent: {scope_pred.task_intent} | Complexity: {scope_pred.complexity}"
+                    f"({scope_pred.primary_scope_confidence:.1%}) | Intent: {scope_pred.task_intent} | Scope Complexity: {scope_pred.complexity}"
                 )
-                print(f"    Subsystems: {', '.join(active_reqs) if active_reqs else 'None flagged'}\n")
+                print(f"    Resolved Subsystems: {', '.join(resolved_reqs) if resolved_reqs else 'None'}")
+                if excl_reqs:
+                    print(f"    Explicit Exclusions: {', '.join(excl_reqs)}")
+                print(f"    Raw ML Predictions:  {', '.join(raw_reqs) if raw_reqs else 'None'}\n")
 
             # Educational intent check
             is_educational = bool(re.search(r"\b(explain|how does|what is|describe the concept|time complexity|difference between|overview of)\b", prompt, re.IGNORECASE))
@@ -631,21 +652,25 @@ def cli_complete_end_to_end_workflow(
                             names.add(c)
                 return names
 
+            ba = bundle.before_after_comparison
+            ba_app = ba.get("application_risks") or {}
+            ba_req = ba.get("requirement_preservation") or {}
+            ba_inj = ba.get("prompt_injection") or {}
             orig_sens = orig_analysis.get("sensitive_data", {})
             opt_sens = opt_analysis.get("sensitive_data", {})
-            orig_sec_prob = orig_analysis.get("prompt_security", {}).get("malicious_probability", 0.0)
-            opt_sec_prob = opt_analysis.get("prompt_security", {}).get("malicious_probability", 0.0)
-            orig_risks_set = set(orig_analysis.get("application_risks", {}).get("detected_risks", []))
-            opt_risks_set = set(opt_analysis.get("application_risks", {}).get("detected_risks", []))
-            orig_controls_set = _extract_ctrl_names(orig_analysis.get("application_risks", {}).get("declared_controls", []))
-            opt_controls_set = _extract_ctrl_names(opt_analysis.get("application_risks", {}).get("declared_controls", []))
+            orig_sec_prob = float(ba_inj.get("original_probability") or 0.0)
+            opt_sec_prob = float(ba_inj.get("optimized_probability") or 0.0)
+            orig_risks_set = set(ba_app.get("original_active_risks") or [])
+            opt_risks_set = set(ba_app.get("optimized_active_risks") or [])
 
-            mitigated_surfaces_list = sorted(list(orig_risks_set - opt_risks_set))
-            new_controls_list = sorted(list(opt_controls_set - orig_controls_set))
+            mitigated_surfaces_list = list(ba_app.get("resolved_or_mitigated_risks") or [])
+            user_declared_ctrls = list(ba_app.get("user_declared_controls") or [])
+            opt_added_ctrls = list(ba_app.get("optimizer_recommended_controls") or [])
+            remaining_unspec_ctrls = list(ba_app.get("remaining_unspecified_controls") or [])
             remaining_risks_list = sorted(list(opt_risks_set))
-            unmitigated_after = opt_analysis.get("application_risks", {}).get("unmitigated_surfaces", [])
+            unmitigated_after = list(ba_app.get("optimized_unmitigated_risks") or [])
 
-            print(f"  • Prompt Injection Probability: {orig_sec_prob:.1%} → {opt_sec_prob:.1%}")
+            print(f"  • Prompt Injection Probability: {orig_sec_prob:.1%} → {opt_sec_prob:.1%} (model={orig_analysis.get('prompt_security', {}).get('model_version', 'v1')})")
             if orig_sens.get("detected") and not opt_sens.get("detected"):
                 print(f"  • Sensitive Data:               {colors.GREEN}[ RESOLVED ]{colors.RESET} Hardcoded secrets redacted and replaced with environment variables.")
             elif opt_sens.get("detected"):
@@ -653,8 +678,21 @@ def cli_complete_end_to_end_workflow(
             else:
                 print(f"  • Sensitive Data:               {colors.GREEN}[ CLEAN ]{colors.RESET} No sensitive data in optimized prompt.")
 
-            if new_controls_list:
-                print(f"  • Declared Security Controls:   {colors.GREEN}[ +{len(new_controls_list)} ADDED ]{colors.RESET} ({', '.join(new_controls_list)})")
+            print(f"  • Preserved Requirements:       {', '.join(ba_req.get('preserved_requirements') or []) or 'None'}")
+            print(f"  • Preserved Exclusions:         {', '.join(ba_req.get('preserved_exclusions') or []) or 'None'}")
+            if ba_req.get("newly_introduced_requirements"):
+                print(f"  • Newly Introduced Req Signals: {', '.join(ba_req['newly_introduced_requirements'])}")
+            if ba_req.get("contradictions"):
+                print(f"  • {colors.RED}Requirement Contradictions:{colors.RESET} {', '.join(ba_req['contradictions'])}")
+            else:
+                print(f"  • Requirement Contradictions:   None")
+
+            print(f"  • User-Declared Controls:       {', '.join(user_declared_ctrls) if user_declared_ctrls else 'None'} (unverified)")
+            print(f"  • Optimizer-Added Controls:     {', '.join(opt_added_ctrls) if opt_added_ctrls else 'None'}")
+            new_detected_ctrls = list(ba_app.get("newly_declared_controls") or [])
+            if new_detected_ctrls:
+                print(f"  • Declared Security Controls:   +{len(new_detected_ctrls)} detected in optimized text ({', '.join(new_detected_ctrls)})")
+            print(f"  • Remaining Unspecified Ctrls:  {', '.join(remaining_unspec_ctrls[:6]) if remaining_unspec_ctrls else 'None'}")
 
             if mitigated_surfaces_list:
                 print(f"  • Mitigated Attack Surfaces:    {colors.GREEN}✓ {', '.join(mitigated_surfaces_list)}{colors.RESET}")
@@ -666,13 +704,13 @@ def cli_complete_end_to_end_workflow(
             else:
                 print(f"  • Remaining Attack Surfaces:    {colors.GREEN}[ None unmitigated in prompt ]{colors.RESET}")
 
-            newly_detected_list = sorted(list(opt_risks_set - orig_risks_set))
+            newly_detected_list = list(ba_app.get("newly_detected_risks") or [])
             if newly_detected_list:
                 print(f"  • Newly Detected Risks:         {colors.YELLOW}{', '.join(newly_detected_list)}{colors.RESET}")
-            for reason in (bundle.before_after_comparison.get("application_risks", {}).get("risk_change_reasons") or []):
+            for reason in (ba_app.get("risk_change_reasons") or []):
                 print(f"  • Risk Change Explanation:      {colors.DIM}{reason}{colors.RESET}")
 
-            print(f"\n  {colors.DIM}Verification Note: Declared mitigations in prompt instructions guide model generation, but static prompt analysis cannot prove an application is secure. Defense-in-depth and runtime verification remain essential.{colors.RESET}")
+            print(f"\n  {colors.DIM}Verification Note: Static prompt analysis inspects text requirements only; downstream code implementation remains unverified without code/runtime testing.{colors.RESET}")
 
             # ------------------------------------------------------------------
             # Stage 8: Recompare Models for Optimized Prompt (from Unified Workflow)
@@ -706,10 +744,10 @@ def cli_complete_end_to_end_workflow(
                 print(f"\n  {colors.DIM}Cost & Token Note: The optimized prompt includes explicit security guardrails, edge cases, and output formatting, which naturally increases token count. We do not claim optimization reduced cost; explicit requirements improve specification quality.{colors.RESET}")
 
             # ------------------------------------------------------------------
-            # Stage 9: Final Before-and-After Summary (Sections A to H)
+            # Stage 6: Final Before-and-After Summary (Sections A to H)
             # ------------------------------------------------------------------
             print(f"\n" + "=" * 80)
-            print(f"{colors.BOLD}{colors.CYAN}                     COMPREHENSIVE BEFORE-AND-AFTER SUMMARY{colors.RESET}")
+            print(f"{colors.BOLD}{colors.CYAN}[STAGE 6/6] COMPREHENSIVE BEFORE-AND-AFTER SUMMARY{colors.RESET}")
             print("=" * 80)
 
             # A. Original Prompt Security Summary
@@ -747,10 +785,13 @@ def cli_complete_end_to_end_workflow(
 
             # E. Optimized Prompt Security Summary
             print(f"\n{colors.BOLD}E. OPTIMIZED PROMPT SECURITY SUMMARY{colors.RESET}")
-            print(f"   • Prompt Injection Probability: {opt_sec_prob:.1%}")
-            print(f"   • Controls Injected & Verified: {', '.join(opt_controls_set) if opt_controls_set else 'Standard controls'}")
-            print(f"   • Mitigated Risks in Prompt:    {', '.join(mitigated_surfaces_list) if mitigated_surfaces_list else 'None'}")
-            print(f"   • Remaining Risk Surfaces:      {', '.join(remaining_risks_list) if remaining_risks_list else 'None'}")
+            print(f"   • Prompt Injection Probability:  {orig_sec_prob:.1%} → {opt_sec_prob:.1%}")
+            print(f"   • User-Declared Controls:        {', '.join(user_declared_ctrls) if user_declared_ctrls else 'None'} (unverified prompt specification)")
+            print(f"   • Optimizer-Added Controls:      {', '.join(opt_added_ctrls) if opt_added_ctrls else 'None'}")
+            print(f"   • Remaining Unspecified Ctrls:   {', '.join(remaining_unspec_ctrls[:6]) if remaining_unspec_ctrls else 'None'}")
+            print(f"   • Implementation Verification:   Not verified (prompt analysis cannot inspect or verify generated runtime code)")
+            print(f"   • Mitigated Risks in Prompt:     {', '.join(mitigated_surfaces_list) if mitigated_surfaces_list else 'None'}")
+            print(f"   • Remaining Risk Surfaces:       {', '.join(remaining_risks_list) if remaining_risks_list else 'None'}")
 
             # F. Model Recommendation for Optimized Prompt
             print(f"\n{colors.BOLD}F. MODEL RECOMMENDATION FOR OPTIMIZED PROMPT{colors.RESET}")
@@ -2573,7 +2614,15 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="PromptShield AI — Unified Local Prompt Security, Scope & Model Comparison CLI."
+        description="PromptShield AI — Unified Local Prompt Security, Scope & Model Comparison CLI.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  .venv/bin/python cli.py --interactive\n"
+            "  .venv/bin/python cli.py --prompt \"Build a FastAPI login API\" --json\n"
+            "  .venv/bin/python cli.py --workflow --prompt \"Build a FastAPI login API\" --compare foundation_model\n"
+            "  .venv/bin/python cli.py --workflow --task-version v5 --prompt-security-version v2 --app-security-version v8 --scope-version v4 --complexity-version v4 --prompt \"Build a REST API\"\n"
+        ),
     )
     parser.add_argument(
         "--prompt", "-p",
