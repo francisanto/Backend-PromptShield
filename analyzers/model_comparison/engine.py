@@ -287,6 +287,7 @@ class ModelComparisonEngine:
                     provenance={
                         "token_count": tok_prov,
                         "official_tokenizer_api": tok_res.official_api_method,
+                        "catalog_snapshot": "static_2026_12_02_catalog (not live-verified against remote provider APIs)",
                         "input_cost": "calculated_from_token_count_and_published_pricing" if cost.pricing_status == "known" else "unknown_unverified",
                         "output_cost": out_cost_prov,
                         "output_token_source": output_token_source,
@@ -339,6 +340,7 @@ class ModelComparisonEngine:
                         "counts use offline approximations with token_count_confidence=None (unvalidated offline)."
                     ),
                     "pricing_data": "Static public pricing snapshot (audited 2026-12-02; USD per 1M tokens — verify current provider billing before deployment).",
+                    "catalog_provenance": "Model IDs, context windows, and pricing reflect a static 2026-12-02 offline catalog snapshot rather than live provider API discovery; future releases use prefix-matched tiktoken encodings.",
                     "benchmarks": "No third-party quality benchmarks or live latencies are fabricated; measured benchmark accuracy and actual response quality are unavailable offline.",
                     "evaluation_dataset_performance": "External benchmark suites and live model answer quality are not evaluated per prompt.",
                     "estimated_model_suitability": "Computed from manual capability rubric tiers (HEURISTIC_CAPABILITY_TIERS), prompt complexity, and predicted task/scope signals.",

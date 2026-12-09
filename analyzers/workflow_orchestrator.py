@@ -242,6 +242,15 @@ def serialize_scope_prediction(scope_pred: ScopePredictionResult) -> Dict[str, A
         "primary_scope_confidence": scope_pred.primary_scope_confidence,
         "primary_scope_probabilities": scope_pred.primary_scope_probabilities,
         "requirements": reqs,
+        "raw_ml_requirements": {
+            k: {
+                "is_required": r.is_required,
+                "probability": r.probability,
+                "threshold": r.threshold,
+            }
+            for k, r in (getattr(scope_pred, "raw_ml_requirements", None) or scope_pred.requirements or {}).items()
+        },
+        "requirement_resolution": dict(getattr(scope_pred, "requirement_resolution", None) or {}),
         "complexity": scope_pred.complexity,
         "complexity_confidence": scope_pred.complexity_confidence,
         "complexity_probabilities": scope_pred.complexity_probabilities,
@@ -269,6 +278,8 @@ def serialize_optimization_result(opt: OptimizationResult, status: str = "succes
         "detected_risks_addressed": opt.detected_risks_addressed,
         "explicitly_declared_controls": getattr(opt, "explicitly_declared_controls", []),
         "recommended_controls_added": getattr(opt, "recommended_controls_added", []),
+        "optional_security_tradeoffs": getattr(opt, "optional_security_tradeoffs", []),
+        "resolved_requirements_used": getattr(opt, "resolved_requirements_used", {}),
         "complexity_tier_used": getattr(opt, "complexity_tier_used", None),
         "scope_context_applied": getattr(opt, "scope_context_applied", None),
         "target_model_id": getattr(opt, "target_model_id", None),
@@ -583,16 +594,17 @@ def assess_tool_relevance(
 
     is_explanation_only = (task_res.predicted_category == "general_instruction" and task_intent == "explain" and not active_reqs)
     is_security_audit_only = (task_res.primary_domain == "security_analysis" and primary_scope == "security_only" and not reqs.get("frontend_required"))
-    app_keywords = any(k in low_p for k in ("app", "website", "web application", "dashboard", "portal", "saas", "landing page", "frontend", "full stack", "full-stack", "prototype"))
+    app_keywords = any(k in low_p for k in ("web app", "website", "web application", "dashboard ui", "portal ui", "saas frontend", "landing page", "frontend", "full stack", "full-stack", "ui prototype"))
+    frontend_explicitly_excluded = "frontend_required" in (scope_info.get("requirement_resolution") or {}).get("explicitly_excluded", [])
 
     auto_builder = (
         not is_explanation_only
         and not is_security_audit_only
+        and not frontend_explicitly_excluded
         and (
             primary_scope in {"frontend", "full_stack", "design_only"}
             or bool(reqs.get("frontend_required"))
             or app_keywords
-            or (primary_scope == "backend" and task_intent == "create" and len(active_reqs) >= 2)
         )
     )
     if include_app_builder_override is not None:
@@ -632,6 +644,9 @@ def compute_before_after_comparison(
     orig_model_report: Optional[ModelComparisonReport] = None,
     opt_model_report: Optional[ModelComparisonReport] = None,
     token_est: Optional[Dict[str, Any]] = None,
+    orig_scope_pred: Optional[ScopePredictionResult] = None,
+    opt_scope_pred: Optional[ScopePredictionResult] = None,
+    optimization_result: Optional[OptimizationResult] = None,
 ) -> Dict[str, Any]:
     """
     Compares original vs. optimized security findings, token counts, costs, and model suitability.
@@ -766,6 +781,23 @@ def compute_before_after_comparison(
     orig_tc = orig_analysis.get("task_classification") or {}
     opt_tc = opt_analysis.get("task_classification") or {}
 
+    orig_res = getattr(orig_scope_pred, "requirement_resolution", None) or {}
+    opt_res_scope = getattr(opt_scope_pred, "requirement_resolution", None) or {}
+    orig_req_flags = orig_res.get("resolved_flags") or {}
+    opt_req_flags = opt_res_scope.get("resolved_flags") or {}
+    orig_req_true = sorted([k for k, v in orig_req_flags.items() if v])
+    opt_req_true = sorted([k for k, v in opt_req_flags.items() if v])
+    orig_excl = sorted(orig_res.get("explicitly_excluded") or [])
+    opt_excl = sorted(opt_res_scope.get("explicitly_excluded") or [])
+
+    preserved_reqs = sorted([k for k in orig_req_true if k in set(opt_req_true)])
+    preserved_exclusions = sorted([k for k in orig_excl if k in set(opt_excl)])
+    newly_introduced_reqs = sorted([k for k in opt_req_true if k not in set(orig_req_true) and k not in set(orig_excl)])
+    contradictions = sorted([k for k in orig_excl if opt_req_flags.get(k) is True])
+
+    remaining_unspec_ctrls = list(opt_app.get("unspecified_security_controls") or opt_app.get("missing_security_controls") or [])
+    opt_rec_added = list(getattr(optimization_result, "recommended_controls_added", None) or [])
+
     return {
         "prompt_injection": {
             "original_is_malicious": orig_sec.get("is_malicious"),
@@ -780,6 +812,16 @@ def compute_before_after_comparison(
             "optimized_findings_count": opt_sens_cnt,
             "resolved": bool(orig_sens_cnt > 0 and opt_sens_cnt == 0),
         },
+        "requirement_preservation": {
+            "original_required": orig_req_true,
+            "optimized_required": opt_req_true,
+            "preserved_requirements": preserved_reqs,
+            "original_excluded": orig_excl,
+            "optimized_excluded": opt_excl,
+            "preserved_exclusions": preserved_exclusions,
+            "newly_introduced_requirements": newly_introduced_reqs,
+            "contradictions": contradictions,
+        },
         "application_risks": {
             "original_active_risks": orig_risks,
             "optimized_active_risks": opt_risks,
@@ -793,11 +835,11 @@ def compute_before_after_comparison(
             "optimized_unmitigated_risks": opt_unmit,
             "mitigated_surfaces_in_prompt": mitigated_in_prompt,
             "user_declared_controls": orig_ctrls,
+            "optimizer_recommended_controls": opt_rec_added,
             "optimizer_added_controls": newly_declared_controls,
+            "remaining_unspecified_controls": remaining_unspec_ctrls,
             "verified_application_controls": [],
-            "control_verification_status": opt_app.get(
-                "control_verification_status", "unverified_prompt_specification"
-            ),
+            "control_verification_status": "unverified_prompt_specification",
             "newly_declared_controls": newly_declared_controls,
             "remaining_unmitigated_risks": opt_unmit,
             "remaining_unresolved_application_risks": opt_risks,
@@ -1105,6 +1147,17 @@ def execute_unified_workflow(
         except Exception as e:
             errors.append(f"Optimized foundation model re-comparison failed: {e}")
 
+    # Step 13b: Re-predict scope on optimized prompt for requirement preservation / contradiction checks
+    opt_scope_pred: Optional[ScopePredictionResult] = None
+    try:
+        opt_scope_pred = (
+            predictor.predict(opt_res.optimized_prompt, requirement_head_versions=opts.requirement_head_versions)
+            if opts.requirement_head_versions
+            else predictor.predict(opt_res.optimized_prompt)
+        )
+    except Exception:
+        opt_scope_pred = None
+
     # Step 14: Before/after comparison across security, tokens, cost, and suitability
     before_after = compute_before_after_comparison(
         orig_analysis=orig_analysis,
@@ -1112,6 +1165,9 @@ def execute_unified_workflow(
         orig_model_report=orig_model_report,
         opt_model_report=opt_model_report,
         token_est=token_cost_est,
+        orig_scope_pred=scope_pred,
+        opt_scope_pred=opt_scope_pred,
+        optimization_result=opt_res,
     )
 
     # Step 15: Structured return

@@ -129,8 +129,7 @@ def get_suitability_breakdown(
     scope_complexity = scope_info.get("complexity", "unknown")
     task_intent = scope_info.get("task_intent", "unknown")
 
-    # 1. Base Task Alignment Score (0.0 to 1.0)
-    # Check if top predicted class aligns with model capabilities
+    # 1. Base Task & Sub-domain Alignment Score (0.0 to 1.0)
     is_coding_domain = (
         predicted_task == "code_generation"
         or predicted_task in {
@@ -152,43 +151,7 @@ def get_suitability_breakdown(
         )
     )
 
-    coding_caps = {"code_generation", "agentic_coding"}
-    if predicted_task in capabilities or (is_coding_domain and bool(coding_caps & capabilities)):
-        task_score = 0.88 + (0.12 * min(1.0, task_confidence))
-    elif task_result and any(c in capabilities for c in task_result.top_categories):
-        # Confidence-aware fallback: if classifier is uncertain, give partial credit to top-2 classes
-        task_score = 0.80
-    elif "general_instruction" in capabilities or is_coding_domain:
-        task_score = 0.70
-    else:
-        task_score = 0.55
-
-    if scope_info.get("available"):
-        if (task_intent in {"audit", "debug"} or primary_scope == "security_only" or scope_reqs.get("authentication_required")) and (
-            "complex_reasoning" in capabilities or "deep_thinking" in capabilities or "hybrid_reasoning" in capabilities
-        ):
-            task_score = min(1.0, task_score + 0.03)
-
     tier_entry = HEURISTIC_CAPABILITY_TIERS.get(model.model_id)
-
-    # 2. Engineering & Code Aptitude (driven by HEURISTIC_CAPABILITY_TIERS + verified capabilities)
-    is_coding_task = (
-        is_coding_domain
-        or (task_result and "code_generation" in task_result.top_categories)
-        or features.code_proportion > 0.25
-        or features.technical_keyword_density > 0.40
-    )
-    if is_coding_task:
-        if tier_entry is not None:
-            code_score = tier_entry[0]
-        elif bool({"code_generation", "agentic_coding"} & capabilities):
-            code_score = 0.85
-        else:
-            code_score = 0.70
-    else:
-        code_score = 0.80
-
-    # 3. Complexity Matching Score (combines structural heuristic with scope complexity & subsystems)
     tier_role = tier_entry[1] if tier_entry is not None else "standard"
     is_flagship = (
         tier_role == "flagship"
@@ -208,17 +171,78 @@ def get_suitability_breakdown(
         or (scope_info.get("available") and (scope_complexity == "high" or multi_subsystem))
     )
     is_low_complexity = (
-        features.complexity_score <= 0.25
+        (
+            features.complexity_score <= 0.25
+            and features.word_count <= 20
+        )
         and not multi_subsystem
         and (not scope_info.get("available") or scope_complexity in {"low", "unknown"})
     )
 
-    if is_high_complexity:
-        complexity_fit = 0.96 if is_flagship else 0.74
-    elif is_low_complexity:
-        complexity_fit = 0.95 if is_lightweight else 0.80
+    coding_caps = {"code_generation", "agentic_coding"}
+    has_reasoning_cap = bool({"complex_reasoning", "deep_thinking", "hybrid_reasoning"} & capabilities)
+    has_security_cap = "security_analysis" in capabilities
+    needs_security_focus = (
+        predicted_task == "security_analysis"
+        or features.security_sensitivity >= 0.30
+        or bool(scope_reqs.get("authentication_required"))
+        or primary_scope == "security_only"
+    )
+
+    if predicted_task in capabilities or (is_coding_domain and bool(coding_caps & capabilities)):
+        task_score = 0.80 + (0.08 * min(1.0, task_confidence))
+    elif task_result and any(c in capabilities for c in task_result.top_categories):
+        task_score = 0.74
+    elif "general_instruction" in capabilities or is_coding_domain:
+        task_score = 0.66
     else:
-        complexity_fit = 0.90 if is_flagship else 0.85
+        task_score = 0.52
+
+    if "agentic_coding" in capabilities and (multi_subsystem or is_high_complexity):
+        task_score += 0.04
+    elif "code_generation" in capabilities and not is_high_complexity:
+        task_score += 0.03
+    if has_reasoning_cap and is_high_complexity:
+        task_score += 0.05
+    if needs_security_focus and has_security_cap:
+        task_score += 0.04
+    elif needs_security_focus and not has_security_cap:
+        task_score -= 0.03
+    if ("fast_inference" in capabilities or "high_speed" in capabilities) and is_low_complexity:
+        task_score += 0.04
+    task_score = min(1.0, max(0.35, task_score))
+
+    # 2. Engineering & Code Aptitude (driven by HEURISTIC_CAPABILITY_TIERS + verified capabilities)
+    is_coding_task = (
+        is_coding_domain
+        or (task_result and "code_generation" in task_result.top_categories)
+        or features.code_proportion > 0.25
+        or features.technical_keyword_density > 0.40
+    )
+    if is_coding_task:
+        if tier_entry is not None:
+            code_score = tier_entry[0]
+        elif bool({"code_generation", "agentic_coding"} & capabilities):
+            code_score = 0.85
+        else:
+            code_score = 0.70
+    else:
+        code_score = 0.80
+
+    # 3. Complexity Matching Score (combines structural heuristic with scope complexity & subsystems)
+    if is_high_complexity:
+        if is_flagship and has_reasoning_cap:
+            complexity_fit = 0.96
+        elif is_flagship:
+            complexity_fit = 0.88
+        elif is_lightweight:
+            complexity_fit = 0.68
+        else:
+            complexity_fit = 0.76
+    elif is_low_complexity:
+        complexity_fit = 0.93 if is_lightweight else (0.89 if tier_role == "standard" else 0.85)
+    else:
+        complexity_fit = 0.92 if is_flagship else (0.87 if tier_role == "standard" else 0.81)
 
     # 4. Context Headroom Score (prefer exact/adapter token count when available)
     effective_input_tokens = float(input_token_count) if (input_token_count is not None and input_token_count >= 0) else (features.word_count * 1.35)

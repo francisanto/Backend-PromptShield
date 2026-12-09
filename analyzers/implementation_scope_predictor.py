@@ -21,11 +21,17 @@ Handles missing artifacts, corrupt files, and inference exceptions gracefully.
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import joblib
 import numpy as np
+
+from analyzers.security_controls_extractor import (
+    extract_declared_negations,
+    strip_negated_clauses,
+)
 
 
 @dataclass
@@ -58,11 +64,149 @@ class ScopePredictionResult:
     task_intent_probabilities: Dict[str, float]
     model_version: str = "v1.0-baseline"
     requirement_head_sources: Dict[str, str] = field(default_factory=dict)
+    raw_ml_requirements: Dict[str, RequirementPrediction] = field(default_factory=dict)
+    requirement_resolution: Dict[str, Any] = field(default_factory=dict)
     error: Optional[str] = None
     disclaimer: str = (
         "Statistical classification based on synthetic requirements training distribution (v1). "
         "Predictions indicate architectural signals and required subsystems, not hard guarantees."
     )
+
+
+def _resolve_scope_requirements(
+    prompt: str,
+    raw_requirements: Dict[str, RequirementPrediction],
+    primary_scope: str,
+) -> Dict[str, Any]:
+    """
+    Reconciles raw ML requirement heads with explicit prompt inclusions, explicit negations,
+    and internal-infrastructure semantics without mutating or erasing raw ML outputs.
+    """
+    negations = extract_declared_negations(prompt)
+    negated_feats = {n.get("feature") for n in negations if isinstance(n, dict) and n.get("feature")}
+    pos_text = re.sub(
+        r"(?im)^.*?\bexcluded\s+by\s+requirement\s*:.*$",
+        " ",
+        strip_negated_clauses(prompt),
+    ).lower()
+
+    # Detect explicit exclusions across requirements
+    explicitly_excluded_set = set()
+    if "login" in negated_feats or re.search(
+        r"\b(?:no|without|exclude[ds]?)\s+(?:user\s+)?(?:authentication|auth|login|accounts?)\b",
+        prompt, re.IGNORECASE,
+    ):
+        explicitly_excluded_set.add("authentication_required")
+    if "frontend" in negated_feats or "server_side_processing" not in negated_feats and re.search(
+        r"\b(?:no|without)\s+(?:frontend|web\s+ui|browser\s+ui|ui)\b",
+        prompt, re.IGNORECASE,
+    ):
+        explicitly_excluded_set.add("frontend_required")
+    if "api_endpoints" in negated_feats or "server_side_processing" in negated_feats:
+        explicitly_excluded_set.add("api_required")
+    if "database" in negated_feats:
+        explicitly_excluded_set.add("database_required")
+    if "external_integrations" in negated_feats:
+        explicitly_excluded_set.add("external_integration_required")
+    if "server_side_processing" in negated_feats:
+        explicitly_excluded_set.update({"backend_required", "api_required"})
+
+    # Detect explicit positive requirements in positive (non-negated) text
+    is_static_login_ui = bool(
+        re.search(r"\b(static|mockup|wireframe|prototype)\b", pos_text)
+        and not re.search(r"\b(endpoint|api|backend|server|jwt|oauth|argon2|bcrypt|hash(?:ing)?\s+password)\b", pos_text)
+    )
+    is_worker_service = bool(
+        re.search(r"\b(celery|background\s+worker|worker\s+service|cron\s*job|scheduled\s+(?:worker|task|job)|queue\s+consumer|async\s+worker)\b", pos_text)
+    )
+    has_http_api_cues = bool(
+        re.search(r"\b(rest\s*api|http\s+api|fastapi|express|django\s+rest|graphql|endpoints?|routes?|webhooks?|crud\s+endpoints?)\b", pos_text)
+    )
+    has_external_saas_cues = bool(
+        re.search(r"\b(stripe|twilio|sendgrid|plaid|paypal|slack\s+api|github\s+api|aws\s+s3|s3\s+bucket|webhooks?|external\s+(?:api|apis|service|services)|third[- ]party\s+(?:api|apis|service|services|integration|integrations)|oauth\s*provider)\b", pos_text)
+    )
+    has_internal_infra_only = bool(
+        re.search(r"\b(postgresql|postgres|mysql|sqlite|local\s+database|redis|kafka|apache\s+kafka|opentelemetry|prometheus)\b", pos_text)
+    ) and not has_external_saas_cues
+
+    explicit_positive = {
+        "frontend_required": bool(
+            re.search(r"\b(react|vue|next\.?js|angular|svelte|html\s+page|frontend|dashboard\s+ui|web\s+ui|components?|tailwind)\b", pos_text)
+            and "frontend_required" not in explicitly_excluded_set
+        ),
+        "backend_required": bool(
+            (
+                re.search(r"\b(backend|server|api|rest\s*api|fastapi|express|django|flask|node\.?js|golang|microservices?|celery|worker|postgresql|postgres|mysql|sqlite|database)\b", pos_text)
+                or is_worker_service
+            )
+            and "backend_required" not in explicitly_excluded_set
+        ),
+        "database_required": bool(
+            re.search(r"\b(database|postgresql|postgres|mysql|sqlite|mongodb|dynamodb|sql\b(?!\s+injection)|tables?|orm|sqlalchemy)\b", pos_text)
+            and "database_required" not in explicitly_excluded_set
+        ),
+        "api_required": bool(
+            has_http_api_cues and "api_required" not in explicitly_excluded_set
+        ),
+        "authentication_required": bool(
+            re.search(r"\b(login|signup|sign[- ]in|sign[- ]up|authentication|authenticate|jwt|oauth|sso|argon2|bcrypt|password\s+hashing|session\s+tokens?)\b", pos_text)
+            and not is_static_login_ui
+            and "authentication_required" not in explicitly_excluded_set
+        ),
+        "external_integration_required": bool(
+            has_external_saas_cues and "external_integration_required" not in explicitly_excluded_set
+        ),
+    }
+
+    explicitly_required: List[str] = []
+    explicitly_excluded: List[str] = []
+    inferred: List[str] = []
+    unspecified: List[str] = []
+    resolved_flags: Dict[str, bool] = {}
+
+    for key in ImplementationScopePredictor.REQUIREMENT_KEYS:
+        raw_req = raw_requirements.get(key)
+        raw_flag = bool(raw_req.is_required) if raw_req is not None else False
+
+        if key in explicitly_excluded_set:
+            explicitly_excluded.append(key)
+            resolved_flags[key] = False
+        elif explicit_positive.get(key):
+            explicitly_required.append(key)
+            resolved_flags[key] = True
+        elif key == "external_integration_required" and raw_flag and has_internal_infra_only:
+            # Local DBs and internal Redis/Kafka/OpenTelemetry are internal architecture, not third-party integrations
+            unspecified.append(key)
+            resolved_flags[key] = False
+        elif key == "api_required" and raw_flag and is_worker_service and not has_http_api_cues:
+            # Pure Celery/scheduled workers without HTTP endpoints are non-API backend services
+            unspecified.append(key)
+            resolved_flags[key] = False
+        elif key == "authentication_required" and raw_flag and (
+            is_static_login_ui or (is_worker_service and not has_http_api_cues)
+        ):
+            unspecified.append(key)
+            resolved_flags[key] = False
+        elif raw_flag:
+            inferred.append(key)
+            resolved_flags[key] = True
+        else:
+            unspecified.append(key)
+            resolved_flags[key] = False
+
+    resolved_primary = primary_scope
+    if "frontend_required" in explicitly_excluded_set and not resolved_flags.get("frontend_required") and resolved_flags.get("backend_required"):
+        resolved_primary = "backend"
+
+    return {
+        "resolved_primary_scope": resolved_primary,
+        "explicitly_required": explicitly_required,
+        "explicitly_excluded": explicitly_excluded,
+        "inferred": inferred,
+        "unspecified": unspecified,
+        "resolved_flags": resolved_flags,
+        "negated_features": sorted(list(negated_feats)),
+    }
 
 
 class ImplementationScopePredictor:
@@ -332,12 +476,20 @@ class ImplementationScopePredictor:
 
             version = self._default_model_version_label()
 
+            resolution = _resolve_scope_requirements(
+                prompt=clean_prompt,
+                raw_requirements=requirements_map,
+                primary_scope=primary_pred,
+            )
+
             return ScopePredictionResult(
                 status="success",
-                primary_scope=primary_pred,
+                primary_scope=resolution["resolved_primary_scope"],
                 primary_scope_confidence=primary_conf,
                 primary_scope_probabilities=scope_proba_map,
                 requirements=requirements_map,
+                raw_ml_requirements=dict(requirements_map),
+                requirement_resolution=resolution,
                 complexity=comp_pred,
                 complexity_confidence=comp_conf,
                 complexity_probabilities=comp_probas,
@@ -440,21 +592,27 @@ def normalize_scope_context(scope_context: Any) -> Dict[str, Any]:
         return {"available": False, "status": status or "unavailable", "requirements": {}, "active_requirements": []}
 
     raw_reqs = getattr(scope_context, "requirements", {}) or {}
-    reqs = {}
+    resolution = getattr(scope_context, "requirement_resolution", None) or {}
+    resolved_flags = resolution.get("resolved_flags") or {}
+    raw_flags: Dict[str, bool] = {}
+    reqs: Dict[str, bool] = {}
     for key in ImplementationScopePredictor.REQUIREMENT_KEYS:
         val = raw_reqs.get(key)
-        if val is not None:
-            reqs[key] = bool(
-                getattr(val, "is_required", val.get("is_required", False) if isinstance(val, dict) else val)
-            )
+        raw_b = bool(
+            getattr(val, "is_required", val.get("is_required", False) if isinstance(val, dict) else val)
+        ) if val is not None else False
+        raw_flags[key] = raw_b
+        reqs[key] = bool(resolved_flags.get(key, raw_b))
 
     return {
         "available": True,
         "status": "success",
         "model_version": getattr(scope_context, "model_version", "unknown"),
         "requirement_head_sources": dict(getattr(scope_context, "requirement_head_sources", {}) or {}),
-        "primary_scope": str(getattr(scope_context, "primary_scope", "unknown")),
+        "primary_scope": str(resolution.get("resolved_primary_scope") or getattr(scope_context, "primary_scope", "unknown")),
         "requirements": reqs,
+        "raw_ml_requirements": raw_flags,
+        "requirement_resolution": resolution,
         "active_requirements": [k for k, v in reqs.items() if v],
         "complexity": str(getattr(scope_context, "complexity", "unknown")),
         "design_emphasis": str(getattr(scope_context, "design_emphasis", "unknown")),

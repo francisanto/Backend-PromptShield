@@ -15,7 +15,7 @@ from typing import Dict, List, Optional
 
 
 DEFAULT_OUTPUT_ESTIMATION_ASSUMPTIONS = [
-    "Deterministic rule-based heuristic combining keyword intent (concise=120, default=350, code-heavy=550, extensive=900) plus 0.5x word_count bounded to [80, 4096].",
+    "Deterministic rule-based heuristic scaling base tokens by intent and detected implementation subsystems (concise=120, default=350, single-service API/worker=950+, distributed/full-architecture=1800+) plus 0.5x word_count bounded to [80, 4096].",
     "Assumes single-turn completion without iterative tool-call loops."
 ]
 
@@ -173,20 +173,36 @@ class PromptFeatureExtractor:
             indicators.append("security_sensitive")
 
         # 5. Expected response length estimation
-        # Heuristic based on prompt instructions
+        # Heuristic scaling by requested implementation surface & subsystem count
         is_concise = bool(re.search(r"\b(brief|concise|short|one-sentence|summary in 3 points|tldr)\b", text, re.I))
-        is_extensive = bool(re.search(r"\b(comprehensive|complete implementation|full code|step-by-step|detailed architecture|entire)\b", text, re.I))
+        is_extensive = bool(re.search(r"\b(comprehensive|complete implementation|full code|step-by-step|detailed architecture|entire|distributed microservices)\b", text, re.I))
+        is_distributed = bool(re.search(r"\b(microservices|distributed|eventual consistency|transactional outbox|kafka|opentelemetry|distributed tracing|saga)\b", text, re.I))
+        is_service_impl = bool(re.search(r"\b(build|create|implement|develop|design)\b.*?\b(rest\s*api|api|service|worker|application|platform|backend|system|endpoints?)\b", text, re.I))
+        subsystem_signals = sum(
+            1 for pat in (
+                r"\b(postgresql|postgres|mysql|sqlite|mongodb|database)\b",
+                r"\b(jwt|oauth|argon2|bcrypt|authentication|login)\b",
+                r"\b(redis|kafka|celery|queue|worker)\b",
+                r"\b(stripe|webhook|external\s+api|third[- ]party)\b",
+                r"\b(pagination|crud|validation|schema)\b",
+                r"\b(opentelemetry|tracing|metrics|outbox|docker|kubernetes)\b",
+            )
+            if re.search(pat, text, re.I)
+        )
 
         if is_concise:
             base_tokens = 120
+        elif is_distributed or (is_extensive and subsystem_signals >= 3):
+            base_tokens = 1800 + min(1200, subsystem_signals * 160)
         elif is_extensive:
-            base_tokens = 900
+            base_tokens = 1150 + min(600, subsystem_signals * 120)
+        elif is_service_impl and subsystem_signals >= 2:
+            base_tokens = 950 + min(750, subsystem_signals * 130)
         elif code_proportion > 0.3:
             base_tokens = 550  # Code explanations / implementations typically generate 400-700 tokens
         else:
             base_tokens = 350
 
-        # Adjust slightly for prompt length
         estimated_output_tokens = min(4096, max(80, int(base_tokens + (word_count * 0.5))))
 
         return PromptFeatures(
