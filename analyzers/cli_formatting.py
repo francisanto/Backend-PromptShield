@@ -542,7 +542,14 @@ def format_consolidated_report(
             margin_sign = "+" if req.margin >= 0 else ""
             marginal_note = f" {colors.YELLOW}⚠️ Marginal{colors.RESET}" if abs(req.margin) < 0.10 else ""
             lines.append(f"  {req_key.replace('_', ' ').title():<32} {flag_text:<25} {req.probability*100:.1f}%{'':<9} {req.threshold*100:.1f}%{'':<7} {margin_sign}{req.margin*100:.1f}%{marginal_note}")
-        lines.append(f"\n  {colors.DIM}* Note: Architectural requirements are statistical predictions calibrated to balance precision and recall.{colors.RESET}")
+        res_meta = getattr(scope_pred, "requirement_resolution", None) or {}
+        if res_meta:
+            lines.append(f"\n  {colors.BOLD}Resolved Requirements (Post-ML Context Reconciliation):{colors.RESET}")
+            lines.append(f"    • Explicitly Required: {', '.join(res_meta.get('explicitly_required') or []) or 'None'}")
+            lines.append(f"    • Explicitly Excluded: {', '.join(res_meta.get('explicitly_excluded') or []) or 'None'}")
+            lines.append(f"    • Inferred:            {', '.join(res_meta.get('inferred') or []) or 'None'}")
+            lines.append(f"    • Unspecified:         {', '.join(res_meta.get('unspecified') or []) or 'None'}")
+        lines.append(f"\n  {colors.DIM}* Note: Raw ML probabilities reflect statistical head predictions; Resolved Requirements enforce explicit inclusions/exclusions and internal-infrastructure rules.{colors.RESET}")
     else:
         lines.append(f"  {colors.YELLOW}Architectural requirements predictions unavailable.{colors.RESET}")
 
@@ -625,7 +632,9 @@ def format_consolidated_report(
         ctrl_meta = {
             "password_hashing": "Password Hashing & Salt (Argon2id/bcrypt)",
             "mfa": "Multi-Factor Authentication (MFA/TOTP)",
-            "rate_limiting": "Rate Limiting & Request Throttling",
+            "rate_limiting": "Authentication Brute-Force Rate Limiting",
+            "api_rate_limiting": "API Request Throttling & Abuse Protection",
+            "request_validation": "Server-Side Request & Schema Validation",
             "secure_sessions": "Secure Session Cookies (HttpOnly, SameSite) & Token Validation",
             "parameterized_queries": "Parameterized Queries & Prepared Statements",
             "data_encryption": "Data Encryption at Rest & in Transit (TLS/AES)",
