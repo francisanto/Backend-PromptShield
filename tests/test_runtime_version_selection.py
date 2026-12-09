@@ -293,3 +293,115 @@ def test_workflow_orchestrator_supports_all_versions():
     assert d["provenance"]["app_security_version"] == "v8"
     assert d["provenance"]["complexity_version"] == "v4"
     assert d["provenance"]["requirement_head_sources"]["authentication_required"] == "v4"
+
+
+def test_ci_requirement_resolution_separates_excluded_and_internal_infra():
+    from analyzers.implementation_scope_predictor import (
+        RequirementPrediction,
+        _resolve_scope_requirements,
+    )
+
+    noisy_raw = {
+        k: RequirementPrediction(name=k, is_required=True, predicted_flag=1, probability=0.72, threshold=0.5, margin=0.22)
+        for k in ImplementationScopePredictor.REQUIREMENT_KEYS
+    }
+    res = _resolve_scope_requirements(
+        "Build a background queue worker using local PostgreSQL and Redis with no HTTP API endpoints, no frontend UI, and no user authentication.",
+        raw_requirements=noisy_raw,
+        primary_scope="full_stack",
+    )
+    assert "authentication_required" in res["explicitly_excluded"]
+    assert "api_required" in res["explicitly_excluded"]
+    assert "frontend_required" in res["explicitly_excluded"]
+    assert res["resolved_flags"]["authentication_required"] is False
+    assert res["resolved_flags"]["api_required"] is False
+    assert res["resolved_flags"]["external_integration_required"] is False
+    assert res["resolved_flags"]["database_required"] is True
+    assert res["resolved_primary_scope"] == "backend"
+
+
+def test_ci_security_controls_separate_validation_and_rate_limiting():
+    from analyzers.security_controls_extractor import (
+        extract_declared_negations,
+        extract_security_controls,
+    )
+
+    api_ctrls = {c["id"] for c in extract_security_controls("Build a REST API with request validation, pagination, and rate limiting.")}
+    assert "request_validation" in api_ctrls
+    assert "api_rate_limiting" in api_ctrls
+
+    login_ctrls = {c["id"] for c in extract_security_controls("Create a login form with password validation and login rate limiting.")}
+    assert "input_validation" in login_ctrls
+    assert "rate_limiting" in login_ctrls
+
+    negs = {n["feature"] for n in extract_declared_negations("Scheduled queue worker writing to PostgreSQL with no HTTP API endpoints or frontend UI.")}
+    assert "api_endpoints" in negs
+    assert "frontend" in negs
+    assert "server_side_processing" not in negs
+
+
+def test_ci_optimizer_respects_worker_no_api_and_local_files():
+    from analyzers.prompt_optimizer import prompt_optimizer
+
+    opt = prompt_optimizer.optimize_prompt(
+        prompt="Build a scheduled background worker that reads uploaded spreadsheets, validates rows, writes to a local SQLite database, and exposes no HTTP API endpoints.",
+        security_analysis={
+            "prompt_security": {"is_malicious": False, "malicious_probability": 0.2},
+            "application_risks": {
+                "detected_risks": ["sqli", "file_upload"],
+                "mitigated_surfaces": {},
+                "declared_controls": [],
+                "declared_negations": [{"feature": "api_endpoints"}, {"feature": "login"}],
+                "attack_surfaces": [{"id": "file_upload_binary", "status": "active_surface", "missing_controls_in_spec": ["file_validation"]}],
+            },
+        },
+        scope_context={
+            "status": "success",
+            "primary_scope": "backend",
+            "complexity": "medium",
+            "task_intent": "create",
+            "requirements": {
+                "frontend_required": False,
+                "backend_required": True,
+                "database_required": True,
+                "api_required": False,
+                "authentication_required": False,
+                "external_integration_required": False,
+            },
+        },
+    )
+    low = opt.optimized_prompt.lower()
+    assert "separate object storage" not in low
+    assert "api request throttling" not in low
+    assert "rbac permissions" not in low
+    assert "parameterized" in low
+
+
+def test_ci_output_token_scaling_and_backend_builder_relevance():
+    from types import SimpleNamespace
+    from analyzers.model_comparison.feature_extractor import feature_extractor
+    from analyzers.workflow_orchestrator import assess_tool_relevance
+
+    short_f = feature_extractor.extract_features("What is a hash map? Keep it brief.")
+    dist_f = feature_extractor.extract_features(
+        "Design and implement a distributed Go microservices architecture with Kafka, PostgreSQL, transactional outbox, and OpenTelemetry tracing."
+    )
+    assert dist_f.estimated_output_tokens >= 1800
+    assert dist_f.estimated_output_tokens > short_f.estimated_output_tokens
+
+    rel = assess_tool_relevance(
+        scope_pred=SimpleNamespace(
+            status="success",
+            primary_scope="backend",
+            complexity="medium",
+            design_emphasis="low",
+            task_intent="create",
+            requirements={"frontend_required": False, "backend_required": True, "database_required": True},
+            requirement_resolution={"explicitly_excluded": ["frontend_required"]},
+        ),
+        task_res=SimpleNamespace(predicted_category="code_generation", primary_domain="backend_development"),
+        features=dist_f,
+        prompt="Build a backend queue worker service using PostgreSQL and Redis.",
+    )
+    assert rel["ide_assistants"]["included"] is True
+    assert rel["app_builders"]["included"] is False
