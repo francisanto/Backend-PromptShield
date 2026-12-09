@@ -28,6 +28,8 @@ class OptimizationResult:
     detected_risks_addressed: List[str]
     explicitly_declared_controls: List[str] = field(default_factory=list)
     recommended_controls_added: List[str] = field(default_factory=list)
+    optional_security_tradeoffs: List[str] = field(default_factory=list)
+    resolved_requirements_used: Dict[str, Any] = field(default_factory=dict)
     expansion_reason: str = (
         "Expansion introduces explicit defensive constraints, validation boundaries, "
         "and error handling specifications to mitigate potential risks and eliminate implementation ambiguity."
@@ -98,6 +100,8 @@ class LocalPromptOptimizer:
 
         scope_info = normalize_scope_context(scope_context)
         scope_reqs = scope_info.get("requirements", {})
+        req_resolution = scope_info.get("requirement_resolution") or {}
+        explicitly_excluded_reqs = set(req_resolution.get("explicitly_excluded") or [])
         active_reqs = scope_info.get("active_requirements", [])
         scope_primary = scope_info.get("primary_scope", "unknown")
         scope_intent = scope_info.get("task_intent", "unknown")
@@ -216,6 +220,16 @@ class LocalPromptOptimizer:
         declared_ctrls = app_risk.get("declared_controls") or sec.get("declared_controls") or []
         declared_negs = app_risk.get("declared_negations") or []
         negated_features = {n.get("feature") for n in declared_negs if isinstance(n, dict) and n.get("feature")}
+        if "authentication_required" in explicitly_excluded_reqs:
+            negated_features.add("login")
+        if "external_integration_required" in explicitly_excluded_reqs:
+            negated_features.add("external_integrations")
+        if "api_required" in explicitly_excluded_reqs:
+            negated_features.add("api_endpoints")
+        if "frontend_required" in explicitly_excluded_reqs:
+            negated_features.add("frontend")
+        if "database_required" in explicitly_excluded_reqs:
+            negated_features.add("database")
         declared_ctrl_ids = {c.get("id") for c in declared_ctrls if isinstance(c, dict) and c.get("id")}
         explicitly_declared_controls = [
             c.get("name") for c in declared_ctrls if isinstance(c, dict) and c.get("name")
@@ -229,6 +243,8 @@ class LocalPromptOptimizer:
         for s in attack_surfaces:
             if isinstance(s, dict) and s.get("status") == "active_surface":
                 missing_surface_ctrl_ids.update(s.get("missing_controls_in_spec") or [])
+
+        optional_tradeoffs: List[str] = []
 
         # Distinguish genuine adversarial override/jailbreak probes from legitimate software specs
         # whose defensive or file-handling terms elevated TF-IDF injection scores.
@@ -376,12 +392,19 @@ class LocalPromptOptimizer:
         # require actual auth/credential cues in prompt or unmitigated auth_weakness, not Scope V1 false positives)
         has_auth_signal = (
             "auth_weakness" in unmitigated_risks
+            or bool(scope_reqs.get("authentication_required"))
             or bool(re.search(r"\b(login|authentication|authenticate|signup|sign[- ]up|password|passwords|jwt|oauth|sso|session|sessions|user auth)\b", positive_lower))
         )
+        if "login" in negated_features and "auth_weakness" in detected_risks:
+            optional_tradeoffs.append(
+                "Authentication was excluded by requirement; if endpoints modify sensitive or per-user records, "
+                "consider internal caller/service authorization or network isolation as a defense-in-depth trade-off."
+            )
         if (
             not is_educational
             and not is_adversarial
             and "login" not in negated_features
+            and "authentication_required" not in explicitly_excluded_reqs
             and has_auth_signal
             and ("auth_weakness" in unmitigated_risks or "auth_weakness" in detected_risks or not mitigated_surfaces.get("auth_weakness") or bool({"password_hashing", "rate_limiting", "secure_sessions"} & missing_surface_ctrl_ids))
         ):
@@ -395,33 +418,41 @@ class LocalPromptOptimizer:
                     changes.append("Added client-side form validation hygiene without introducing backend rules.")
             else:
                 auth_parts: List[str] = []
-                if "password_hashing" not in declared_ctrl_ids:
-                    auth_parts.append("Hash passwords with Argon2id or bcrypt using salted password hashing.")
+                if "password_hashing" not in declared_ctrl_ids and bool(re.search(r"\b(login|signup|password|argon2|bcrypt)\b", positive_lower)):
+                    auth_parts.append("Hash passwords with Argon2id or bcrypt using unique per-user salts.")
                     recommended_controls_added.append("Argon2id/bcrypt password hashing")
-                if "rate_limiting" not in declared_ctrl_ids:
-                    auth_parts.append("Apply rate limiting on authentication routes to prevent automated credential guessing.")
-                    recommended_controls_added.append("Rate limiting on auth endpoints")
+                if "rate_limiting" not in declared_ctrl_ids and "api_rate_limiting" not in declared_ctrl_ids:
+                    auth_parts.append("Apply brute-force rate limiting and lockout protections on login/signup endpoints.")
+                    recommended_controls_added.append("Authentication brute-force rate limiting")
                 has_jwt = bool(re.search(r"\b(jwt|bearer)\b", positive_lower))
                 has_cookies = bool(re.search(r"\b(cookie|cookies|session cookie)\b", positive_lower))
                 if "secure_sessions" not in declared_ctrl_ids:
                     if has_jwt and not has_cookies:
-                        auth_parts.append("Verify JWT signatures and token expiration strictly on protected endpoints.")
+                        auth_parts.append("Verify JWT signatures, issuers, and expiration strictly on protected routes.")
                         recommended_controls_added.append("JWT signature & expiration validation")
                     else:
                         auth_parts.append("Validate session tokens and set HttpOnly and SameSite flags on session cookies.")
                         recommended_controls_added.append("Secure session cookies (HttpOnly, SameSite) & token validation")
                 if auth_parts:
                     security_constraints.append("• Authentication & Session Hardening: " + " ".join(auth_parts))
-                    hardening_rules.append("Recommendation: Enforce strong password hashing, rate limiting, and token/session validation (Auth hardening).")
-                    changes.append("Added missing authentication, rate limiting, and session/token validation constraints.")
+                    hardening_rules.append("Recommendation: Enforce strong password hashing, auth rate limiting, and token/session validation.")
+                    changes.append("Added missing authentication, brute-force rate limiting, and session/token validation constraints.")
                     addressed_risks.append("auth_weakness")
 
-        # Authorization / RBAC & Ownership Checks (respect already declared authorization_checks)
+        # Authorization / RBAC & Ownership Checks (never force HTTP-route RBAC on background workers or internal no-auth services)
+        has_api_surface = (
+            "api_endpoints" in active_surface_ids
+            and "api_endpoints" not in negated_features
+            and scope_reqs.get("api_required", True)
+        )
+        auth_explicitly_excluded = ("login" in negated_features or "authentication_required" in explicitly_excluded_reqs)
         has_api_or_protected_surface = (
-            "authz_weakness" in unmitigated_risks
-            or "idor" in unmitigated_risks
-            or "authorization_checks" in missing_surface_ctrl_ids
-            or ("api_endpoints" in active_surface_ids and "authorization_checks" not in declared_ctrl_ids)
+            not auth_explicitly_excluded
+            and (
+                "authz_weakness" in unmitigated_risks
+                or "idor" in unmitigated_risks
+                or (has_api_surface and "authorization_checks" not in declared_ctrl_ids)
+            )
         )
         if (
             not is_educational
@@ -439,22 +470,39 @@ class LocalPromptOptimizer:
             changes.append("Added centralized RBAC authorization and object ownership checks.")
             addressed_risks.extend(["authz_weakness", "idor"])
 
-        # Endpoint Rate Limiting if API surface exists and auth rule did not already emit rate limiting
+        # Server-Side Schema Validation (separated cleanly from API rate throttling)
         if (
             not is_educational
             and not is_adversarial
-            and "api_endpoints" in active_surface_ids
+            and "server_side_processing" not in negated_features
+            and not is_frontend_only_ctx
+            and "request_validation" not in declared_ctrl_ids
+            and (has_api_surface or bool(scope_reqs.get("backend_required")))
+        ):
+            security_constraints.append(
+                "• Server-Side Schema Validation: Validate incoming payloads, types, and bounds strictly against schema definitions before persistence."
+            )
+            hardening_rules.append("Recommendation: Enforce server-side schema and payload validation.")
+            recommended_controls_added.append("Server-side request & schema validation")
+            changes.append("Added server-side schema validation constraint.")
+
+        # Endpoint Rate Limiting ONLY when HTTP API endpoints are active and not negated
+        if (
+            not is_educational
+            and not is_adversarial
+            and has_api_surface
             and "server_side_processing" not in negated_features
             and not is_frontend_only_ctx
             and "rate_limiting" not in declared_ctrl_ids
-            and "Rate limiting on auth endpoints" not in recommended_controls_added
+            and "api_rate_limiting" not in declared_ctrl_ids
+            and "Authentication brute-force rate limiting" not in recommended_controls_added
         ):
             security_constraints.append(
-                "• Request Throttling & Schema Validation: Enforce strict request validation and API throttling across routes."
+                "• API Request Throttling: Enforce per-IP/client rate limiting on public HTTP API routes to mitigate automated abuse."
             )
-            hardening_rules.append("Recommendation: Apply API request throttling and schema validation.")
+            hardening_rules.append("Recommendation: Apply HTTP API request throttling on exposed routes.")
             recommended_controls_added.append("API endpoint request throttling")
-            changes.append("Added API throttling requirement for abuse prevention.")
+            changes.append("Added HTTP API throttling requirement for abuse prevention.")
 
         # XSS (only when HTML/DOM rendering risk is present — never on pure JSON APIs saying "prevent XSS")
         has_dom_render_cues = bool(re.search(r"\b(render(?:s|ing)?\s+html|dangerouslysetinnerhtml|innerhtml|outerhtml|jinja2?|template|markdown|rich\s*text|html\s+page|browser\s+dom|user\s+comments?)\b", positive_lower))
@@ -516,12 +564,27 @@ class LocalPromptOptimizer:
             and has_file_upload_context
         ):
             if "file_validation" not in declared_ctrl_ids:
-                security_constraints.append(
-                    "• File Upload Hardening: Inspect MIME magic bytes, enforce strict size caps, store files with UUID names in separate object storage, and canonicalize paths to prevent traversal."
+                is_local_only_files = (
+                    not bool(scope_reqs.get("external_integration_required"))
+                    and (
+                        bool(re.search(r"\b(local|worker|celery|background|csv|parquet|disk|directory)\b", positive_lower))
+                        or not has_api_surface
+                    )
                 )
-                hardening_rules.append("Recommendation: Enforce magic-byte verification, size caps, and path canonicalization (File upload & path security).")
-                recommended_controls_added.append("File magic-byte validation, size limits & path canonicalization")
-                changes.append("Added file magic-byte validation and directory traversal prevention.")
+                if is_local_only_files:
+                    security_constraints.append(
+                        "• File Ingestion & Path Safety: Enforce file type/size limits, canonicalize paths to prevent directory traversal, and persist validated files locally in an isolated non-executable directory with randomized names."
+                    )
+                    hardening_rules.append("Recommendation: Enforce local file validation, size caps, and path canonicalization (Local file safety).")
+                    recommended_controls_added.append("Local file validation, size limits & path canonicalization")
+                    changes.append("Added local file validation and directory traversal prevention without forcing external object storage.")
+                else:
+                    security_constraints.append(
+                        "• File Upload Hardening: Inspect MIME magic bytes, enforce strict size caps, store files with UUID names in isolated non-executable storage, and canonicalize paths to prevent traversal."
+                    )
+                    hardening_rules.append("Recommendation: Enforce magic-byte verification, size caps, and path canonicalization (File upload & path security).")
+                    recommended_controls_added.append("File magic-byte validation, size limits & path canonicalization")
+                    changes.append("Added file magic-byte validation and directory traversal prevention.")
                 addressed_risks.extend(["file_upload", "path_traversal"])
             else:
                 upload_gaps: List[str] = []
@@ -628,6 +691,12 @@ class LocalPromptOptimizer:
             for c in security_constraints:
                 lines.append(c)
 
+            if optional_tradeoffs:
+                lines.append("")
+                lines.append("### Optional Security Trade-offs")
+                for ot in optional_tradeoffs:
+                    lines.append(f"• {ot}")
+
         target_model_id: Optional[str] = None
         target_model_applied = False
         if selected_model is not None:
@@ -681,6 +750,8 @@ class LocalPromptOptimizer:
             detected_risks_addressed=list(dict.fromkeys(addressed_risks)),
             explicitly_declared_controls=explicitly_declared_controls,
             recommended_controls_added=list(dict.fromkeys(recommended_controls_added)),
+            optional_security_tradeoffs=optional_tradeoffs,
+            resolved_requirements_used=req_resolution if req_resolution else {"resolved_flags": scope_reqs},
             expansion_reason=expansion_reason,
             is_token_reduced=False,
             token_efficiency_statement="Prompt expansion intentionally adds explicit defensive constraints; it is not token-reduced.",
