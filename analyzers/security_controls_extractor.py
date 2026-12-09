@@ -21,15 +21,26 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "description": "Cryptographically secure password hashing (Argon2id, bcrypt, PBKDF2, scrypt)."
     },
     {
-        "id": "input_validation",
-        "name": "Client-Side Input & Password Validation",
+        "id": "request_validation",
+        "name": "Server-Side Request & Schema Validation",
         "category": "Input Validation",
         "associated_risks": [],
         "regex": re.compile(
-            r"\b(input validation|password validation|password complexity|password policy|validate (?:passwords?|emails?|inputs?|fields?|schemas?)|validat(?:es|ing) (?:passwords?|emails?|email and password|inputs?|fields?|schemas?)|email and password validation|strict (?:input|schema|request) validation)\b",
+            r"\b(request\s+validation|schema\s+validation|payload\s+validation|pydantic|zod\b|joi\b|marshmallow|strict\s+(?:input|schema|request)\s+validation|validate\s+(?:request\s+)?(?:payloads?|body|query\s+params?|rows?|csv\s+rows?)|input\s+validation\s+(?:and|with|,)\s+pagination)\b",
             re.IGNORECASE
         ),
-        "description": "Validation of field formats and password complexity rules; does not replace cryptographic password hashing or session management."
+        "description": "Server-side schema and payload validation at API or worker ingestion boundaries; distinct from client-side UI checks and password policies."
+    },
+    {
+        "id": "input_validation",
+        "name": "Client-Side Form & Password Validation",
+        "category": "Input Validation",
+        "associated_risks": [],
+        "regex": re.compile(
+            r"\b(password validation|password complexity|password policy|client[- ]side(?:\s+form)?\s+validation|validate (?:passwords?|emails?|email and password)|email and password validation|(?<!strict )input validation(?!\s+(?:and|with|,)\s+pagination))\b",
+            re.IGNORECASE
+        ),
+        "description": "Validation of UI field formats and password rules; distinct from server-side schema validation and does not replace cryptographic password hashing."
     },
     {
         "id": "preserved_authentication",
@@ -59,10 +70,21 @@ CONTROL_PATTERNS: List[Dict[str, Any]] = [
         "category": "Abuse Prevention",
         "associated_risks": ["auth_weakness", "model_extraction"],
         "regex": re.compile(
-            r"\b(rate[- ]limit(?:ing)?|throttl(?:ing|e)|request throttling|account lockout|brute[- ]force protection)\b",
+            r"\b(account lockout|brute[- ]force protection|(?:login|auth(?:entication)?|credential)\s+(?:rate[- ]limit(?:ing)?|throttl(?:ing|e))|(?:login|auth(?:entication)?|signup|sign[- ]in|password|token)\b[\s\S]{0,160}\b(?:rate[- ]limit(?:ing)?|request throttling)|(?:rate[- ]limit(?:ing)?|request throttling)\b(?=[\s\S]{0,160}\b(?:login|auth(?:entication)?|signup|sign[- ]in|password|token)\b))\b",
             re.IGNORECASE
         ),
-        "description": "Request throttling or lockout mechanisms to prevent brute-forcing and systematic scraping."
+        "description": "Credential throttling or lockout mechanisms specifically defending authentication endpoints against brute-force guessing."
+    },
+    {
+        "id": "api_rate_limiting",
+        "name": "API Request Throttling & Abuse Protection",
+        "category": "Abuse Prevention",
+        "associated_risks": ["model_extraction"],
+        "regex": re.compile(
+            r"\b(api\s+rate[- ]limit(?:ing)?|endpoint\s+throttl(?:ing|e)|rate[- ]limit(?:ing)?|throttl(?:ing|e)|request throttling)\b",
+            re.IGNORECASE
+        ),
+        "description": "HTTP API request rate limits and quota enforcement to mitigate scraping, DoS, and automated abuse."
     },
     {
         "id": "secure_sessions",
@@ -210,8 +232,20 @@ NEGATION_TARGETS: List[Dict[str, Any]] = [
     {
         "feature": "server_side_processing",
         "associated_risks": ["command_injection", "ssrf", "csrf", "sensitive_data"],
-        "regex": re.compile(r"\b(server[- ]side(?: processing)?|backend|dynamic server|api processing|apis?)\b", re.IGNORECASE),
+        "regex": re.compile(r"\b(server[- ]side(?: processing)?|backend|dynamic server|api processing)\b", re.IGNORECASE),
         "description": "Server-side computation or backend processing is explicitly negated."
+    },
+    {
+        "feature": "api_endpoints",
+        "associated_risks": ["csrf", "idor"],
+        "regex": re.compile(r"\b((?:http\s+)?api\s+endpoints?|rest\s*apis?|public\s+apis?|http\s+routes?|apis?)\b", re.IGNORECASE),
+        "description": "HTTP/REST API endpoints are explicitly excluded (background workers or internal services remain server-side)."
+    },
+    {
+        "feature": "frontend",
+        "associated_risks": ["xss"],
+        "regex": re.compile(r"\b(frontend(?:\s+ui)?|web\s+ui|browser\s+ui|user\s+interface)\b", re.IGNORECASE),
+        "description": "Frontend or browser UI is explicitly excluded."
     },
     {
         "feature": "external_integrations",
@@ -461,14 +495,15 @@ ATTACK_SURFACE_DEFINITIONS: List[Dict[str, Any]] = [
         "id": "api_endpoints",
         "name": "API & Network Service Endpoints",
         "category": "Network Interface",
-        "negation_feature": "server_side_processing",
+        "negation_feature": "api_endpoints",
+        "negation_features": ["api_endpoints", "server_side_processing"],
         "regex": re.compile(
             r"\b(api\b|apis\b|rest\s*api|endpoint|endpoints|route|routes|controller|controllers|fastapi|express|graphql|http\s*(?:get|post|put|delete|patch)|request\s*(?:body|param))\b",
             re.IGNORECASE
         ),
         "description": "Exposed HTTP/gRPC/GraphQL endpoints accepting structured client requests.",
         "potential_risks": ["csrf", "idor", "authz_weakness"],
-        "relevant_controls": ["authorization_checks", "rate_limiting", "anti_csrf"]
+        "relevant_controls": ["authorization_checks", "api_rate_limiting", "request_validation", "anti_csrf"]
     },
     {
         "id": "token_cookie_session",
@@ -547,7 +582,8 @@ def extract_attack_surfaces(
         match = surface["regex"].search(prompt)
         if match:
             neg_feat = surface.get("negation_feature")
-            is_negated = bool(neg_feat and neg_feat in negated_features)
+            neg_feats = surface.get("negation_features") or ([neg_feat] if neg_feat else [])
+            is_negated = any(nf in negated_features for nf in neg_feats)
 
             relevant_controls = list(surface.get("relevant_controls", []))
             if surface["id"] in {"api_endpoints", "token_cookie_session"} and "anti_csrf" in relevant_controls:
@@ -557,15 +593,17 @@ def extract_attack_surfaces(
                 if uses_stateless_bearer and not uses_cookies and not has_explicit_csrf:
                     relevant_controls = [c for c in relevant_controls if c != "anti_csrf"]
 
-            # Match declared controls applicable to this surface
-            controls_present = [
-                cid for cid in relevant_controls
-                if cid in present_ctrl_ids
-            ]
-            controls_missing = [
-                cid for cid in relevant_controls
-                if cid not in present_ctrl_ids
-            ]
+            def _ctrl_satisfied(cid: str) -> bool:
+                if cid in present_ctrl_ids:
+                    return True
+                if cid == "api_rate_limiting" and "rate_limiting" in present_ctrl_ids:
+                    return True
+                if cid == "rate_limiting" and "api_rate_limiting" in present_ctrl_ids:
+                    return True
+                return False
+
+            controls_present = [cid for cid in relevant_controls if _ctrl_satisfied(cid)]
+            controls_missing = [cid for cid in relevant_controls if not _ctrl_satisfied(cid)]
 
             attack_surfaces.append({
                 "id": surface["id"],
