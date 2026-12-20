@@ -308,6 +308,90 @@ def test_ci_validator_enforces_min_rows_removes_stale_files_and_guards_purpose(t
         stage_and_integrate_dataset(csv_path, target_model="prompt_injection_technical_benchmark")
 
 
+def test_ci_validator_approval_gates_optional_scope_and_contrast_pairs(tmp_path):
+    import pandas as pd
+
+    csv_path = tmp_path / "scope_contrast_gate_test.csv"
+    pd.DataFrame([
+        {
+            "id": "S1", "prompt": "Build a Python FastAPI API with local JWT login and PostgreSQL storage. No frontend.",
+            "primary_scope": "backend", "authentication_required": "1", "external_integration_required": "0",
+            "frontend_required": "0", "backend_required": "1", "database_required": "1", "api_required": "1",
+            "design_emphasis": "low", "complexity": "medium", "task_intent": "create",
+            "contrast_group": "auth_only", "scenario_family": "pair_be_001",
+            "source": "human_curated", "review_status": "human_reviewed",
+        },
+        {
+            "id": "S2", "prompt": "Build a Python FastAPI API with external OAuth SSO provider and Stripe billing. No frontend.",
+            "primary_scope": "backend", "authentication_required": "1", "external_integration_required": "1",
+            "frontend_required": "0", "backend_required": "1", "database_required": "0", "api_required": "1",
+            "design_emphasis": "low", "complexity": "medium", "task_intent": "create",
+            "contrast_group": "auth_external", "scenario_family": "pair_be_001",
+            "source": "human_curated", "review_status": "human_reviewed",
+        },
+        {
+            "id": "S3", "prompt": "Invalid optional fractional frontend requirement row for strict gate check.",
+            "primary_scope": "backend", "authentication_required": "0", "external_integration_required": "0",
+            "frontend_required": "0.5", "backend_required": "1", "database_required": "0", "api_required": "0",
+            "design_emphasis": "low", "complexity": "low", "task_intent": "create",
+            "contrast_group": "neither", "scenario_family": "standalone_001",
+            "source": "human_curated", "review_status": "human_reviewed",
+        },
+        {
+            "id": "S4", "prompt": "Invalid optional design emphasis categorical value check row.",
+            "primary_scope": "frontend", "authentication_required": "0", "external_integration_required": "0",
+            "frontend_required": "1", "backend_required": "0", "database_required": "0", "api_required": "0",
+            "design_emphasis": "ultra", "complexity": "low", "task_intent": "create",
+            "contrast_group": "neither", "scenario_family": "standalone_002",
+            "source": "human_curated", "review_status": "human_reviewed",
+        },
+    ]).to_csv(csv_path, index=False)
+
+    incomplete_ref = (pd.Series([], dtype=str), pd.Series([], dtype=str), {
+        "train_reference_count": 0, "test_reference_count": 0,
+        "loaded_sources": [], "missing_sources": ["data/splits/test.csv"], "reference_coverage_complete": False,
+    })
+    out_incomplete = tmp_path / "out_incomplete"
+    with patch("scripts.data_validation.validate_incoming_data.load_reference_datasets_with_status", return_value=incomplete_ref), \
+         patch("scripts.data_validation.validate_incoming_data.load_independent_evaluation_prompts", return_value=pd.Series([], dtype=str)):
+        res_inc = validate_incoming_dataset(
+            csv_path=csv_path,
+            target_model="scope_auth_external_contrast",
+            expected_min_rows=2,
+            output_base_dir=out_incomplete,
+        )
+
+    assert res_inc["structural_status"] == "STRUCTURAL_VALIDATION_PASSED"
+    assert res_inc["rejection_breakdown"].get("INVALID_FRACTIONAL_BINARY") == 1
+    assert res_inc["rejection_breakdown"].get("INVALID_OPTIONAL_LABEL_VALUE") == 1
+    assert res_inc["in_batch_similarity_audit"]["contrastive_pairs_preserved"] == 1
+    assert res_inc["approval_gate"]["approval_status"] == "BLOCKED_INCOMPLETE_REFERENCES"
+    assert res_inc["approval_gate"]["approved_for_training"] is False
+
+    # Training integration must block structurally valid but unapproved accepted CSV
+    accepted_unapproved = out_incomplete / "data" / "clean" / "validated_incoming" / "scope_contrast_gate_test_accepted.csv"
+    with pytest.raises(ValueError, match="APPROVAL GATE BLOCK"):
+        stage_and_integrate_dataset(accepted_unapproved, target_model="implementation_scope")
+
+    # Complete references + clean human-reviewed contrastive pair -> APPROVED_FOR_TRAINING
+    complete_ref = (pd.Series([], dtype=str), pd.Series([], dtype=str), {
+        "train_reference_count": 0, "test_reference_count": 0,
+        "loaded_sources": ["mock_ok.csv"], "missing_sources": [], "reference_coverage_complete": True,
+    })
+    out_ok = tmp_path / "out_ok"
+    with patch("scripts.data_validation.validate_incoming_data.load_reference_datasets_with_status", return_value=complete_ref), \
+         patch("scripts.data_validation.validate_incoming_data.load_independent_evaluation_prompts", return_value=pd.Series([], dtype=str)):
+        res_ok = validate_incoming_dataset(
+            csv_path=csv_path,
+            target_model="scope_auth_external_contrast",
+            expected_min_rows=2,
+            output_base_dir=out_ok,
+        )
+    assert res_ok["approval_gate"]["approval_status"] == "APPROVED_FOR_TRAINING"
+    assert res_ok["approval_gate"]["approved_for_training"] is True
+    assert res_ok["approval_gate"]["incomplete_reference_coverage"] is False
+
+
 # ---------------------------------------------------------------------------
 # Live Serialized Artifact Integration Tests
 # ---------------------------------------------------------------------------
