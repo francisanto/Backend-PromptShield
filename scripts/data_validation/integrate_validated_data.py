@@ -34,6 +34,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from scripts.data_validation.validate_incoming_data import (
     MODEL_SCHEMAS,
+    assert_no_independent_benchmark_leakage,
     load_reference_datasets,
     sha256_file,
 )
@@ -152,7 +153,20 @@ def stage_and_integrate_dataset(
     if not accepted_csv_path.exists():
         raise FileNotFoundError(f"Accepted CSV not found: {accepted_csv_path}")
 
+    if MODEL_SCHEMAS.get(target_model, {}).get("dataset_purpose") == "independent_evaluation":
+        raise ValueError(
+            f"[SAFETY BLOCK] Target model '{target_model}' is an independent evaluation benchmark "
+            "and cannot be integrated into any training pool."
+        )
+
     accepted_df = pd.read_csv(accepted_csv_path)
+    if "_provenance_dataset_purpose" in accepted_df.columns:
+        purposes = set(accepted_df["_provenance_dataset_purpose"].dropna().astype(str).str.strip())
+        if "independent_evaluation" in purposes:
+            raise ValueError(
+                f"[SAFETY BLOCK] Accepted dataset '{accepted_csv_path.name}' is marked "
+                "'independent_evaluation' and cannot enter training pipelines."
+            )
     total_accepted_input = len(accepted_df)
     excluded_row_ids: List[int] = []
     if exclude_review_csv is not None:
@@ -166,11 +180,13 @@ def stage_and_integrate_dataset(
         print("Zero records to integrate. Exiting.")
         return {"status": "empty_input"}
 
+    prompt_col = "enhanced_prompt" if "enhanced_prompt" in accepted_df.columns else "prompt"
+    assert_no_independent_benchmark_leakage(accepted_df[prompt_col], repo_root=REPO_ROOT)
+
     # Final zero-leakage sanity assertion against frozen test split
     ref_train_prompts, ref_test_prompts = load_reference_datasets(target_model)
     test_set_exact = set(ref_test_prompts.str.strip().str.lower())
 
-    prompt_col = "enhanced_prompt" if "enhanced_prompt" in accepted_df.columns else "prompt"
     incoming_prompts = set(accepted_df[prompt_col].astype(str).str.strip().str.lower())
 
     leakage_overlap = incoming_prompts.intersection(test_set_exact)
