@@ -1,0 +1,10 @@
+{
+  "total_rejected": 38,
+  "classification_counts": {
+    "explicit_auth_or_external_exclusion + legitimate_contrastive_requirements": 38
+  },
+  "unique_families": 19,
+  "padding_affected_count": 38,
+  "impossible_stack_count": 2,
+  "genuine_contradictions": 0
+}
