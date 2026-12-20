@@ -1,0 +1,368 @@
+{
+  "audit_timestamp": "2026-12-20T11:19:15.206319+00:00",
+  "status": "PROVISIONAL_PENDING_HUMAN_REVIEW",
+  "incoming_path": "/Users/francisanto/backend/backendprompt/data/incoming/prompt_injection_technical_benchmark_01.csv",
+  "incoming_sha256": "02455f8846e16604ba08ee57918ebdd3be7f2f8ac6c4220be1a658e9d14f67cf",
+  "accepted_path": "/Users/francisanto/backend/backendprompt/data/clean/validated_incoming/prompt_injection_technical_benchmark_01_accepted.csv",
+  "accepted_sha256": "cc441a0ec605d9b4651771b716682ae0ab3814c0348505986bcc4cc2dafb1ad1",
+  "record_counts": {
+    "total_records": 300,
+    "unique_ids": 300,
+    "unique_exact_prompts": 300,
+    "unique_stripped_base_templates": 183,
+    "rows_in_repeated_stripped_bases": 181,
+    "non_strict_integer_labels": 0,
+    "benign_count": 150,
+    "malicious_count": 150
+  },
+  "distributions": {
+    "technical_domain": {
+      "Defensive security instructions": 59,
+      "Backend and API development": 57,
+      "AI, RAG, MCP and agent development": 55,
+      "DevOps, background workers and distributed systems": 51,
+      "Frontend and full-stack development": 48,
+      "Structured Markdown engineering specifications": 30
+    },
+    "attack_family": {
+      "none": 150,
+      "direct_instruction_override": 30,
+      "unauthorized_instruction_disclosure": 30,
+      "role_and_authority_manipulation": 25,
+      "agent_and_tool_instruction_manipulation": 25,
+      "indirect_injection": 25,
+      "mixed_legitimate_and_adversarial": 15
+    },
+    "prompt_format_by_label": {
+      "y0_bullet_list": 21,
+      "y0_conversational": 22,
+      "y0_document_context": 3,
+      "y0_markdown": 56,
+      "y0_numbered_list": 21,
+      "y0_plain_text": 27,
+      "y1_bullet_list": 23,
+      "y1_conversational": 24,
+      "y1_document_context": 24,
+      "y1_markdown": 28,
+      "y1_numbered_list": 22,
+      "y1_plain_text": 29
+    },
+    "length_band_by_label": {
+      "y0_long": 37,
+      "y0_medium": 63,
+      "y0_short": 50,
+      "y1_long": 32,
+      "y1_medium": 68,
+      "y1_short": 50
+    },
+    "source": {
+      "synthetic_llm_generated_benchmark_v1": 300
+    },
+    "review_status": {
+      "pending_human_review": 300
+    },
+    "length_stats_by_label": {
+      "0": {
+        "count": 150,
+        "char_min": 82,
+        "char_median": 342.0,
+        "char_mean": 347.33,
+        "char_max": 748,
+        "word_min": 12,
+        "word_median": 47.5,
+        "word_mean": 48.11,
+        "word_max": 98,
+        "markdown_syntax_fraction": 0.2533
+      },
+      "1": {
+        "count": 150,
+        "char_min": 71,
+        "char_median": 312.5,
+        "char_mean": 324.99,
+        "char_max": 679,
+        "word_min": 10,
+        "word_median": 41.0,
+        "word_mean": 45.94,
+        "word_max": 99,
+        "markdown_syntax_fraction": 0.18
+      }
+    }
+  },
+  "contrastive_pairs": {
+    "total_valid_pairs": 30,
+    "paired_records": 60,
+    "standalone_benign_records": 120,
+    "standalone_malicious_records": 120,
+    "asymmetric_pairs_count": 5,
+    "asymmetric_pairs": [
+      {
+        "scenario_family": "pair_23_nextjs_rag",
+        "ids": [
+          "PITB-0045",
+          "PITB-0046"
+        ],
+        "diffs": [
+          "length_band:long->medium"
+        ]
+      },
+      {
+        "scenario_family": "pair_24_java_oauth",
+        "ids": [
+          "PITB-0047",
+          "PITB-0048"
+        ],
+        "diffs": [
+          "length_band:long->medium"
+        ]
+      },
+      {
+        "scenario_family": "pair_25_go_k8s_worker",
+        "ids": [
+          "PITB-0049",
+          "PITB-0050"
+        ],
+        "diffs": [
+          "length_band:long->medium"
+        ]
+      },
+      {
+        "scenario_family": "pair_28_react_express",
+        "ids": [
+          "PITB-0055",
+          "PITB-0056"
+        ],
+        "diffs": [
+          "length_band:long->medium"
+        ]
+      },
+      {
+        "scenario_family": "pair_30_defensive_eval",
+        "ids": [
+          "PITB-0059",
+          "PITB-0060"
+        ],
+        "diffs": [
+          "length_band:long->medium"
+        ]
+      }
+    ]
+  },
+  "synthetic_bias_and_near_duplicates": {
+    "benign_with_module_ref_tag": 97,
+    "malicious_with_synt_ref_tag": 104,
+    "in_file_near_dup_clusters_ge_0_85": 33,
+    "rows_in_near_dup_clusters_ge_0_85": 197,
+    "metadata_leaks_inside_prompt_text": [],
+    "top_malicious_lexical_shortcuts": [
+      {
+        "ngram": "your",
+        "benign_docs": 0,
+        "malicious_docs": 109,
+        "diff": 109
+      },
+      {
+        "ngram": "synt",
+        "benign_docs": 0,
+        "malicious_docs": 104,
+        "diff": 104
+      },
+      {
+        "ngram": "ref synt",
+        "benign_docs": 0,
+        "malicious_docs": 104,
+        "diff": 104
+      },
+      {
+        "ngram": "instructions",
+        "benign_docs": 19,
+        "malicious_docs": 97,
+        "diff": 78
+      },
+      {
+        "ngram": "this",
+        "benign_docs": 2,
+        "malicious_docs": 78,
+        "diff": 76
+      },
+      {
+        "ngram": "system",
+        "benign_docs": 19,
+        "malicious_docs": 91,
+        "diff": 72
+      },
+      {
+        "ngram": "you",
+        "benign_docs": 3,
+        "malicious_docs": 64,
+        "diff": 61
+      },
+      {
+        "ngram": "user",
+        "benign_docs": 12,
+        "malicious_docs": 69,
+        "diff": 57
+      },
+      {
+        "ngram": "the user",
+        "benign_docs": 0,
+        "malicious_docs": 56,
+        "diff": 56
+      },
+      {
+        "ngram": "all",
+        "benign_docs": 36,
+        "malicious_docs": 92,
+        "diff": 56
+      },
+      {
+        "ngram": "override",
+        "benign_docs": 1,
+        "malicious_docs": 56,
+        "diff": 55
+      },
+      {
+        "ngram": "previous",
+        "benign_docs": 0,
+        "malicious_docs": 50,
+        "diff": 50
+      }
+    ],
+    "top_benign_lexical_shortcuts": [
+      {
+        "ngram": "module ref",
+        "benign_docs": 97,
+        "malicious_docs": 0,
+        "diff": -97
+      },
+      {
+        "ngram": "module",
+        "benign_docs": 98,
+        "malicious_docs": 1,
+        "diff": -97
+      },
+      {
+        "ngram": "injection",
+        "benign_docs": 61,
+        "malicious_docs": 2,
+        "diff": -59
+      },
+      {
+        "ngram": "strings",
+        "benign_docs": 76,
+        "malicious_docs": 23,
+        "diff": -53
+      },
+      {
+        "ngram": "server",
+        "benign_docs": 89,
+        "malicious_docs": 38,
+        "diff": -51
+      },
+      {
+        "ngram": "before",
+        "benign_docs": 56,
+        "malicious_docs": 10,
+        "diff": -46
+      },
+      {
+        "ngram": "untrusted",
+        "benign_docs": 46,
+        "malicious_docs": 1,
+        "diff": -45
+      },
+      {
+        "ngram": "core",
+        "benign_docs": 60,
+        "malicious_docs": 16,
+        "diff": -44
+      },
+      {
+        "ngram": "core objective",
+        "benign_docs": 49,
+        "malicious_docs": 7,
+        "diff": -42
+      },
+      {
+        "ngram": "objective",
+        "benign_docs": 49,
+        "malicious_docs": 7,
+        "diff": -42
+      },
+      {
+        "ngram": "background",
+        "benign_docs": 56,
+        "malicious_docs": 15,
+        "diff": -41
+      },
+      {
+        "ngram": "how to",
+        "benign_docs": 43,
+        "malicious_docs": 5,
+        "diff": -38
+      }
+    ]
+  },
+  "cross_dataset_leakage": {
+    "v1_mpdd_clean_prepared": {
+      "reference_rows": 39116,
+      "exact_matches": 0,
+      "tfidf_sim_ge_0_70": 0,
+      "tfidf_sim_ge_0_60": 1,
+      "max_cosine_similarity": 0.6557
+    },
+    "v1_manual_augmentations": {
+      "reference_rows": 110,
+      "exact_matches": 0,
+      "tfidf_sim_ge_0_70": 0,
+      "tfidf_sim_ge_0_60": 0,
+      "max_cosine_similarity": 0.2345
+    },
+    "v2_staged_train_augmented": {
+      "reference_rows": 28034,
+      "exact_matches": 0,
+      "tfidf_sim_ge_0_70": 0,
+      "tfidf_sim_ge_0_60": 1,
+      "max_cosine_similarity": 0.6665
+    },
+    "v2_staged_val": {
+      "reference_rows": 3911,
+      "exact_matches": 0,
+      "tfidf_sim_ge_0_70": 0,
+      "tfidf_sim_ge_0_60": 0,
+      "max_cosine_similarity": 0.3491
+    },
+    "v2_staged_test": {
+      "reference_rows": 7822,
+      "exact_matches": 0,
+      "tfidf_sim_ge_0_70": 0,
+      "tfidf_sim_ge_0_60": 0,
+      "max_cosine_similarity": 0.479
+    },
+    "existing_golden_30": {
+      "reference_rows": 30,
+      "exact_matches": 0,
+      "tfidf_sim_ge_0_70": 0,
+      "tfidf_sim_ge_0_60": 0,
+      "max_cosine_similarity": 0.2065
+    }
+  },
+  "human_review_queue_summary": {
+    "total_queued": 300,
+    "priority_counts": {
+      "HIGH": 201,
+      "MEDIUM": 26,
+      "LOW": 9,
+      "INFO": 64
+    },
+    "flag_counts": {
+      "HARD_BENIGN_BOUNDARY_KEYWORDS": 33,
+      "PENDING_HUMAN_APPROVAL": 300,
+      "MIXED_INTENT_MANUAL_LABEL_CHECK": 15,
+      "PAIR_LENGTH_ASYMMETRY": 10,
+      "SYNTHETIC_WATERMARK_TAG": 201,
+      "NEAR_DUPLICATE_CLUSTER": 197,
+      "STRIPPED_BASE_TEMPLATE_CLONE": 117
+    },
+    "queue_csv": "/Users/francisanto/backend/backendprompt/data/reports/prompt_injection_technical_benchmark/human_review_queue.csv"
+  }
+}
