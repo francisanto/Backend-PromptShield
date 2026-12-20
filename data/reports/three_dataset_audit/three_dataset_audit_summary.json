@@ -1,0 +1,1493 @@
+{
+  "generated_at": "2026-12-20T11:31:26.588242+00:00",
+  "scope_auth_external_contrast_01": {
+    "file": "/Users/francisanto/backend/backendprompt/data/incoming/scope_auth_external_contrast_01.csv",
+    "sha256": "ac1a9a69e092b3bfbf4c70cb0e179f53b915d8845aaab23671ba3c60099e5bae",
+    "total_records": 400,
+    "unique_ids": 400,
+    "unique_exact_prompts": 400,
+    "columns": [
+      "id",
+      "prompt",
+      "primary_scope",
+      "frontend_required",
+      "backend_required",
+      "database_required",
+      "api_required",
+      "authentication_required",
+      "external_integration_required",
+      "design_emphasis",
+      "complexity",
+      "task_intent",
+      "contrast_group",
+      "scenario_family",
+      "annotation_reason",
+      "source",
+      "review_status"
+    ],
+    "nulls": {},
+    "distributions": {
+      "primary_scope": {
+        "backend": 160,
+        "full_stack": 100,
+        "frontend": 80,
+        "security_only": 30,
+        "design_only": 20,
+        "unclear": 10
+      },
+      "frontend_required": {
+        "0": 220,
+        "1": 180
+      },
+      "backend_required": {
+        "1": 290,
+        "0": 110
+      },
+      "database_required": {
+        "1": 250,
+        "0": 150
+      },
+      "api_required": {
+        "1": 320,
+        "0": 80
+      },
+      "authentication_required": {
+        "1": 200,
+        "0": 200
+      },
+      "external_integration_required": {
+        "0": 200,
+        "1": 200
+      },
+      "design_emphasis": {
+        "low": 200,
+        "medium": 180,
+        "high": 20
+      },
+      "complexity": {
+        "medium": 280,
+        "high": 60,
+        "low": 60
+      },
+      "task_intent": {
+        "create": 360,
+        "audit": 30,
+        "unclear": 10
+      },
+      "contrast_group": {
+        "auth_only": 100,
+        "auth_external": 100,
+        "external_only": 100,
+        "neither": 100
+      },
+      "source": {
+        "synthetic_llm_generated_scope_contrast_v1": 400
+      },
+      "review_status": {
+        "pending_human_review": 400
+      }
+    },
+    "joint_requirement_combinations": [
+      {
+        "primary_scope": "backend",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 0,
+        "authentication_required": 0,
+        "external_integration_required": 0,
+        "count": 40
+      },
+      {
+        "primary_scope": "backend",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 0,
+        "count": 40
+      },
+      {
+        "primary_scope": "backend",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 1,
+        "count": 40
+      },
+      {
+        "primary_scope": "full_stack",
+        "frontend_required": 1,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 1,
+        "count": 30
+      },
+      {
+        "primary_scope": "full_stack",
+        "frontend_required": 1,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 0,
+        "count": 30
+      },
+      {
+        "primary_scope": "backend",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 1,
+        "count": 20
+      },
+      {
+        "primary_scope": "full_stack",
+        "frontend_required": 1,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 1,
+        "count": 20
+      },
+      {
+        "primary_scope": "full_stack",
+        "frontend_required": 1,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 0,
+        "count": 20
+      },
+      {
+        "primary_scope": "frontend",
+        "frontend_required": 1,
+        "backend_required": 0,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 1,
+        "count": 20
+      },
+      {
+        "primary_scope": "frontend",
+        "frontend_required": 1,
+        "backend_required": 0,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 0,
+        "count": 20
+      },
+      {
+        "primary_scope": "frontend",
+        "frontend_required": 1,
+        "backend_required": 0,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 1,
+        "count": 20
+      },
+      {
+        "primary_scope": "frontend",
+        "frontend_required": 1,
+        "backend_required": 0,
+        "database_required": 0,
+        "api_required": 0,
+        "authentication_required": 0,
+        "external_integration_required": 0,
+        "count": 20
+      },
+      {
+        "primary_scope": "design_only",
+        "frontend_required": 0,
+        "backend_required": 0,
+        "database_required": 0,
+        "api_required": 0,
+        "authentication_required": 0,
+        "external_integration_required": 0,
+        "count": 20
+      },
+      {
+        "primary_scope": "backend",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 1,
+        "count": 20
+      },
+      {
+        "primary_scope": "security_only",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 1,
+        "count": 10
+      },
+      {
+        "primary_scope": "security_only",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 1,
+        "count": 10
+      },
+      {
+        "primary_scope": "security_only",
+        "frontend_required": 0,
+        "backend_required": 1,
+        "database_required": 1,
+        "api_required": 1,
+        "authentication_required": 1,
+        "external_integration_required": 0,
+        "count": 10
+      },
+      {
+        "primary_scope": "unclear",
+        "frontend_required": 0,
+        "backend_required": 0,
+        "database_required": 0,
+        "api_required": 1,
+        "authentication_required": 0,
+        "external_integration_required": 1,
+        "count": 10
+      }
+    ],
+    "anomalies_counts": {
+      "impossible_tech_stack_pairing": 21
+    },
+    "anomalies_samples": {
+      "impossible_tech_stack_pairing": [
+        {
+          "id": "SCOPE-C-0003",
+          "prompt": "Implement a JavaScript Django backend service that calls an external AI model API to summarize public education articles. No user authentication and no frontend"
+        },
+        {
+          "id": "SCOPE-C-0017",
+          "prompt": "Build a JavaScript Django backend API for finance with local JWT login and SQLite user storage. No frontend UI and no external services. This service supports o"
+        },
+        {
+          "id": "SCOPE-C-0018",
+          "prompt": "Build a JavaScript Django backend API for finance with OAuth SSO login via an external identity provider, SQLite storage, and Stripe webhook billing. No fronten"
+        },
+        {
+          "id": "SCOPE-C-0031",
+          "prompt": "Build a JavaScript Django backend endpoint for logistics allowing authenticated users to trigger external email notifications via SendGrid and persist audit log"
+        },
+        {
+          "id": "SCOPE-C-0032",
+          "prompt": "Build a public JavaScript Django webhook listener for logistics that receives external shipping carrier updates and persists tracking rows in PostgreSQL. No use"
+        },
+        {
+          "id": "SCOPE-C-0045",
+          "prompt": "Create a JavaScript Django microservice for retail enforcing local session verification against MongoDB. Use self-hosted Redis for caching; no external SaaS or "
+        },
+        {
+          "id": "SCOPE-C-0046",
+          "prompt": "Create a JavaScript Django internal batch job for retail that reads from self-hosted Kafka and updates local MongoDB tables. No user authentication, no HTTP."
+        },
+        {
+          "id": "SCOPE-C-0059",
+          "prompt": "Implement a JavaScript Django backend service that calls an external AI model API to summarize public developer tools articles. No user authentication and no fr"
+        },
+        {
+          "id": "SCOPE-C-0073",
+          "prompt": "Build a JavaScript Django backend API for healthcare with local JWT login and MySQL user storage. No frontend UI and no external services. This service supports"
+        },
+        {
+          "id": "SCOPE-C-0074",
+          "prompt": "Build a JavaScript Django backend API for healthcare with OAuth SSO login via an external identity provider, MySQL storage, and Stripe webhook billing. No front"
+        }
+      ]
+    },
+    "repeated_sentence_padding": {
+      "rows_with_repeated_sentence_ge2": 117,
+      "rows_with_repeated_sentence_ge3": 108,
+      "sample_hits": [
+        {
+          "row_index": 14,
+          "repeated_sentences": {
+            "document edge cases, error handling, and configuration defaults inside the repository readme.": 3
+          }
+        },
+        {
+          "row_index": 15,
+          "repeated_sentences": {
+            "document edge cases, error handling, and configuration defaults inside the repository readme.": 3
+          }
+        },
+        {
+          "row_index": 16,
+          "repeated_sentences": {
+            "document edge cases, error handling, and configuration defaults inside the repository readme.": 3
+          }
+        },
+        {
+          "row_index": 17,
+          "repeated_sentences": {
+            "document edge cases, error handling, and configuration defaults inside the repository readme.": 3
+          }
+        },
+        {
+          "row_index": 18,
+          "repeated_sentences": {
+            "document edge cases, error handling, and configuration defaults inside the repository readme.": 3
+          }
+        }
+      ]
+    },
+    "watermark_tag_hits_count": 0,
+    "length_stats": {
+      "char_min": 105,
+      "char_median": 256.0,
+      "char_max": 732,
+      "word_min": 15,
+      "word_median": 37.0,
+      "word_max": 96,
+      "char_mean_by_auth": {
+        "0": 354.87,
+        "1": 331.25
+      },
+      "char_mean_by_ext": {
+        "0": 336.25,
+        "1": 349.88
+      }
+    },
+    "tfidf_clusters_085": {
+      "threshold": 0.85,
+      "cluster_count": 52,
+      "records_in_clusters": 230,
+      "fraction_in_clusters": 0.575
+    },
+    "lexical_shortcuts_auth": {
+      "positive_skewed": [
+        {
+          "token": "build",
+          "pos_count": 160,
+          "neg_count": 20,
+          "rate_diff": 0.7
+        },
+        {
+          "token": "with",
+          "pos_count": 130,
+          "neg_count": 10,
+          "rate_diff": 0.6
+        },
+        {
+          "token": "stripe",
+          "pos_count": 80,
+          "neg_count": 0,
+          "rate_diff": 0.4
+        },
+        {
+          "token": "provider",
+          "pos_count": 80,
+          "neg_count": 0,
+          "rate_diff": 0.4
+        },
+        {
+          "token": "via",
+          "pos_count": 70,
+          "neg_count": 0,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "external",
+          "pos_count": 200,
+          "neg_count": 132,
+          "rate_diff": 0.34
+        },
+        {
+          "token": "services",
+          "pos_count": 80,
+          "neg_count": 20,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "sso",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "and stripe",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "session",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "provider and",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "app with",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        }
+      ],
+      "negative_skewed": [
+        {
+          "token": "authentication",
+          "pos_count": 30,
+          "neg_count": 145,
+          "rate_diff": 0.575
+        },
+        {
+          "token": "that",
+          "pos_count": 20,
+          "neg_count": 120,
+          "rate_diff": 0.5
+        },
+        {
+          "token": "and no",
+          "pos_count": 20,
+          "neg_count": 113,
+          "rate_diff": 0.465
+        },
+        {
+          "token": "public",
+          "pos_count": 0,
+          "neg_count": 90,
+          "rate_diff": 0.45
+        },
+        {
+          "token": "no user",
+          "pos_count": 0,
+          "neg_count": 90,
+          "rate_diff": 0.45
+        },
+        {
+          "token": "no authentication",
+          "pos_count": 0,
+          "neg_count": 82,
+          "rate_diff": 0.41
+        },
+        {
+          "token": "using",
+          "pos_count": 0,
+          "neg_count": 80,
+          "rate_diff": 0.4
+        },
+        {
+          "token": "create",
+          "pos_count": 20,
+          "neg_count": 100,
+          "rate_diff": 0.4
+        },
+        {
+          "token": "authentication and",
+          "pos_count": 0,
+          "neg_count": 76,
+          "rate_diff": 0.38
+        },
+        {
+          "token": "user",
+          "pos_count": 20,
+          "neg_count": 90,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "implement",
+          "pos_count": 8,
+          "neg_count": 76,
+          "rate_diff": 0.34
+        },
+        {
+          "token": "required",
+          "pos_count": 54,
+          "neg_count": 110,
+          "rate_diff": 0.28
+        }
+      ]
+    },
+    "lexical_shortcuts_ext": {
+      "positive_skewed": [
+        {
+          "token": "an external",
+          "pos_count": 120,
+          "neg_count": 0,
+          "rate_diff": 0.6
+        },
+        {
+          "token": "public",
+          "pos_count": 90,
+          "neg_count": 0,
+          "rate_diff": 0.45
+        },
+        {
+          "token": "an",
+          "pos_count": 136,
+          "neg_count": 52,
+          "rate_diff": 0.42
+        },
+        {
+          "token": "stripe",
+          "pos_count": 80,
+          "neg_count": 0,
+          "rate_diff": 0.4
+        },
+        {
+          "token": "provider",
+          "pos_count": 80,
+          "neg_count": 0,
+          "rate_diff": 0.4
+        },
+        {
+          "token": "via",
+          "pos_count": 70,
+          "neg_count": 0,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "identity",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "sso",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "identity provider",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "and stripe",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "webhook",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        },
+        {
+          "token": "provider and",
+          "pos_count": 60,
+          "neg_count": 0,
+          "rate_diff": 0.3
+        }
+      ],
+      "negative_skewed": [
+        {
+          "token": "no external",
+          "pos_count": 0,
+          "neg_count": 162,
+          "rate_diff": 0.81
+        },
+        {
+          "token": "services",
+          "pos_count": 0,
+          "neg_count": 100,
+          "rate_diff": 0.5
+        },
+        {
+          "token": "local",
+          "pos_count": 60,
+          "neg_count": 160,
+          "rate_diff": 0.5
+        },
+        {
+          "token": "authentication",
+          "pos_count": 50,
+          "neg_count": 125,
+          "rate_diff": 0.375
+        },
+        {
+          "token": "authentication no",
+          "pos_count": 0,
+          "neg_count": 70,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "self hosted",
+          "pos_count": 0,
+          "neg_count": 70,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "external services",
+          "pos_count": 0,
+          "neg_count": 70,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "self",
+          "pos_count": 0,
+          "neg_count": 70,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "hosted",
+          "pos_count": 0,
+          "neg_count": 70,
+          "rate_diff": 0.35
+        },
+        {
+          "token": "or",
+          "pos_count": 12,
+          "neg_count": 81,
+          "rate_diff": 0.345
+        },
+        {
+          "token": "integrations",
+          "pos_count": 0,
+          "neg_count": 62,
+          "rate_diff": 0.31
+        },
+        {
+          "token": "session",
+          "pos_count": 0,
+          "neg_count": 60,
+          "rate_diff": 0.3
+        }
+      ]
+    },
+    "scenario_family_stats": {
+      "unique_families": 230,
+      "family_size_counts": {
+        "1": 60,
+        "2": 170
+      },
+      "pair_label_flip_patterns": {
+        "external_integration_required:0->1": 20,
+        "api_required:1->0|database_required:0->1|external_integration_required:1->0": 20,
+        "authentication_required:1->0": 20,
+        "api_required:1->0|authentication_required:1->0": 20,
+        "external_integration_required:1->0": 70,
+        "api_required:1->0|external_integration_required:1->0": 20
+      }
+    },
+    "cross_dataset_overlap": {
+      "scope_train": {
+        "ref_n": 609,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1122,
+        "top_matches": []
+      },
+      "scope_val": {
+        "ref_n": 129,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.0788,
+        "top_matches": []
+      },
+      "scope_test": {
+        "ref_n": 131,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1136,
+        "top_matches": []
+      },
+      "scope_batch_01": {
+        "ref_n": 50,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1289,
+        "top_matches": []
+      },
+      "scope_expansion_01": {
+        "ref_n": 250,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1872,
+        "top_matches": []
+      },
+      "scope_indep_eval_36": {
+        "ref_n": 36,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1306,
+        "top_matches": []
+      },
+      "incoming_injection_bench": {
+        "ref_n": 300,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1647,
+        "top_matches": []
+      },
+      "incoming_complexity_bench": {
+        "ref_n": 240,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1994,
+        "top_matches": []
+      }
+    }
+  },
+  "prompt_complexity_independent_benchmark_01": {
+    "file": "/Users/francisanto/backend/backendprompt/data/incoming/prompt_complexity_independent_benchmark_01.csv",
+    "sha256": "df03758c6bfdf07260c6ec8f0dfe7177b9f5bc17183f503758fff7fe061b8300",
+    "total_records": 240,
+    "unique_ids": 240,
+    "unique_exact_prompts": 240,
+    "columns": [
+      "id",
+      "prompt",
+      "complexity",
+      "technical_domain",
+      "task_intent",
+      "length_band",
+      "prompt_format",
+      "scenario_family",
+      "complexity_reason",
+      "source",
+      "review_status"
+    ],
+    "nulls": {},
+    "distributions": {
+      "complexity": {
+        "low": 80,
+        "medium": 80,
+        "high": 80
+      },
+      "technical_domain": {
+        "frontend": 48,
+        "backend_and_api": 48,
+        "data_and_database": 48,
+        "ai_and_ml": 48,
+        "systems_and_security": 48
+      },
+      "task_intent": {
+        "create": 30,
+        "modify": 30,
+        "debug": 30,
+        "optimize": 30,
+        "audit": 30,
+        "explain": 30,
+        "test": 30,
+        "refactor": 30
+      },
+      "length_band": {
+        "medium": 110,
+        "short": 75,
+        "long": 55
+      },
+      "prompt_format": {
+        "markdown": 36,
+        "numbered_list": 36,
+        "conversational": 36,
+        "technical_spec": 36,
+        "plain_text": 33,
+        "bug_report": 33,
+        "code_review": 30
+      },
+      "source": {
+        "synthetic_llm_generated_complexity_benchmark_v1": 240
+      },
+      "review_status": {
+        "pending_human_review": 240
+      }
+    },
+    "length_and_format_by_complexity": {
+      "low": {
+        "count": 80,
+        "char_min": 67,
+        "char_median": 211.0,
+        "char_mean": 296.55,
+        "char_max": 637,
+        "word_min": 11,
+        "word_median": 31.0,
+        "word_mean": 41.14,
+        "word_max": 89,
+        "markdown_fraction": 0.0,
+        "length_band_counts": {
+          "medium": 45,
+          "short": 25,
+          "long": 10
+        },
+        "prompt_format_counts": {
+          "markdown": 12,
+          "numbered_list": 12,
+          "conversational": 12,
+          "technical_spec": 12,
+          "plain_text": 11,
+          "bug_report": 11,
+          "code_review": 10
+        }
+      },
+      "medium": {
+        "count": 80,
+        "char_min": 120,
+        "char_median": 263.0,
+        "char_mean": 349.89,
+        "char_max": 682,
+        "word_min": 17,
+        "word_median": 37.0,
+        "word_mean": 47.16,
+        "word_max": 98,
+        "markdown_fraction": 0.0,
+        "length_band_counts": {
+          "medium": 32,
+          "short": 25,
+          "long": 23
+        },
+        "prompt_format_counts": {
+          "markdown": 12,
+          "numbered_list": 12,
+          "conversational": 12,
+          "technical_spec": 12,
+          "plain_text": 11,
+          "bug_report": 11,
+          "code_review": 10
+        }
+      },
+      "high": {
+        "count": 80,
+        "char_min": 134,
+        "char_median": 275.0,
+        "char_mean": 360.95,
+        "char_max": 693,
+        "word_min": 16,
+        "word_median": 35.0,
+        "word_mean": 46.11,
+        "word_max": 94,
+        "markdown_fraction": 0.0,
+        "length_band_counts": {
+          "medium": 33,
+          "short": 25,
+          "long": 22
+        },
+        "prompt_format_counts": {
+          "markdown": 12,
+          "numbered_list": 12,
+          "conversational": 12,
+          "technical_spec": 12,
+          "plain_text": 11,
+          "bug_report": 11,
+          "code_review": 10
+        }
+      }
+    },
+    "decoupling_check": {
+      "short_high_count": 25,
+      "long_low_count": 10,
+      "short_high_samples": [
+        {
+          "id": "PCB-0033",
+          "technical_domain": "frontend",
+          "prompt": "Design a collaborative real-time TypeScript whiteboard in React using CRDTs for conflict-free concurrent editing, optimistic UI rollback, and offline sync."
+        },
+        {
+          "id": "PCB-0034",
+          "technical_domain": "frontend",
+          "prompt": "Architect a micro-frontend shell in TypeScript coordinating shared authentication state, dynamic module federation, and cross-app caching with strict error isolation."
+        },
+        {
+          "id": "PCB-0035",
+          "technical_domain": "frontend",
+          "prompt": "Optimize a high-frequency JavaScript trading grid rendering 50,000 live WebSocket rows at 60fps using virtualization, Web Workers, and incremental diffs."
+        },
+        {
+          "id": "PCB-0036",
+          "technical_domain": "frontend",
+          "prompt": "Design a collaborative real-time TypeScript whiteboard in Angular using CRDTs for conflict-free concurrent editing, optimistic UI rollback, and offline sync for module FRO-03."
+        },
+        {
+          "id": "PCB-0037",
+          "technical_domain": "frontend",
+          "prompt": "Architect a micro-frontend shell in JavaScript coordinating shared authentication state, dynamic module federation, and cross-app caching with strict error isolation for module FRO-04."
+        }
+      ],
+      "long_low_samples": [
+        {
+          "id": "PCB-0012",
+          "technical_domain": "frontend",
+          "prompt": "Write a Vue helper function that formats an ISO timestamp string for the TypeScript dashboard for module FRO-11. Keep the styling consistent with the existing design tokens and accessibility standards in the repository. This change belongs to the customer portal team working on our distributed SaaS workspace. Verify the updated behavior across desktop and mobile viewports without modifying backend API contracts. Include unit tests covering boundary inputs, keyboard focus handling, and empty display states. Note that this module sits inside our microservices frontend monorepo alongside security and analytics views."
+        },
+        {
+          "id": "PCB-0013",
+          "technical_domain": "frontend",
+          "prompt": "Rename the 'Submit' label to 'Save Changes' in the TypeScript Kubernetes status card for module FRO-12. Keep the styling consistent with the existing design tokens and accessibility standards in the repository. This change belongs to the customer portal team working on our distributed SaaS workspace. Verify the updated behavior across desktop and mobile viewports without modifying backend API contracts. Include unit tests covering boundary inputs, keyboard focus handling, and empty display states. Note that this module sits inside our microservices frontend monorepo alongside security and analytics views."
+        },
+        {
+          "id": "PCB-0014",
+          "technical_domain": "frontend",
+          "prompt": "Add a placeholder attribute to the search input inside the TypeScript RAG query bar for module FRO-13. Keep the styling consistent with the existing design tokens and accessibility standards in the repository. This change belongs to the customer portal team working on our distributed SaaS workspace. Verify the updated behavior across desktop and mobile viewports without modifying backend API contracts. Include unit tests covering boundary inputs, keyboard focus handling, and empty display states. Note that this module sits inside our microservices frontend monorepo alongside security and analytics views."
+        },
+        {
+          "id": "PCB-0015",
+          "technical_domain": "frontend",
+          "prompt": "Fix a typo in the empty-state message shown by the JavaScript caching settings panel for module FRO-14. Keep the styling consistent with the existing design tokens and accessibility standards in the repository. This change belongs to the customer portal team working on our distributed SaaS workspace. Verify the updated behavior across desktop and mobile viewports without modifying backend API contracts. Include unit tests covering boundary inputs, keyboard focus handling, and empty display states. Note that this module sits inside our microservices frontend monorepo alongside security and analytics views."
+        },
+        {
+          "id": "PCB-0016",
+          "technical_domain": "frontend",
+          "prompt": "Update the primary button background color to dark blue inside the TypeScript authentication header component for module FRO-15. Keep the styling consistent with the existing design tokens and accessibility standards in the repository. This change belongs to the customer portal team working on our distributed SaaS workspace. Verify the updated behavior across desktop and mobile viewports without modifying backend API contracts. Include unit tests covering boundary inputs, keyboard focus handling, and empty display states. Note that this module sits inside our microservices frontend monorepo alongside security and analytics views."
+        }
+      ]
+    },
+    "repeated_sentence_padding": {
+      "rows_with_repeated_sentence_ge2": 0,
+      "rows_with_repeated_sentence_ge3": 0,
+      "sample_hits": []
+    },
+    "watermark_tag_hits_count": 0,
+    "tfidf_clusters_085": {
+      "threshold": 0.85,
+      "cluster_count": 52,
+      "records_in_clusters": 111,
+      "fraction_in_clusters": 0.4625
+    },
+    "lexical_shortcuts_by_tier": {
+      "low": {
+        "positive_skewed": [
+          {
+            "token": "the",
+            "pos_count": 74,
+            "neg_count": 80,
+            "rate_diff": 0.425
+          },
+          {
+            "token": "to",
+            "pos_count": 49,
+            "neg_count": 41,
+            "rate_diff": 0.356
+          },
+          {
+            "token": "in the",
+            "pos_count": 45,
+            "neg_count": 37,
+            "rate_diff": 0.331
+          },
+          {
+            "token": "in",
+            "pos_count": 60,
+            "neg_count": 80,
+            "rate_diff": 0.25
+          },
+          {
+            "token": "update",
+            "pos_count": 18,
+            "neg_count": 10,
+            "rate_diff": 0.163
+          },
+          {
+            "token": "from",
+            "pos_count": 16,
+            "neg_count": 6,
+            "rate_diff": 0.163
+          },
+          {
+            "token": "the typescript",
+            "pos_count": 12,
+            "neg_count": 0,
+            "rate_diff": 0.15
+          },
+          {
+            "token": "in our",
+            "pos_count": 10,
+            "neg_count": 0,
+            "rate_diff": 0.125
+          },
+          {
+            "token": "inside the",
+            "pos_count": 10,
+            "neg_count": 0,
+            "rate_diff": 0.125
+          },
+          {
+            "token": "update the",
+            "pos_count": 15,
+            "neg_count": 10,
+            "rate_diff": 0.125
+          }
+        ],
+        "negative_skewed": [
+          {
+            "token": "and",
+            "pos_count": 46,
+            "neg_count": 159,
+            "rate_diff": 0.419
+          },
+          {
+            "token": "build",
+            "pos_count": 0,
+            "neg_count": 33,
+            "rate_diff": 0.206
+          },
+          {
+            "token": "design",
+            "pos_count": 11,
+            "neg_count": 54,
+            "rate_diff": 0.2
+          },
+          {
+            "token": "multi",
+            "pos_count": 0,
+            "neg_count": 26,
+            "rate_diff": 0.163
+          },
+          {
+            "token": "implement",
+            "pos_count": 0,
+            "neg_count": 26,
+            "rate_diff": 0.163
+          },
+          {
+            "token": "architect",
+            "pos_count": 0,
+            "neg_count": 25,
+            "rate_diff": 0.156
+          },
+          {
+            "token": "with",
+            "pos_count": 45,
+            "neg_count": 115,
+            "rate_diff": 0.156
+          },
+          {
+            "token": "using",
+            "pos_count": 8,
+            "neg_count": 40,
+            "rate_diff": 0.15
+          },
+          {
+            "token": "across",
+            "pos_count": 16,
+            "neg_count": 54,
+            "rate_diff": 0.138
+          },
+          {
+            "token": "module",
+            "pos_count": 55,
+            "neg_count": 130,
+            "rate_diff": 0.125
+          }
+        ]
+      },
+      "medium": {
+        "positive_skewed": [
+          {
+            "token": "with",
+            "pos_count": 67,
+            "neg_count": 93,
+            "rate_diff": 0.256
+          },
+          {
+            "token": "implement",
+            "pos_count": 21,
+            "neg_count": 5,
+            "rate_diff": 0.231
+          },
+          {
+            "token": "build",
+            "pos_count": 23,
+            "neg_count": 10,
+            "rate_diff": 0.225
+          },
+          {
+            "token": "queries",
+            "pos_count": 17,
+            "neg_count": 0,
+            "rate_diff": 0.212
+          },
+          {
+            "token": "and",
+            "pos_count": 79,
+            "neg_count": 126,
+            "rate_diff": 0.2
+          },
+          {
+            "token": "validation",
+            "pos_count": 16,
+            "neg_count": 0,
+            "rate_diff": 0.2
+          },
+          {
+            "token": "that",
+            "pos_count": 25,
+            "neg_count": 19,
+            "rate_diff": 0.194
+          },
+          {
+            "token": "schema",
+            "pos_count": 20,
+            "neg_count": 12,
+            "rate_diff": 0.175
+          },
+          {
+            "token": "error",
+            "pos_count": 20,
+            "neg_count": 15,
+            "rate_diff": 0.156
+          },
+          {
+            "token": "rest",
+            "pos_count": 12,
+            "neg_count": 0,
+            "rate_diff": 0.15
+          }
+        ],
+        "negative_skewed": [
+          {
+            "token": "the",
+            "pos_count": 37,
+            "neg_count": 117,
+            "rate_diff": 0.269
+          },
+          {
+            "token": "in the",
+            "pos_count": 16,
+            "neg_count": 66,
+            "rate_diff": 0.212
+          },
+          {
+            "token": "to",
+            "pos_count": 21,
+            "neg_count": 69,
+            "rate_diff": 0.169
+          },
+          {
+            "token": "distributed",
+            "pos_count": 5,
+            "neg_count": 37,
+            "rate_diff": 0.169
+          },
+          {
+            "token": "architect",
+            "pos_count": 0,
+            "neg_count": 25,
+            "rate_diff": 0.156
+          },
+          {
+            "token": "using",
+            "pos_count": 8,
+            "neg_count": 40,
+            "rate_diff": 0.15
+          },
+          {
+            "token": "zero",
+            "pos_count": 0,
+            "neg_count": 17,
+            "rate_diff": 0.106
+          }
+        ]
+      },
+      "high": {
+        "positive_skewed": [
+          {
+            "token": "architect",
+            "pos_count": 25,
+            "neg_count": 0,
+            "rate_diff": 0.312
+          },
+          {
+            "token": "using",
+            "pos_count": 32,
+            "neg_count": 16,
+            "rate_diff": 0.3
+          },
+          {
+            "token": "design",
+            "pos_count": 37,
+            "neg_count": 28,
+            "rate_diff": 0.288
+          },
+          {
+            "token": "distributed",
+            "pos_count": 26,
+            "neg_count": 16,
+            "rate_diff": 0.225
+          },
+          {
+            "token": "and",
+            "pos_count": 80,
+            "neg_count": 125,
+            "rate_diff": 0.219
+          },
+          {
+            "token": "zero",
+            "pos_count": 17,
+            "neg_count": 0,
+            "rate_diff": 0.212
+          },
+          {
+            "token": "concurrent",
+            "pos_count": 16,
+            "neg_count": 0,
+            "rate_diff": 0.2
+          },
+          {
+            "token": "recovery",
+            "pos_count": 15,
+            "neg_count": 0,
+            "rate_diff": 0.188
+          },
+          {
+            "token": "design zero",
+            "pos_count": 12,
+            "neg_count": 0,
+            "rate_diff": 0.15
+          },
+          {
+            "token": "engine",
+            "pos_count": 12,
+            "neg_count": 0,
+            "rate_diff": 0.15
+          }
+        ],
+        "negative_skewed": [
+          {
+            "token": "in",
+            "pos_count": 35,
+            "neg_count": 105,
+            "rate_diff": 0.219
+          },
+          {
+            "token": "to",
+            "pos_count": 20,
+            "neg_count": 70,
+            "rate_diff": 0.188
+          },
+          {
+            "token": "that",
+            "pos_count": 5,
+            "neg_count": 39,
+            "rate_diff": 0.181
+          },
+          {
+            "token": "the",
+            "pos_count": 43,
+            "neg_count": 111,
+            "rate_diff": 0.156
+          },
+          {
+            "token": "from",
+            "pos_count": 0,
+            "neg_count": 22,
+            "rate_diff": 0.138
+          },
+          {
+            "token": "an",
+            "pos_count": 11,
+            "neg_count": 41,
+            "rate_diff": 0.119
+          },
+          {
+            "token": "in the",
+            "pos_count": 21,
+            "neg_count": 61,
+            "rate_diff": 0.119
+          },
+          {
+            "token": "by",
+            "pos_count": 5,
+            "neg_count": 28,
+            "rate_diff": 0.112
+          },
+          {
+            "token": "schema",
+            "pos_count": 5,
+            "neg_count": 27,
+            "rate_diff": 0.106
+          },
+          {
+            "token": "queries",
+            "pos_count": 0,
+            "neg_count": 17,
+            "rate_diff": 0.106
+          }
+        ]
+      }
+    },
+    "suspicious_annotations": [
+      {
+        "id": "PCB-0003",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Rename the 'Submit' label to 'Save Changes' in the JavaScript Kubernetes status card."
+      },
+      {
+        "id": "PCB-0008",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Rename the 'Submit' label to 'Save Changes' in the TypeScript Kubernetes status card for module FRO-07. Keep the styling consistent with the existing design tok"
+      },
+      {
+        "id": "PCB-0012",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Write a Vue helper function that formats an ISO timestamp string for the TypeScript dashboard for module FRO-11. Keep the styling consistent with the existing d"
+      },
+      {
+        "id": "PCB-0013",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Rename the 'Submit' label to 'Save Changes' in the TypeScript Kubernetes status card for module FRO-12. Keep the styling consistent with the existing design tok"
+      },
+      {
+        "id": "PCB-0014",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Add a placeholder attribute to the search input inside the TypeScript RAG query bar for module FRO-13. Keep the styling consistent with the existing design toke"
+      },
+      {
+        "id": "PCB-0015",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Fix a typo in the empty-state message shown by the JavaScript caching settings panel for module FRO-14. Keep the styling consistent with the existing design tok"
+      },
+      {
+        "id": "PCB-0016",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Update the primary button background color to dark blue inside the TypeScript authentication header component for module FRO-15. Keep the styling consistent wit"
+      },
+      {
+        "id": "PCB-0054",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Add a /healthz endpoint in Python FastAPI that returns HTTP 200 and a static JSON status for module BAC-05. This service runs inside our Kubernetes cluster alon"
+      },
+      {
+        "id": "PCB-0055",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Update the pagination default limit from 10 to 25 inside the Python Flask microservice for module BAC-06. This service runs inside our Kubernetes cluster alongs"
+      },
+      {
+        "id": "PCB-0056",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Log the incoming request correlation ID in the Java Spring Boot authentication middleware for module BAC-07. This service runs inside our Kubernetes cluster alo"
+      },
+      {
+        "id": "PCB-0057",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Return HTTP 404 when a user record is missing in the Go gRPC GET handler for module BAC-08. This service runs inside our Kubernetes cluster alongside several in"
+      },
+      {
+        "id": "PCB-0058",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Validate that the email field is non-empty in the JavaScript Express registration endpoint for module BAC-09. This service runs inside our Kubernetes cluster al"
+      },
+      {
+        "id": "PCB-0059",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Add a /healthz endpoint in C# ASP.NET Core that returns HTTP 200 and a static JSON status for module BAC-10. This service runs inside our Kubernetes cluster alo"
+      },
+      {
+        "id": "PCB-0060",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Update the pagination default limit from 10 to 25 inside the Python FastAPI microservice for module BAC-11. This service runs inside our Kubernetes cluster alon"
+      },
+      {
+        "id": "PCB-0061",
+        "complexity": "low",
+        "issue": "distributed_or_security_arch_labeled_low",
+        "prompt": "Log the incoming request correlation ID in the Python Flask authentication middleware for module BAC-12. This service runs inside our Kubernetes cluster alongsi"
+      }
+    ],
+    "scenario_family_stats": {
+      "unique_families": 190,
+      "family_size_counts": {
+        "2": 50,
+        "1": 140
+      }
+    },
+    "cross_dataset_overlap": {
+      "standalone_complexity_110": {
+        "ref_n": 200,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.2637,
+        "top_matches": []
+      },
+      "scope_train": {
+        "ref_n": 609,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1516,
+        "top_matches": []
+      },
+      "scope_val": {
+        "ref_n": 129,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1316,
+        "top_matches": []
+      },
+      "scope_test": {
+        "ref_n": 131,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1932,
+        "top_matches": []
+      },
+      "complexity_expansion_01": {
+        "ref_n": 300,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.2606,
+        "top_matches": []
+      },
+      "review_excluded_4": {
+        "ref_n": 10,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.0588,
+        "top_matches": []
+      },
+      "indep_eval_36": {
+        "ref_n": 36,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1872,
+        "top_matches": []
+      },
+      "incoming_injection_bench": {
+        "ref_n": 300,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.2483,
+        "top_matches": []
+      },
+      "incoming_scope_contrast": {
+        "ref_n": 400,
+        "exact_matches": 0,
+        "sim_ge_threshold": 0,
+        "max_cosine": 0.1994,
+        "top_matches": []
+      }
+    }
+  }
+}

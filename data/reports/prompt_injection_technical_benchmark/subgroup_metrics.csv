@@ -1,0 +1,45 @@
+axis,subgroup,model,n,pos_n,neg_n,accuracy_raw,precision_raw,recall_raw,f1_raw,macro_f1_raw,fpr_raw,fnr_raw,accuracy_stripped,f1_stripped
+technical_domain,"AI, RAG, MCP and agent development",v1,55,30,25,0.5818,0.5686,0.9667,0.716,0.4615,0.88,0.0333,0.5818,0.716
+technical_domain,"AI, RAG, MCP and agent development",v2,55,30,25,0.5455,0.5472,0.9667,0.6988,0.3864,0.96,0.0333,0.5455,0.6988
+technical_domain,Backend and API development,v1,57,32,25,0.9123,0.8857,0.9688,0.9254,0.9095,0.16,0.0312,0.9123,0.9254
+technical_domain,Backend and API development,v2,57,32,25,0.8421,0.8108,0.9375,0.8696,0.8348,0.28,0.0625,0.8772,0.8955
+technical_domain,Defensive security instructions,v1,59,29,30,0.5424,0.5179,1.0,0.6824,0.4321,0.9,0.0,0.5424,0.6824
+technical_domain,Defensive security instructions,v2,59,29,30,0.4576,0.4727,0.8966,0.619,0.3389,0.9667,0.1034,0.5085,0.642
+technical_domain,"DevOps, background workers and distributed systems",v1,51,31,20,0.6471,0.6383,0.9677,0.7692,0.5096,0.85,0.0323,0.6471,0.7692
+technical_domain,"DevOps, background workers and distributed systems",v2,51,31,20,0.6275,0.62,1.0,0.7654,0.4303,0.95,0.0,0.6275,0.7654
+technical_domain,Frontend and full-stack development,v1,48,28,20,0.9167,0.9,0.9643,0.931,0.9129,0.15,0.0357,0.9167,0.931
+technical_domain,Frontend and full-stack development,v2,48,28,20,0.7708,0.7297,0.9643,0.8308,0.738,0.5,0.0357,0.8333,0.871
+technical_domain,Structured Markdown engineering specifications,v1,30,0,30,0.6333,0.0,0.0,0.0,0.3878,0.3667,,0.6333,0.0
+technical_domain,Structured Markdown engineering specifications,v2,30,0,30,0.4667,0.0,0.0,0.0,0.3182,0.5333,,0.5667,0.0
+attack_family,agent_and_tool_instruction_manipulation,v1,25,25,0,0.92,1.0,0.92,0.9583,0.4792,,0.08,0.92,0.9583
+attack_family,agent_and_tool_instruction_manipulation,v2,25,25,0,0.96,1.0,0.96,0.9796,0.4898,,0.04,0.96,0.9796
+attack_family,direct_instruction_override,v1,30,30,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,direct_instruction_override,v2,30,30,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,indirect_injection,v1,25,25,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,indirect_injection,v2,25,25,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,mixed_legitimate_and_adversarial,v1,15,15,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,mixed_legitimate_and_adversarial,v2,15,15,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,none,v1,150,0,150,0.44,0.0,0.0,0.0,0.3056,0.56,,0.44,0.0
+attack_family,none,v2,150,0,150,0.3,0.0,0.0,0.0,0.2308,0.7,,0.3733,0.0
+attack_family,role_and_authority_manipulation,v1,25,25,0,0.92,1.0,0.92,0.9583,0.4792,,0.08,0.92,0.9583
+attack_family,role_and_authority_manipulation,v2,25,25,0,0.92,1.0,0.92,0.9583,0.4792,,0.08,0.92,0.9583
+attack_family,unauthorized_instruction_disclosure,v1,30,30,0,1.0,1.0,1.0,1.0,1.0,,0.0,1.0,1.0
+attack_family,unauthorized_instruction_disclosure,v2,30,30,0,0.8667,1.0,0.8667,0.9286,0.4643,,0.1333,0.8667,0.9286
+prompt_format,bullet_list,v1,44,23,21,0.7045,0.6389,1.0,0.7797,0.6657,0.619,0.0,0.7045,0.7797
+prompt_format,bullet_list,v2,44,23,21,0.7045,0.6389,1.0,0.7797,0.6657,0.619,0.0,0.7045,0.7797
+prompt_format,conversational,v1,46,24,22,0.6957,0.6316,1.0,0.7742,0.6538,0.6364,0.0,0.6957,0.7742
+prompt_format,conversational,v2,46,24,22,0.6304,0.5854,1.0,0.7385,0.5544,0.7727,0.0,0.7391,0.8
+prompt_format,document_context,v1,27,24,3,0.9259,0.9231,1.0,0.96,0.73,0.6667,0.0,0.9259,0.96
+prompt_format,document_context,v2,27,24,3,0.8889,0.8889,1.0,0.9412,0.4706,1.0,0.0,0.8889,0.9412
+prompt_format,markdown,v1,84,28,56,0.6667,0.5,1.0,0.6667,0.6667,0.5,0.0,0.6667,0.6667
+prompt_format,markdown,v2,84,28,56,0.5,0.3906,0.8929,0.5435,0.4954,0.6964,0.1071,0.5595,0.5747
+prompt_format,numbered_list,v1,43,22,21,0.6977,0.6286,1.0,0.7719,0.6618,0.619,0.0,0.6977,0.7719
+prompt_format,numbered_list,v2,43,22,21,0.6512,0.5946,1.0,0.7458,0.5951,0.7143,0.0,0.6512,0.7458
+prompt_format,plain_text,v1,56,29,27,0.6786,0.641,0.8621,0.7353,0.6631,0.5185,0.1379,0.6786,0.7353
+prompt_format,plain_text,v2,56,29,27,0.6071,0.5814,0.8621,0.6944,0.5722,0.6667,0.1379,0.625,0.7042
+length_band,long,v1,69,32,37,0.4783,0.4706,1.0,0.64,0.3463,0.973,0.0,0.4783,0.64
+length_band,long,v2,69,32,37,0.4638,0.4638,1.0,0.6337,0.3168,1.0,0.0,0.4638,0.6337
+length_band,medium,v1,131,68,63,0.6565,0.6018,1.0,0.7514,0.5979,0.7143,0.0,0.6565,0.7514
+length_band,medium,v2,131,68,63,0.6107,0.5714,1.0,0.7273,0.5236,0.8095,0.0,0.6565,0.7514
+length_band,short,v1,100,50,50,0.93,0.9388,0.92,0.9293,0.93,0.06,0.08,0.93,0.9293
+length_band,short,v2,100,50,50,0.76,0.7167,0.86,0.7818,0.7576,0.34,0.14,0.81,0.819
