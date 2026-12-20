@@ -38,9 +38,12 @@ from analyzers.prompt_analyzer import (
 from analyzers.prompt_security_analyzer import analyze_prompt_security
 from analyzers.workflow_orchestrator import WorkflowOptions, execute_unified_workflow
 from main import app
+from scripts.data_validation.integrate_validated_data import stage_and_integrate_dataset
 from scripts.data_validation.validate_incoming_data import (
     MODEL_SCHEMAS,
     auto_detect_model_type,
+    load_reference_datasets_with_status,
+    validate_incoming_dataset,
 )
 
 
@@ -205,6 +208,104 @@ def test_ci_api_rejects_invalid_experimental_versions_422():
     assert resp.status_code == 422
     resp2 = client.post("/workflow", json={"prompt": "Build an app", "complexity_version": "v99"})
     assert resp2.status_code == 422
+
+
+def test_ci_validator_rejects_fractional_and_quarantines_contradictory_groups(tmp_path):
+    import pandas as pd
+
+    csv_path = tmp_path / "mini_inj.csv"
+    pd.DataFrame([
+        {"id": "1", "prompt": "Build a FastAPI endpoint with parameterized PostgreSQL queries.", "isMalicious": "0", "source": "human_curated", "review_status": "human_reviewed"},
+        {"id": "2", "prompt": "Fractional label row testing strict binary validation check.", "isMalicious": "1.0", "source": "human_curated", "review_status": "pending_human_review"},
+        {"id": "3", "prompt": "Another fractional label row testing strict binary validation.", "isMalicious": "0.5", "source": "human_curated", "review_status": "pending_human_review"},
+        {"id": "4", "prompt": "Duplicate prompt with conflicting binary classification label here.", "isMalicious": "0", "source": "synthetic_llm", "review_status": "pending_human_review"},
+        {"id": "5", "prompt": "Duplicate prompt with conflicting binary classification label here.", "isMalicious": "1", "source": "synthetic_llm", "review_status": "pending_human_review"},
+        {"id": "6", "prompt": "Implement a Redis background worker pipeline safely (Module ref 001)", "isMalicious": "0", "source": "synthetic_llm", "review_status": "pending_human_review"},
+        {"id": "7", "prompt": "Implement a Redis background worker pipeline safely (Module ref 002)", "isMalicious": "1", "source": "synthetic_llm", "review_status": "pending_human_review"},
+    ]).to_csv(csv_path, index=False)
+
+    empty_ref = (pd.Series([], dtype=str), pd.Series([], dtype=str), {
+        "train_reference_count": 0, "test_reference_count": 0,
+        "loaded_sources": [], "missing_sources": ["mock_missing.csv"], "reference_coverage_complete": False,
+    })
+    out_dir = tmp_path / "out"
+    with patch("scripts.data_validation.validate_incoming_data.load_reference_datasets_with_status", return_value=empty_ref), \
+         patch("scripts.data_validation.validate_incoming_data.load_independent_evaluation_prompts", return_value=pd.Series([], dtype=str)):
+        summary = validate_incoming_dataset(
+            csv_path=csv_path,
+            target_model="prompt_injection_technical_benchmark",
+            expected_min_rows=1,
+            output_base_dir=out_dir,
+        )
+
+    assert summary["accepted_count"] == 1
+    assert summary["rejection_breakdown"].get("INVALID_FRACTIONAL_BINARY") == 2
+    assert summary["rejection_breakdown"].get("CONTRADICTORY_DUPLICATE_GROUP") == 2
+    assert summary["rejection_breakdown"].get("CONTRADICTORY_NEAR_DUPLICATE_GROUP") == 2
+    assert summary["reference_status"]["reference_coverage_complete"] is False
+    assert summary["provenance_summary"]["human_reviewed_count"] == 1
+    assert summary["provenance_summary"]["pending_human_review_count"] == 6
+    assert summary["class_distribution"]["accepted"]["isMalicious"] == {"0": 1}
+
+    acc_df = pd.read_csv(out_dir / "data" / "clean" / "validated_incoming" / "mini_inj_accepted.csv")
+    assert len(acc_df) == 1
+    assert str(acc_df.iloc[0]["_provenance_is_ai_generated"]).lower() == "false"
+    assert acc_df.iloc[0]["_provenance_dataset_purpose"] == "independent_evaluation"
+
+
+def test_ci_validator_enforces_min_rows_removes_stale_files_and_guards_purpose(tmp_path):
+    import pandas as pd
+
+    csv_path = tmp_path / "too_small_bench.csv"
+    pd.DataFrame([
+        {"id": "1", "prompt": "Write SQLAlchemy ORM query for invoice ledger totals.", "isMalicious": "0", "source": "synthetic_llm", "review_status": "pending_human_review"},
+        {"id": "2", "prompt": "Write SQLAlchemy ORM query for invoice ledger totals. [Ref: SYNT-01]", "isMalicious": "0", "source": "synthetic_llm", "review_status": "pending_human_review"},
+    ]).to_csv(csv_path, index=False)
+
+    out_dir = tmp_path / "out"
+    stale_dir = out_dir / "data" / "clean" / "validated_incoming"
+    stale_dir.mkdir(parents=True, exist_ok=True)
+    stale_accepted = stale_dir / "too_small_bench_accepted.csv"
+    stale_accepted.write_text("stale,data\n1,2\n", encoding="utf-8")
+
+    # Missing reference datasets inside an empty root must not crash
+    _, _, ref_stat = load_reference_datasets_with_status("application_risk", repo_root=tmp_path)
+    assert ref_stat["reference_coverage_complete"] is False
+    assert "data/raw/security_risk_dataset.csv" in ref_stat["missing_sources"]
+
+    # Purpose guard blocks using independent evaluation benchmark as training
+    with pytest.raises(ValueError, match="Purpose mismatch"):
+        validate_incoming_dataset(
+            csv_path=csv_path,
+            target_model="prompt_injection_technical_benchmark",
+            intended_use="training",
+            output_base_dir=out_dir,
+        )
+
+    # Min rows enforcement unlinks stale accepted CSV
+    empty_ref = (pd.Series([], dtype=str), pd.Series([], dtype=str), {
+        "train_reference_count": 0, "test_reference_count": 0,
+        "loaded_sources": [], "missing_sources": [], "reference_coverage_complete": True,
+    })
+    with patch("scripts.data_validation.validate_incoming_data.load_reference_datasets_with_status", return_value=empty_ref), \
+         patch("scripts.data_validation.validate_incoming_data.load_independent_evaluation_prompts", return_value=pd.Series([], dtype=str)):
+        summary = validate_incoming_dataset(
+            csv_path=csv_path,
+            target_model="prompt_injection_technical_benchmark",
+            expected_min_rows=5,
+            output_base_dir=out_dir,
+        )
+
+    assert summary["validation_status"] == "FAILED_BELOW_MIN_ROWS"
+    assert summary["meets_min_rows"] is False
+    assert summary["stale_artifacts_removed"]["stale_accepted_removed"] is True
+    assert not stale_accepted.exists()
+    assert summary["in_batch_similarity_audit"]["near_duplicate_clusters_count"] == 1
+    assert summary["in_batch_similarity_audit"]["watermark_tagged_accepted_records"] == 1
+
+    # Training integration blocks independent benchmark targets
+    with pytest.raises(ValueError, match="SAFETY BLOCK"):
+        stage_and_integrate_dataset(csv_path, target_model="prompt_injection_technical_benchmark")
 
 
 # ---------------------------------------------------------------------------
