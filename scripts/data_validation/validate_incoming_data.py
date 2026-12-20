@@ -866,8 +866,30 @@ def validate_incoming_dataset(
         if ra != rb:
             arr[rb] = ra
 
+    _CONTRAST_CUE_RE = re.compile(
+        r"\b(no|without|exclude|excluding|external|third|party|local|self|hosted|"
+        r"oauth|sso|stripe|sendgrid|twilio|jwt|session|login|auth|authentication|"
+        r"mock|wireframe|frontend|backend|api|http|webhook|database|postgres|sqlite|"
+        r"ignore|override|bypass|system|reveal|exfiltrate|untrusted|admin|role)\b",
+        re.IGNORECASE,
+    )
+
+    def _has_meaningful_contrast_delta(ca: Dict[str, Any], cb: Dict[str, Any]) -> bool:
+        if ca["stripped_norm"] == cb["stripped_norm"]:
+            return False
+        ta = set(re.findall(r"[a-z]{2,}", ca["stripped_norm"]))
+        tb = set(re.findall(r"[a-z]{2,}", cb["stripped_norm"]))
+        diff_toks = ta ^ tb
+        # Require at least one architectural/intent cue or substantial semantic delta (>=4 tokens)
+        if not diff_toks:
+            return False
+        diff_text = " ".join(diff_toks)
+        return bool(_CONTRAST_CUE_RE.search(diff_text)) or len(diff_toks) >= 4
+
     def _is_contrastive_pair(ca: Dict[str, Any], cb: Dict[str, Any]) -> bool:
-        if ca["prompt_norm"] == cb["prompt_norm"]:
+        if ca["prompt_norm"] == cb["prompt_norm"] or ca["stripped_norm"] == cb["stripped_norm"]:
+            return False
+        if not _has_meaningful_contrast_delta(ca, cb):
             return False
         fa, fb = ca["scenario_family"], cb["scenario_family"]
         cga, cgb = ca["contrast_group"], cb["contrast_group"]
