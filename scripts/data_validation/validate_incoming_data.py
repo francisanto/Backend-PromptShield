@@ -143,6 +143,17 @@ MODEL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "authentication_required",
             "external_integration_required",
         ],
+        "optional_binary_cols": [
+            "frontend_required",
+            "backend_required",
+            "database_required",
+            "api_required",
+        ],
+        "optional_categorical_cols": [
+            "design_emphasis",
+            "complexity",
+            "task_intent",
+        ],
         "expected_min_rows": 400,
     },
     "prompt_injection_technical_benchmark": {
@@ -171,6 +182,10 @@ MODEL_SCHEMAS: Dict[str, Dict[str, Any]] = {
 
 _SYNT_WATERMARK_RE = re.compile(r"\s*\[Ref:\s*SYNT-\d+\]", re.IGNORECASE)
 _MODULE_WATERMARK_RE = re.compile(r"\s*\(Module ref \d+\)", re.IGNORECASE)
+_MODULE_CODE_WATERMARK_RE = re.compile(r"\s*\bfor module [A-Z]{2,6}-\d+\b", re.IGNORECASE)
+_IMPOSSIBLE_STACK_RE = re.compile(
+    r"\b(?:javascript django|typescript fastapi|go rails|python express)\b", re.IGNORECASE
+)
 _STRICT_BINARY_STR_RE = re.compile(r"^[01]$")
 _FRACTIONAL_OR_FLOAT_RE = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$")
 
@@ -180,7 +195,7 @@ INDEPENDENT_EVAL_SOURCES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("data/incoming/prompt_complexity_independent_benchmark_01.csv", ("prompt", "enhanced_prompt")),
     ("data/clean/validated_incoming/prompt_complexity_independent_benchmark_01_accepted.csv", ("prompt", "enhanced_prompt")),
     ("data/clean/independent_eval_dataset.csv", ("prompt", "enhanced_prompt")),
-    ("tests/data/model_comparison_benchmark_suite.json", ("prompt",)),
+    ("tests/data/benchmark_evaluation_suite.json", ("prompt",)),
 )
 
 
@@ -188,12 +203,29 @@ def strip_synthetic_watermark_tags(text: str) -> str:
     """Strip known synthetic suffix tags and normalize whitespace for family detection."""
     cleaned = _SYNT_WATERMARK_RE.sub("", text or "")
     cleaned = _MODULE_WATERMARK_RE.sub("", cleaned)
+    cleaned = _MODULE_CODE_WATERMARK_RE.sub("", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip().lower()
 
 
 def has_synthetic_watermark_tag(text: str) -> bool:
     """Return True if known synthetic watermark suffix markers appear in text."""
-    return bool(_SYNT_WATERMARK_RE.search(text or "") or _MODULE_WATERMARK_RE.search(text or ""))
+    return bool(
+        _SYNT_WATERMARK_RE.search(text or "")
+        or _MODULE_WATERMARK_RE.search(text or "")
+        or _MODULE_CODE_WATERMARK_RE.search(text or "")
+    )
+
+
+def has_repeated_sentence_padding(text: str) -> bool:
+    """Return True if a multi-word sentence (>=20 chars) repeats verbatim inside the same prompt."""
+    sents = [s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if len(s.strip()) >= 20]
+    counts = Counter(sents)
+    return any(v >= 2 for v in counts.values())
+
+
+def has_impossible_tech_stack(text: str) -> bool:
+    """Return True if known nonsensical cross-language framework pairings appear."""
+    return bool(_IMPOSSIBLE_STACK_RE.search(text or ""))
 
 
 def load_independent_evaluation_prompts(repo_root: Path = REPO_ROOT) -> pd.Series:
@@ -207,8 +239,8 @@ def load_independent_evaluation_prompts(repo_root: Path = REPO_ROOT) -> pd.Serie
         if full_path.suffix.lower() == ".json":
             try:
                 suite = json.loads(full_path.read_text(encoding="utf-8"))
-                cases = suite.get("test_cases", suite if isinstance(suite, list) else [])
-                vals = [str(c.get("prompt", "")).strip() for c in cases if c.get("prompt")]
+                cases = suite if isinstance(suite, list) else suite.get("test_cases", [])
+                vals = [str(c.get("prompt", "")).strip() for c in cases if isinstance(c, dict) and c.get("prompt")]
                 if vals:
                     parts.append(pd.Series(vals, dtype=str))
             except Exception:
@@ -435,17 +467,17 @@ def load_reference_datasets_with_status(
                         target_list = test_parts if ("val" in staged_rel or "test" in staged_rel) else train_parts
                         target_list.append(sdf[col].dropna().astype(str))
                         break
-        golden_p = root / "tests" / "data" / "model_comparison_benchmark_suite.json"
+        golden_p = root / "tests" / "data" / "benchmark_evaluation_suite.json"
         if golden_p.exists():
             try:
                 suite = json.loads(golden_p.read_text(encoding="utf-8"))
-                cases = suite.get("test_cases", suite if isinstance(suite, list) else [])
-                test_parts.append(pd.Series([str(c.get("prompt", "")) for c in cases if c.get("prompt")]))
-                loaded_sources.append("tests/data/model_comparison_benchmark_suite.json")
+                cases = suite if isinstance(suite, list) else suite.get("test_cases", [])
+                test_parts.append(pd.Series([str(c.get("prompt", "")) for c in cases if isinstance(c, dict) and c.get("prompt")]))
+                loaded_sources.append("tests/data/benchmark_evaluation_suite.json")
             except Exception:
-                missing_sources.append("tests/data/model_comparison_benchmark_suite.json")
+                missing_sources.append("tests/data/benchmark_evaluation_suite.json")
         else:
-            missing_sources.append("tests/data/model_comparison_benchmark_suite.json")
+            missing_sources.append("tests/data/benchmark_evaluation_suite.json")
         tr_s = pd.concat(train_parts, ignore_index=True).reset_index(drop=True) if train_parts else pd.Series([], dtype=str)
         te_s = pd.concat(test_parts, ignore_index=True).reset_index(drop=True) if test_parts else pd.Series([], dtype=str)
 
@@ -695,6 +727,37 @@ def validate_incoming_dataset(
         if schema_fail:
             continue
 
+        # 3b. Validate ALL supplied optional schema label columns when present in CSV
+        optional_bin_cols = schema.get("optional_binary_cols") or []
+        optional_cat_cols = schema.get("optional_categorical_cols") or []
+        for opt_col in list(optional_bin_cols) + list(optional_cat_cols):
+            if opt_col not in df.columns or opt_col in schema["required_label_cols"]:
+                continue
+            val = row.get(opt_col)
+            raw_val = raw_row[opt_col] if hasattr(raw_row, "__contains__") and opt_col in raw_row else val
+            if pd.isna(val) or (isinstance(raw_val, str) and not raw_val.strip()):
+                log_rejection(idx, row_dict, "NULL_OPTIONAL_LABEL", f"Supplied optional label '{opt_col}' is null")
+                schema_fail = True
+                break
+            if opt_col in optional_bin_cols:
+                int_val, err_code, err_detail = _strict_parse_binary(raw_val, val)
+                if err_code is not None or int_val is None:
+                    log_rejection(idx, row_dict, err_code or "INVALID_OPTIONAL_BINARY", f"Optional column '{opt_col}': {err_detail}")
+                    schema_fail = True
+                    break
+                row_dict[opt_col] = int_val
+            elif opt_col in schema.get("allowed_labels", {}):
+                allowed = schema["allowed_labels"][opt_col]
+                norm_cat = str(val).strip()
+                if norm_cat not in allowed:
+                    log_rejection(idx, row_dict, "INVALID_OPTIONAL_LABEL_VALUE", f"Optional column '{opt_col}'='{val}' not in {allowed}")
+                    schema_fail = True
+                    break
+                row_dict[opt_col] = norm_cat
+
+        if schema_fail:
+            continue
+
         # 4. Independent benchmark barrier (for training datasets)
         if dataset_purpose == "training" and prompt_norm in ref_eval_exact_set:
             log_rejection(
@@ -751,10 +814,14 @@ def validate_incoming_dataset(
             "prompt_norm": prompt_norm,
             "stripped_norm": stripped_norm,
             "label_sig": tuple(label_sig_parts),
+            "scenario_family": str(row_dict.get("scenario_family", "")).strip() if not pd.isna(row_dict.get("scenario_family", np.nan)) else "",
+            "contrast_group": str(row_dict.get("contrast_group", "")).strip() if not pd.isna(row_dict.get("contrast_group", np.nan)) else "",
             "max_test_sim": max_test_sim,
             "max_train_sim": max_train_sim,
             "is_near_train_dup": max_train_sim >= train_similarity_threshold,
             "has_watermark": has_synthetic_watermark_tag(prompt_str),
+            "has_boilerplate_padding": has_repeated_sentence_padding(prompt_str),
+            "has_impossible_stack": has_impossible_tech_stack(prompt_str),
         })
 
     # Pass 2A: Exact in-batch duplicates & full-group quarantine of contradictory exact duplicates
@@ -783,20 +850,32 @@ def validate_incoming_dataset(
 
     exact_survivors.sort(key=lambda c: c["idx"])
 
-    # Pass 2B: In-batch near-duplicate family clustering & full-group contradictory family quarantine
+    # Pass 2B: In-batch near-duplicate template family clustering vs legitimate contrastive pair preservation
     n_surv = len(exact_survivors)
-    parent = list(range(n_surv))
+    parent_contradictory = list(range(n_surv))
+    parent_template = list(range(n_surv))
 
-    def _find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
+    def _find(arr: List[int], x: int) -> int:
+        while arr[x] != x:
+            arr[x] = arr[arr[x]]
+            x = arr[x]
         return x
 
-    def _union(a: int, b: int) -> None:
-        ra, rb = _find(a), _find(b)
+    def _union(arr: List[int], a: int, b: int) -> None:
+        ra, rb = _find(arr, a), _find(arr, b)
         if ra != rb:
-            parent[rb] = ra
+            arr[rb] = ra
+
+    def _is_contrastive_pair(ca: Dict[str, Any], cb: Dict[str, Any]) -> bool:
+        if ca["prompt_norm"] == cb["prompt_norm"]:
+            return False
+        fa, fb = ca["scenario_family"], cb["scenario_family"]
+        cga, cgb = ca["contrast_group"], cb["contrast_group"]
+        if fa and fb and fa == fb and fa.lower().startswith("pair_"):
+            return True
+        if cga and cgb and cga != cgb:
+            return True
+        return False
 
     # Cluster identical stripped bases
     stripped_first: Dict[str, int] = {}
@@ -804,15 +883,18 @@ def validate_incoming_dataset(
         sn = c["stripped_norm"]
         if sn:
             if sn in stripped_first:
-                _union(stripped_first[sn], i)
+                prev_i = stripped_first[sn]
+                _union(parent_template, prev_i, i)
+                if not _is_contrastive_pair(exact_survivors[prev_i], c):
+                    _union(parent_contradictory, prev_i, i)
             else:
                 stripped_first[sn] = i
 
-    # Cluster TF-IDF near-duplicates within batch
+    # Cluster TF-IDF near-duplicates within batch using sublinear TF so repeated filler doesn't dominate
     in_batch_max_sim = [0.0] * n_surv
     if n_surv >= 2:
         try:
-            in_vec = TfidfVectorizer(ngram_range=(1, 2), stop_words="english", max_features=15000)
+            in_vec = TfidfVectorizer(ngram_range=(1, 2), stop_words="english", sublinear_tf=True, max_features=15000)
             in_mat = in_vec.fit_transform([c["prompt_str"] for c in exact_survivors])
             sim_mat = cosine_similarity(in_mat)
             np.fill_diagonal(sim_mat, 0.0)
@@ -821,98 +903,207 @@ def validate_incoming_dataset(
                 in_batch_max_sim[i] = float(row_max[i])
             ii, jj = np.where(np.triu(sim_mat, k=1) >= in_batch_similarity_threshold)
             for a, b in zip(ii.tolist(), jj.tolist()):
-                _union(a, b)
+                # Template family clustering ignores same-pair counterfactual twins so legitimate pairs aren't miscounted
+                same_pair_only = (
+                    bool(exact_survivors[a]["scenario_family"])
+                    and exact_survivors[a]["scenario_family"] == exact_survivors[b]["scenario_family"]
+                    and exact_survivors[a]["scenario_family"].lower().startswith("pair_")
+                )
+                if not same_pair_only:
+                    _union(parent_template, a, b)
+                if not _is_contrastive_pair(exact_survivors[a], exact_survivors[b]):
+                    _union(parent_contradictory, a, b)
         except ValueError:
             pass
 
-    comp_map: Dict[int, List[int]] = defaultdict(list)
+    contradictory_comps: Dict[int, List[int]] = defaultdict(list)
     for i in range(n_surv):
-        comp_map[_find(i)].append(i)
+        contradictory_comps[_find(parent_contradictory, i)].append(i)
+
+    quarantined_positions = set()
+    contradictory_near_dup_groups = 0
+    for _, member_pos in sorted(contradictory_comps.items(), key=lambda kv: min(kv[1])):
+        if len(member_pos) < 2:
+            continue
+        members = [exact_survivors[pos] for pos in member_pos]
+        if len({m["label_sig"] for m in members}) > 1:
+            contradictory_near_dup_groups += 1
+            row_indices = [str(m["idx"]) for m in members]
+            for pos, m in zip(member_pos, members):
+                quarantined_positions.add(pos)
+                log_rejection(
+                    m["idx"], m["row_dict"], "CONTRADICTORY_NEAR_DUPLICATE_GROUP",
+                    f"Conflicting labels across near-duplicate family rows {','.join(row_indices)}"
+                )
+
+    template_comps: Dict[int, List[int]] = defaultdict(list)
+    for i in range(n_surv):
+        if i not in quarantined_positions:
+            template_comps[_find(parent_template, i)].append(i)
 
     accepted_records: List[Dict[str, Any]] = []
     flagged_records: List[Dict[str, Any]] = []
     near_dup_clusters_info: List[Dict[str, Any]] = []
-    contradictory_near_dup_groups = 0
     near_dup_accepted_count = 0
     watermark_tagged_count = 0
+    boilerplate_padding_count = 0
+    impossible_stack_count = 0
 
     cluster_counter = 0
-    for _, member_pos in sorted(comp_map.items(), key=lambda kv: min(kv[1])):
-        members = [exact_survivors[pos] for pos in member_pos]
-        if len(members) >= 2:
-            distinct_sigs = {m["label_sig"] for m in members}
-            if len(distinct_sigs) > 1:
-                contradictory_near_dup_groups += 1
-                row_indices = [str(m["idx"]) for m in members]
-                for m in members:
-                    log_rejection(
-                        m["idx"], m["row_dict"], "CONTRADICTORY_NEAR_DUPLICATE_GROUP",
-                        f"Conflicting labels across near-duplicate family rows {','.join(row_indices)}"
-                    )
-                continue
-
+    cluster_id_by_pos: Dict[int, str] = {}
+    cluster_size_by_pos: Dict[int, int] = {}
+    for _, member_pos in sorted(template_comps.items(), key=lambda kv: min(kv[1])):
+        if len(member_pos) >= 2:
             cluster_counter += 1
-            cluster_id = f"FAMILY_{cluster_counter:03d}"
+            cid = f"FAMILY_{cluster_counter:03d}"
             cluster_max_sim = max(in_batch_max_sim[pos] for pos in member_pos)
             near_dup_clusters_info.append({
-                "cluster_id": cluster_id,
-                "size": len(members),
+                "cluster_id": cid,
+                "size": len(member_pos),
                 "max_similarity": round(cluster_max_sim, 4),
-                "row_indices": [int(m["idx"]) for m in members],
+                "row_indices": [int(exact_survivors[pos]["idx"]) for pos in member_pos],
             })
+            for pos in member_pos:
+                cluster_id_by_pos[pos] = cid
+                cluster_size_by_pos[pos] = len(member_pos)
         else:
-            cluster_id = ""
+            for pos in member_pos:
+                cluster_id_by_pos[pos] = ""
+                cluster_size_by_pos[pos] = 1
 
-        for pos in member_pos:
-            cand = exact_survivors[pos]
-            row_dict = cand["row_dict"]
-            clean_row = dict(row_dict)
-            clean_row["_row_index"] = cand["idx"]
-            clean_row["_provenance_source"] = str(row_dict.get("source") or f"incoming_{csv_path.name}")
-            clean_row["_provenance_review_status"] = str(row_dict.get("review_status") or "unreviewed")
-            clean_row["_provenance_dataset_purpose"] = dataset_purpose
-            clean_row["_provenance_validated_at"] = datetime.now(timezone.utc).isoformat()
-            clean_row["_provenance_is_ai_generated"] = _infer_ai_generated_flag(row_dict.get("source"))
-            clean_row["_max_test_similarity"] = round(cand["max_test_sim"], 4)
-            clean_row["_max_train_similarity"] = round(cand["max_train_sim"], 4)
-            clean_row["_in_batch_max_similarity"] = round(in_batch_max_sim[pos], 4)
-            clean_row["_in_batch_cluster_id"] = cluster_id
-            clean_row["_in_batch_cluster_size"] = len(member_pos)
+    contrastive_families_seen: Dict[str, List[Tuple[Any, ...]]] = defaultdict(list)
+    for i, cand in enumerate(exact_survivors):
+        if i not in quarantined_positions and cand["scenario_family"].lower().startswith("pair_"):
+            contrastive_families_seen[cand["scenario_family"]].append(cand["label_sig"])
+    contrastive_pairs_preserved = sum(1 for sigs in contrastive_families_seen.values() if len(sigs) >= 2 and len(set(sigs)) >= 2)
 
-            warnings: List[str] = []
-            if cand["is_near_train_dup"]:
-                warnings.append(f"HIGH_TRAIN_SIMILARITY_{cand['max_train_sim']:.3f}")
-            if len(member_pos) >= 2:
-                near_dup_accepted_count += 1
-                warnings.append(f"IN_BATCH_NEAR_DUPLICATE_FAMILY_{cluster_id}")
-            if cand["has_watermark"]:
-                watermark_tagged_count += 1
-                warnings.append("SYNTHETIC_WATERMARK_TAG")
+    # First pass over surviving records to finalize quality & approval gate metadata before CSV write
+    surviving_positions = [i for i in range(n_surv) if i not in quarantined_positions]
+    accepted_count = len(surviving_positions)
+    rejected_count = len(rejected_records)
+    min_required = expected_min_rows if expected_min_rows is not None else schema.get("expected_min_rows")
+    meets_min_rows = True if min_required is None else (accepted_count >= int(min_required))
+    structural_status = "STRUCTURAL_VALIDATION_PASSED" if (accepted_count > 0 and meets_min_rows) else "STRUCTURAL_VALIDATION_FAILED"
+    validation_status = "PASSED" if meets_min_rows else "FAILED_BELOW_MIN_ROWS"
 
-            if warnings:
-                clean_row["_audit_warning"] = ";".join(warnings)
-                flagged_records.append(clean_row)
+    for pos in surviving_positions:
+        cand = exact_survivors[pos]
+        if cluster_size_by_pos.get(pos, 1) >= 2:
+            near_dup_accepted_count += 1
+        if cand["has_watermark"]:
+            watermark_tagged_count += 1
+        if cand["has_boilerplate_padding"]:
+            boilerplate_padding_count += 1
+        if cand["has_impossible_stack"]:
+            impossible_stack_count += 1
 
-            accepted_records.append(clean_row)
+    rev_counts_preview = (
+        dict(Counter(str(exact_survivors[pos]["row_dict"].get("review_status") or "unspecified").strip() for pos in surviving_positions))
+        if surviving_positions else {}
+    )
+    human_reviewed_statuses = {"human_verified", "human_reviewed", "approved"}
+    accepted_human_reviewed = sum(v for k, v in rev_counts_preview.items() if k.lower() in human_reviewed_statuses)
+    human_review_status = (
+        "HUMAN_REVIEW_APPROVED" if (accepted_count > 0 and accepted_human_reviewed == accepted_count) else "HUMAN_REVIEW_PENDING"
+    )
+    ref_complete = bool(reference_status.get("reference_coverage_complete", False))
+    reference_coverage_status = "COMPLETE_REFERENCE_COVERAGE" if ref_complete else "INCOMPLETE_REFERENCE_COVERAGE"
+
+    quality_review_reasons: List[str] = []
+    near_dup_fraction = (near_dup_accepted_count / accepted_count) if accepted_count else 0.0
+    if watermark_tagged_count > 0:
+        quality_review_reasons.append(f"SYNTHETIC_WATERMARKS_DETECTED({watermark_tagged_count})")
+    if near_dup_fraction > 0.15:
+        quality_review_reasons.append(f"EXCESSIVE_TEMPLATE_CLONING({near_dup_accepted_count}/{accepted_count}={near_dup_fraction:.1%})")
+    if boilerplate_padding_count > 0:
+        quality_review_reasons.append(f"WITHIN_PROMPT_BOILERPLATE_PADDING({boilerplate_padding_count})")
+    if impossible_stack_count > 0:
+        quality_review_reasons.append(f"IMPOSSIBLE_TECH_STACK_PAIRINGS({impossible_stack_count})")
+    if (rejection_reasons_counter.get("CONTRADICTORY_DUPLICATE_GROUP", 0) + rejection_reasons_counter.get("CONTRADICTORY_NEAR_DUPLICATE_GROUP", 0)) > 0:
+        quality_review_reasons.append("CONTRADICTORY_RECORDS_QUARANTINED")
+
+    quality_status = "QUALITY_APPROVED" if not quality_review_reasons else "QUALITY_REVIEW_REQUIRED"
+
+    if structural_status != "STRUCTURAL_VALIDATION_PASSED":
+        approval_status = "BLOCKED_VALIDATION_FAILED"
+    elif reference_coverage_status != "COMPLETE_REFERENCE_COVERAGE":
+        approval_status = "BLOCKED_INCOMPLETE_REFERENCES"
+    elif quality_status != "QUALITY_APPROVED":
+        approval_status = "QUALITY_REVIEW_REQUIRED"
+    elif human_review_status != "HUMAN_REVIEW_APPROVED":
+        approval_status = "HUMAN_REVIEW_PENDING"
+    else:
+        approval_status = "APPROVED_FOR_TRAINING" if dataset_purpose == "training" else "APPROVED_FOR_INDEPENDENT_EVALUATION"
+
+    approval_gate = {
+        "structural_status": structural_status,
+        "quality_status": quality_status,
+        "human_review_status": human_review_status,
+        "reference_coverage_status": reference_coverage_status,
+        "approval_status": approval_status,
+        "approved_for_training": approval_status == "APPROVED_FOR_TRAINING",
+        "approved_for_independent_evaluation": approval_status == "APPROVED_FOR_INDEPENDENT_EVALUATION",
+        "quality_review_required": quality_status == "QUALITY_REVIEW_REQUIRED",
+        "human_review_pending": human_review_status != "HUMAN_REVIEW_APPROVED",
+        "incomplete_reference_coverage": reference_coverage_status != "COMPLETE_REFERENCE_COVERAGE",
+        "quality_review_reasons": quality_review_reasons,
+    }
+
+    for pos in surviving_positions:
+        cand = exact_survivors[pos]
+        row_dict = cand["row_dict"]
+        cid = cluster_id_by_pos.get(pos, "")
+        csize = cluster_size_by_pos.get(pos, 1)
+
+        clean_row = dict(row_dict)
+        clean_row["_row_index"] = cand["idx"]
+        clean_row["_provenance_source"] = str(row_dict.get("source") or f"incoming_{csv_path.name}")
+        clean_row["_provenance_review_status"] = str(row_dict.get("review_status") or "unreviewed")
+        clean_row["_provenance_dataset_purpose"] = dataset_purpose
+        clean_row["_provenance_approval_status"] = approval_status
+        clean_row["_provenance_approved_for_pipeline"] = approval_status in ("APPROVED_FOR_TRAINING", "APPROVED_FOR_INDEPENDENT_EVALUATION")
+        clean_row["_provenance_validated_at"] = datetime.now(timezone.utc).isoformat()
+        clean_row["_provenance_is_ai_generated"] = _infer_ai_generated_flag(row_dict.get("source"))
+        clean_row["_max_test_similarity"] = round(cand["max_test_sim"], 4)
+        clean_row["_max_train_similarity"] = round(cand["max_train_sim"], 4)
+        clean_row["_in_batch_max_similarity"] = round(in_batch_max_sim[pos], 4)
+        clean_row["_in_batch_cluster_id"] = cid
+        clean_row["_in_batch_cluster_size"] = csize
+
+        warnings: List[str] = []
+        if cand["is_near_train_dup"]:
+            warnings.append(f"HIGH_TRAIN_SIMILARITY_{cand['max_train_sim']:.3f}")
+        if csize >= 2:
+            warnings.append(f"IN_BATCH_NEAR_DUPLICATE_FAMILY_{cid}")
+        if cand["has_watermark"]:
+            warnings.append("SYNTHETIC_WATERMARK_TAG")
+        if cand["has_boilerplate_padding"]:
+            warnings.append("REPEATED_SENTENCE_PADDING")
+        if cand["has_impossible_stack"]:
+            warnings.append("IMPOSSIBLE_TECH_STACK")
+
+        if warnings:
+            clean_row["_audit_warning"] = ";".join(warnings)
+            flagged_records.append(clean_row)
+
+        accepted_records.append(clean_row)
 
     accepted_records.sort(key=lambda r: int(r["_row_index"]))
     accepted_df = pd.DataFrame(accepted_records)
     rejected_df = pd.DataFrame(rejected_records)
-
-    accepted_count = len(accepted_records)
-    rejected_count = len(rejected_records)
     flagged_count = len(flagged_records)
 
-    min_required = expected_min_rows if expected_min_rows is not None else schema.get("expected_min_rows")
-    meets_min_rows = True if min_required is None else (accepted_count >= int(min_required))
-    validation_status = "PASSED" if meets_min_rows else "FAILED_BELOW_MIN_ROWS"
+    # Compute class distributions (required + supplied optional label columns) and actual provenance breakdowns
+    dist_cols = list(schema["required_label_cols"])
+    for opt_c in list(schema.get("optional_binary_cols") or []) + list(schema.get("optional_categorical_cols") or []):
+        if opt_c in df.columns and opt_c not in dist_cols:
+            dist_cols.append(opt_c)
 
-    # Compute class distributions and actual provenance breakdowns
     def _dist_for_records(records_df: pd.DataFrame) -> Dict[str, Dict[str, int]]:
         out: Dict[str, Dict[str, int]] = {}
         if records_df.empty:
             return out
-        for col in schema["required_label_cols"]:
+        for col in dist_cols:
             if col in records_df.columns:
                 vc = records_df[col].dropna().astype(str).value_counts().to_dict()
                 out[col] = {str(k): int(v) for k, v in vc.items()}
@@ -932,7 +1123,6 @@ def validate_incoming_dataset(
         dict(Counter(df["review_status"].fillna("unspecified").astype(str)))
         if "review_status" in df.columns else {"unspecified": total_records}
     )
-    human_reviewed_statuses = {"human_verified", "human_reviewed", "approved"}
     human_reviewed_count = sum(v for k, v in rev_counts.items() if k.strip().lower() in human_reviewed_statuses)
     pending_human_count = sum(v for k, v in rev_counts.items() if "pending" in k.strip().lower())
     provenance_summary = {
@@ -946,15 +1136,19 @@ def validate_incoming_dataset(
     }
 
     print("\n" + "=" * 80)
-    print("VALIDATION AUDIT SUMMARY")
+    print("VALIDATION & APPROVAL GATE SUMMARY")
     print("=" * 80)
-    print(f"Validation Status:    {validation_status}")
+    print(f"Structural Status:    {structural_status} (validation_status={validation_status})")
+    print(f"Quality Status:       {quality_status}")
+    print(f"Human Review Status:  {human_review_status}")
+    print(f"Reference Coverage:   {reference_coverage_status}")
+    print(f"Final Approval Gate:  {approval_status}")
     print(f"Total Incoming Rows:  {total_records:,}")
     pct_acc = f" ({accepted_count/total_records*100:.1f}%)" if total_records else ""
     pct_rej = f" ({rejected_count/total_records*100:.1f}%)" if total_records else ""
     print(f"Accepted Records:     {accepted_count:,}{pct_acc}" + (f" [min required: {min_required}]" if min_required is not None else ""))
     print(f"Rejected Records:     {rejected_count:,}{pct_rej}")
-    print(f"Flagged Warnings:     {flagged_count:,} (near-dup family rows={near_dup_accepted_count:,}, watermarked={watermark_tagged_count:,})")
+    print(f"Flagged Warnings:     {flagged_count:,} (near-dup family rows={near_dup_accepted_count:,}, watermarked={watermark_tagged_count:,}, pairs_preserved={contrastive_pairs_preserved:,})")
     if rejection_reasons_counter:
         print("\nRejection Breakdown by Reason:")
         for r_reason, count in sorted(rejection_reasons_counter.items(), key=lambda x: -x[1]):
@@ -1001,12 +1195,15 @@ def validate_incoming_dataset(
     audit_summary = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "validation_status": validation_status,
+        "structural_status": structural_status,
+        "approval_gate": approval_gate,
         "input_file": str(csv_path),
         "input_sha256": file_sha256,
         "target_model": target_model,
         "target_model_name": model_name,
         "dataset_purpose": dataset_purpose,
-        "training_eligible": dataset_purpose == "training",
+        "training_eligible": approval_gate["approved_for_training"],
+        "evaluation_eligible": approval_gate["approved_for_independent_evaluation"],
         "expected_min_rows": int(min_required) if min_required is not None else None,
         "meets_min_rows": bool(meets_min_rows),
         "total_incoming_records": total_records,
@@ -1021,8 +1218,11 @@ def validate_incoming_dataset(
             "in_batch_similarity_threshold": in_batch_similarity_threshold,
             "near_duplicate_clusters_count": len(near_dup_clusters_info),
             "near_duplicate_accepted_records": near_dup_accepted_count,
+            "contrastive_pairs_preserved": contrastive_pairs_preserved,
             "contradictory_near_duplicate_groups_quarantined": contradictory_near_dup_groups,
             "watermark_tagged_accepted_records": watermark_tagged_count,
+            "boilerplate_padding_accepted_records": boilerplate_padding_count,
+            "impossible_tech_stack_records": impossible_stack_count,
             "stripped_unique_bases_accepted": len({strip_synthetic_watermark_tags(str(r.get(prompt_col, ""))) for r in accepted_records}),
             "near_duplicate_clusters": near_dup_clusters_info,
         },
@@ -1050,9 +1250,13 @@ def validate_incoming_dataset(
     md_lines = [
         f"# Incoming Dataset Validation Report: `{csv_path.name}`",
         f"- **Audit Date**: {audit_summary['timestamp']}",
-        f"- **Validation Status**: **{validation_status}**",
+        f"- **Structural Status**: **{structural_status}** (`{validation_status}`)",
+        f"- **Quality Status**: **{quality_status}**",
+        f"- **Human Review Status**: **{human_review_status}**",
+        f"- **Reference Coverage**: **{reference_coverage_status}**",
+        f"- **Final Approval Gate**: **`{approval_status}`** (approved_for_training=`{approval_gate['approved_for_training']}`, approved_for_independent_evaluation=`{approval_gate['approved_for_independent_evaluation']}`)",
         f"- **Target Model**: {model_name} (`{target_model}`)",
-        f"- **Dataset Purpose**: `{dataset_purpose}` (training_eligible=`{dataset_purpose == 'training'}`)",
+        f"- **Dataset Purpose**: `{dataset_purpose}`",
         f"- **Source File Hash**: `{file_sha256[:16]}...`",
         "",
         "## Summary Metrics",
@@ -1060,10 +1264,15 @@ def validate_incoming_dataset(
         f"- **Accepted Clean Rows**: **{accepted_count:,}**" + (f" (required minimum: {min_required})" if min_required is not None else ""),
         f"- **Rejected Rows**: **{rejected_count:,}**",
         f"- **Flagged Warnings**: **{flagged_count:,}**",
-        f"- **Near-Duplicate Clusters (Accepted)**: {len(near_dup_clusters_info)} clusters / {near_dup_accepted_count} rows",
+        f"- **Near-Duplicate Template Clusters (Accepted)**: {len(near_dup_clusters_info)} clusters / {near_dup_accepted_count} rows",
+        f"- **Contrastive Pairs Preserved**: {contrastive_pairs_preserved}",
         f"- **Watermark-Tagged Accepted Rows**: {watermark_tagged_count}",
+        f"- **Within-Prompt Boilerplate Padding Rows**: {boilerplate_padding_count}",
         f"- **Test Leakage Violations Prevented**: **{audit_summary['leakage_audit']['test_set_exact_leaks'] + audit_summary['leakage_audit']['test_set_similarity_leaks']}**",
         f"- **Missing Reference Files**: {len(reference_status['missing_sources'])}",
+        "",
+        "## Quality Review Reasons",
+        f"- {', '.join(quality_review_reasons) if quality_review_reasons else 'None (Quality checks passed)'}",
         "",
         "## Class Distribution (Accepted)",
         f"```json\n{json.dumps(class_distribution['accepted'], indent=2)}\n```",
