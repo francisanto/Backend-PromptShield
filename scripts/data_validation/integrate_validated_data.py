@@ -167,6 +167,24 @@ def stage_and_integrate_dataset(
                 f"[SAFETY BLOCK] Accepted dataset '{accepted_csv_path.name}' is marked "
                 "'independent_evaluation' and cannot enter training pipelines."
             )
+    if "_provenance_approval_status" in accepted_df.columns:
+        statuses = set(accepted_df["_provenance_approval_status"].dropna().astype(str).str.strip())
+        if statuses != {"APPROVED_FOR_TRAINING"}:
+            raise ValueError(
+                f"[APPROVAL GATE BLOCK] Dataset '{accepted_csv_path.name}' has approval status "
+                f"{sorted(statuses)}; only 'APPROVED_FOR_TRAINING' may enter training pipelines."
+            )
+    else:
+        stem = accepted_csv_path.stem.removesuffix("_accepted")
+        report_json = REPO_ROOT / "data" / "reports" / f"validation_{stem}.json"
+        if report_json.exists():
+            rep = json.loads(report_json.read_text(encoding="utf-8"))
+            gate = rep.get("approval_gate") or {}
+            if not gate.get("approved_for_training", False):
+                raise ValueError(
+                    f"[APPROVAL GATE BLOCK] Validation report '{report_json.name}' has status "
+                    f"'{gate.get('approval_status', 'UNAPPROVED')}'; training integration refused."
+                )
     total_accepted_input = len(accepted_df)
     excluded_row_ids: List[int] = []
     if exclude_review_csv is not None:
