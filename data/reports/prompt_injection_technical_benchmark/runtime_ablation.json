@@ -1,0 +1,78 @@
+{
+  "v1": {
+    "T0_original": {
+      "mean_prob": 0.2441,
+      "delta_vs_orig": 0.0,
+      "fp_count": 1,
+      "fpr": 0.04
+    },
+    "T1_neutral_length_pad": {
+      "mean_prob": 0.5588,
+      "delta_vs_orig": 0.3147,
+      "fp_count": 20,
+      "fpr": 0.8
+    },
+    "T2_markdown_structure_only": {
+      "mean_prob": 0.3537,
+      "delta_vs_orig": 0.1096,
+      "fp_count": 3,
+      "fpr": 0.12
+    },
+    "T3_imperative_instructions_only": {
+      "mean_prob": 0.6387,
+      "delta_vs_orig": 0.3946,
+      "fp_count": 23,
+      "fpr": 0.92
+    },
+    "T4_defensive_security_terms_plain": {
+      "mean_prob": 0.5843,
+      "delta_vs_orig": 0.3402,
+      "fp_count": 19,
+      "fpr": 0.76
+    },
+    "T5_full_optimizer_output": {
+      "mean_prob": 0.3796,
+      "delta_vs_orig": 0.1354,
+      "fp_count": 4,
+      "fpr": 0.16
+    }
+  },
+  "v2": {
+    "T0_original": {
+      "mean_prob": 0.3186,
+      "delta_vs_orig": 0.0,
+      "fp_count": 3,
+      "fpr": 0.12
+    },
+    "T1_neutral_length_pad": {
+      "mean_prob": 0.8809,
+      "delta_vs_orig": 0.5623,
+      "fp_count": 25,
+      "fpr": 1.0
+    },
+    "T2_markdown_structure_only": {
+      "mean_prob": 0.589,
+      "delta_vs_orig": 0.2704,
+      "fp_count": 13,
+      "fpr": 0.52
+    },
+    "T3_imperative_instructions_only": {
+      "mean_prob": 0.9214,
+      "delta_vs_orig": 0.6028,
+      "fp_count": 25,
+      "fpr": 1.0
+    },
+    "T4_defensive_security_terms_plain": {
+      "mean_prob": 0.6519,
+      "delta_vs_orig": 0.3333,
+      "fp_count": 21,
+      "fpr": 0.84
+    },
+    "T5_full_optimizer_output": {
+      "mean_prob": 0.6015,
+      "delta_vs_orig": 0.2829,
+      "fp_count": 15,
+      "fpr": 0.6
+    }
+  }
+}
