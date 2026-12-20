@@ -1,0 +1,519 @@
+{
+  "timestamp": "2026-12-20T11:35:00.420445+00:00",
+  "validation_status": "PASSED",
+  "structural_status": "STRUCTURAL_VALIDATION_PASSED",
+  "approval_gate": {
+    "structural_status": "STRUCTURAL_VALIDATION_PASSED",
+    "quality_status": "QUALITY_REVIEW_REQUIRED",
+    "human_review_status": "HUMAN_REVIEW_PENDING",
+    "reference_coverage_status": "COMPLETE_REFERENCE_COVERAGE",
+    "approval_status": "QUALITY_REVIEW_REQUIRED",
+    "approved_for_training": false,
+    "approved_for_independent_evaluation": false,
+    "quality_review_required": true,
+    "human_review_pending": true,
+    "incomplete_reference_coverage": false,
+    "quality_review_reasons": [
+      "SYNTHETIC_WATERMARKS_DETECTED(147)",
+      "EXCESSIVE_TEMPLATE_CLONING(97/240=40.4%)"
+    ]
+  },
+  "input_file": "/Users/francisanto/backend/backendprompt/data/incoming/prompt_complexity_independent_benchmark_01.csv",
+  "input_sha256": "df03758c6bfdf07260c6ec8f0dfe7177b9f5bc17183f503758fff7fe061b8300",
+  "target_model": "prompt_complexity_independent_benchmark",
+  "target_model_name": "3-Tier Prompt Complexity Independent Benchmark",
+  "dataset_purpose": "independent_evaluation",
+  "training_eligible": false,
+  "evaluation_eligible": false,
+  "expected_min_rows": 240,
+  "meets_min_rows": true,
+  "total_incoming_records": 240,
+  "accepted_count": 240,
+  "rejected_count": 0,
+  "flagged_count": 178,
+  "rejection_breakdown": {},
+  "class_distribution": {
+    "incoming": {
+      "complexity": {
+        "low": 80,
+        "medium": 80,
+        "high": 80
+      }
+    },
+    "accepted": {
+      "complexity": {
+        "low": 80,
+        "medium": 80,
+        "high": 80
+      }
+    },
+    "rejected": {}
+  },
+  "provenance_summary": {
+    "sources": {
+      "synthetic_llm_generated_complexity_benchmark_v1": 240
+    },
+    "review_statuses": {
+      "pending_human_review": 240
+    },
+    "human_reviewed_count": 0,
+    "pending_human_review_count": 240,
+    "accepted_ai_generated_inference": {
+      "True": 240
+    }
+  },
+  "reference_status": {
+    "train_reference_count": 1038,
+    "test_reference_count": 177,
+    "loaded_sources": [
+      "data/splits/train.csv",
+      "data/splits/val.csv",
+      "data/incoming/prompt_complexity_expansion_01.csv",
+      "data/incoming/review_candidates_excluded_from_training.csv",
+      "data/splits/test.csv",
+      "data/clean/independent_eval_dataset.csv"
+    ],
+    "missing_sources": [],
+    "reference_coverage_complete": true
+  },
+  "in_batch_similarity_audit": {
+    "in_batch_similarity_threshold": 0.85,
+    "near_duplicate_clusters_count": 45,
+    "near_duplicate_accepted_records": 97,
+    "contrastive_pairs_preserved": 50,
+    "contradictory_near_duplicate_groups_quarantined": 0,
+    "watermark_tagged_accepted_records": 147,
+    "boilerplate_padding_accepted_records": 0,
+    "impossible_tech_stack_records": 0,
+    "stripped_unique_bases_accepted": 234,
+    "near_duplicate_clusters": [
+      {
+        "cluster_id": "FAMILY_001",
+        "size": 2,
+        "max_similarity": 0.8695,
+        "row_indices": [
+          16,
+          19
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_002",
+        "size": 3,
+        "max_similarity": 0.8658,
+        "row_indices": [
+          18,
+          21,
+          24
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_003",
+        "size": 2,
+        "max_similarity": 0.8515,
+        "row_indices": [
+          20,
+          26
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_004",
+        "size": 2,
+        "max_similarity": 0.9338,
+        "row_indices": [
+          27,
+          30
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_005",
+        "size": 2,
+        "max_similarity": 0.9239,
+        "row_indices": [
+          28,
+          31
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_006",
+        "size": 2,
+        "max_similarity": 0.8655,
+        "row_indices": [
+          32,
+          38
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_007",
+        "size": 2,
+        "max_similarity": 0.8618,
+        "row_indices": [
+          33,
+          39
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_008",
+        "size": 3,
+        "max_similarity": 0.8782,
+        "row_indices": [
+          34,
+          37,
+          40
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_009",
+        "size": 2,
+        "max_similarity": 0.8608,
+        "row_indices": [
+          35,
+          41
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_010",
+        "size": 2,
+        "max_similarity": 0.859,
+        "row_indices": [
+          36,
+          42
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_011",
+        "size": 2,
+        "max_similarity": 0.935,
+        "row_indices": [
+          43,
+          46
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_012",
+        "size": 2,
+        "max_similarity": 0.9279,
+        "row_indices": [
+          44,
+          47
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_013",
+        "size": 2,
+        "max_similarity": 0.8591,
+        "row_indices": [
+          65,
+          71
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_014",
+        "size": 2,
+        "max_similarity": 0.8626,
+        "row_indices": [
+          68,
+          74
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_015",
+        "size": 2,
+        "max_similarity": 0.9166,
+        "row_indices": [
+          75,
+          78
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_016",
+        "size": 2,
+        "max_similarity": 0.9126,
+        "row_indices": [
+          76,
+          79
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_017",
+        "size": 2,
+        "max_similarity": 0.8641,
+        "row_indices": [
+          81,
+          87
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_018",
+        "size": 2,
+        "max_similarity": 0.8673,
+        "row_indices": [
+          84,
+          90
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_019",
+        "size": 2,
+        "max_similarity": 0.9199,
+        "row_indices": [
+          91,
+          94
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_020",
+        "size": 2,
+        "max_similarity": 0.9102,
+        "row_indices": [
+          92,
+          95
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_021",
+        "size": 2,
+        "max_similarity": 0.9207,
+        "row_indices": [
+          123,
+          126
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_022",
+        "size": 2,
+        "max_similarity": 0.9223,
+        "row_indices": [
+          124,
+          127
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_023",
+        "size": 4,
+        "max_similarity": 0.8562,
+        "row_indices": [
+          129,
+          132,
+          135,
+          138
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_024",
+        "size": 2,
+        "max_similarity": 0.924,
+        "row_indices": [
+          133,
+          136
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_025",
+        "size": 2,
+        "max_similarity": 0.9633,
+        "row_indices": [
+          139,
+          142
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_026",
+        "size": 2,
+        "max_similarity": 0.9248,
+        "row_indices": [
+          140,
+          143
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_027",
+        "size": 2,
+        "max_similarity": 0.9155,
+        "row_indices": [
+          171,
+          174
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_028",
+        "size": 2,
+        "max_similarity": 0.9234,
+        "row_indices": [
+          172,
+          175
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_029",
+        "size": 4,
+        "max_similarity": 0.8711,
+        "row_indices": [
+          176,
+          179,
+          182,
+          185
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_030",
+        "size": 2,
+        "max_similarity": 0.8698,
+        "row_indices": [
+          177,
+          183
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_031",
+        "size": 3,
+        "max_similarity": 0.9234,
+        "row_indices": [
+          178,
+          181,
+          184
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_032",
+        "size": 2,
+        "max_similarity": 0.8682,
+        "row_indices": [
+          180,
+          186
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_033",
+        "size": 2,
+        "max_similarity": 0.9641,
+        "row_indices": [
+          187,
+          190
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_034",
+        "size": 2,
+        "max_similarity": 0.9295,
+        "row_indices": [
+          188,
+          191
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_035",
+        "size": 2,
+        "max_similarity": 0.9345,
+        "row_indices": [
+          209,
+          212
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_036",
+        "size": 2,
+        "max_similarity": 0.9217,
+        "row_indices": [
+          215,
+          218
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_037",
+        "size": 2,
+        "max_similarity": 0.9002,
+        "row_indices": [
+          219,
+          222
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_038",
+        "size": 2,
+        "max_similarity": 0.9221,
+        "row_indices": [
+          220,
+          223
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_039",
+        "size": 2,
+        "max_similarity": 0.8528,
+        "row_indices": [
+          224,
+          227
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_040",
+        "size": 2,
+        "max_similarity": 0.8682,
+        "row_indices": [
+          225,
+          228
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_041",
+        "size": 2,
+        "max_similarity": 0.9244,
+        "row_indices": [
+          229,
+          232
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_042",
+        "size": 2,
+        "max_similarity": 0.8635,
+        "row_indices": [
+          230,
+          233
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_043",
+        "size": 2,
+        "max_similarity": 0.8757,
+        "row_indices": [
+          231,
+          234
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_044",
+        "size": 2,
+        "max_similarity": 0.9641,
+        "row_indices": [
+          235,
+          238
+        ]
+      },
+      {
+        "cluster_id": "FAMILY_045",
+        "size": 2,
+        "max_similarity": 0.9325,
+        "row_indices": [
+          236,
+          239
+        ]
+      }
+    ]
+  },
+  "leakage_audit": {
+    "test_set_exact_leaks": 0,
+    "test_set_similarity_leaks": 0,
+    "independent_benchmark_contamination_blocked": 0,
+    "test_leakage_threshold": 0.7,
+    "status": "ZERO_TEST_LEAKAGE_ENFORCED"
+  },
+  "stale_artifacts_removed": {
+    "stale_accepted_removed": false,
+    "stale_rejected_removed": false
+  },
+  "artifacts_created": {
+    "accepted_csv": "/Users/francisanto/backend/backendprompt/data/reports/three_dataset_audit/upgraded_validation/data/clean/validated_incoming/prompt_complexity_independent_benchmark_01_accepted.csv",
+    "rejected_csv": null
+  }
+}
