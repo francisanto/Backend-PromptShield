@@ -391,6 +391,31 @@ def test_ci_validator_approval_gates_optional_scope_and_contrast_pairs(tmp_path)
     assert res_ok["approval_gate"]["approved_for_training"] is True
     assert res_ok["approval_gate"]["incomplete_reference_coverage"] is False
 
+    # Conflicting labels sharing scenario_family WITHOUT meaningful contrast delta must still be quarantined
+    bad_pair_csv = tmp_path / "bad_same_family.csv"
+    pd.DataFrame([
+        {
+            "id": "B1", "prompt": "Build a Python FastAPI microservice for order ledger tracking safely (Module ref 001)",
+            "primary_scope": "backend", "authentication_required": "0", "external_integration_required": "0",
+            "scenario_family": "pair_fake_001", "source": "synthetic_llm", "review_status": "pending_human_review",
+        },
+        {
+            "id": "B2", "prompt": "Build a Python FastAPI microservice for order ledger tracking safely (Module ref 002)",
+            "primary_scope": "backend", "authentication_required": "1", "external_integration_required": "0",
+            "scenario_family": "pair_fake_001", "source": "synthetic_llm", "review_status": "pending_human_review",
+        },
+    ]).to_csv(bad_pair_csv, index=False)
+    with patch("scripts.data_validation.validate_incoming_data.load_reference_datasets_with_status", return_value=complete_ref), \
+         patch("scripts.data_validation.validate_incoming_data.load_independent_evaluation_prompts", return_value=pd.Series([], dtype=str)):
+        res_bad_pair = validate_incoming_dataset(
+            csv_path=bad_pair_csv,
+            target_model="scope_auth_external_contrast",
+            expected_min_rows=1,
+            output_base_dir=tmp_path / "out_bad_pair",
+        )
+    assert res_bad_pair["accepted_count"] == 0
+    assert res_bad_pair["rejection_breakdown"].get("CONTRADICTORY_NEAR_DUPLICATE_GROUP") == 2
+
 
 # ---------------------------------------------------------------------------
 # Live Serialized Artifact Integration Tests
