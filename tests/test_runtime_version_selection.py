@@ -444,6 +444,56 @@ def test_ci_registry_portability_and_metadata_integrity():
             assert not os.path.isabs(os.readlink(ap)), f"Absolute symlink breaks portability: {alias_rel}"
 
 
+def test_ci_artifact_installer_and_benchmark_checksum_gate(tmp_path):
+    import hashlib
+    import json
+    from analyzers.model_registry import install_artifacts_from_source
+    from training.evaluate_models import verify_benchmark_approval_gate
+
+    # 1. Trusted local artifact install verifies exact SHA-256 before writing
+    payload = b"dummy-verified-model-bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    reg_file = tmp_path / "registry.json"
+    reg_file.write_text(json.dumps({
+        "models": [{
+            "model_id": "demo-v1",
+            "runtime_status": "active_default",
+            "artifact_path": "models/demo/model.pkl",
+            "size_bytes": len(payload),
+            "sha256": sha,
+            "huggingface_export": {"repo_subdir": "demo-v1"},
+        }]
+    }), encoding="utf-8")
+
+    bundle = tmp_path / "bundle"
+    (bundle / "models" / "demo").mkdir(parents=True)
+    (bundle / "models" / "demo" / "model.pkl").write_bytes(payload)
+    target_repo = tmp_path / "repo"
+    target_repo.mkdir()
+
+    res = install_artifacts_from_source(str(bundle), scope="production", registry_path=reg_file, repo_root=target_repo)
+    assert res["installed_files"] == ["models/demo/model.pkl"]
+    assert res["post_install_verification"]["all_verified"] is True
+
+    # Corrupted source bytes must fail BEFORE writing to target repo
+    (bundle / "models" / "demo" / "model.pkl").write_bytes(b"corrupted-tampered-payload!!")
+    (target_repo / "models" / "demo" / "model.pkl").unlink()
+    with pytest.raises(ValueError, match="Size mismatch|SHA-256 checksum mismatch"):
+        install_artifacts_from_source(str(bundle), scope="production", registry_path=reg_file, repo_root=target_repo)
+    assert not (target_repo / "models" / "demo" / "model.pkl").exists()
+
+    # 2. Benchmark official gate must reject checksum mismatch even if approval_gate says approved
+    bench_csv = tmp_path / "bench.csv"
+    bench_csv.write_text("id,prompt,isMalicious\n1,hello world,0\n", encoding="utf-8")
+    (tmp_path / "data" / "reports").mkdir(parents=True)
+    (tmp_path / "data" / "reports" / "validation_bench.json").write_text(json.dumps({
+        "input_sha256": "0" * 64,
+        "approval_gate": {"approved_for_independent_evaluation": True, "approval_status": "APPROVED_FOR_INDEPENDENT_EVALUATION"},
+    }), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        verify_benchmark_approval_gate(bench_csv, mode="official", repo_root=tmp_path)
+
+
 # ---------------------------------------------------------------------------
 # Live Serialized Artifact Integration Tests
 # ---------------------------------------------------------------------------
