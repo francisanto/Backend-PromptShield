@@ -417,6 +417,33 @@ def test_ci_validator_approval_gates_optional_scope_and_contrast_pairs(tmp_path)
     assert res_bad_pair["rejection_breakdown"].get("CONTRADICTORY_NEAR_DUPLICATE_GROUP") == 2
 
 
+def test_ci_registry_portability_and_metadata_integrity():
+    import os
+    from analyzers.model_registry import resolve_registered_artifact_path
+
+    models = list_registered_models()
+    assert len(models) == 14
+    for entry in models:
+        mid = entry["model_id"]
+        resolved = resolve_registered_artifact_path(mid, repo_root=REPO_ROOT)
+        assert resolved.is_relative_to(REPO_ROOT)
+        ts = entry.get("training_script")
+        if ts is not None:
+            assert (REPO_ROOT / ts).exists(), f"Missing training_script for {mid}: {ts}"
+        er = entry.get("evaluation_report_ref")
+        if er is not None:
+            assert (REPO_ROOT / er).exists(), f"Missing evaluation_report_ref for {mid}: {er}"
+
+    for alias_rel in (
+        "models/prompt_security_model.pkl",
+        "models/security_risk_model.pkl",
+        "models/task_classifier_model.pkl",
+    ):
+        ap = REPO_ROOT / alias_rel
+        if ap.is_symlink():
+            assert not os.path.isabs(os.readlink(ap)), f"Absolute symlink breaks portability: {alias_rel}"
+
+
 # ---------------------------------------------------------------------------
 # Live Serialized Artifact Integration Tests
 # ---------------------------------------------------------------------------
