@@ -234,9 +234,16 @@ class ImplementationScopePredictor:
         "task_intent",
     ]
 
+    _SCOPE_REGISTRY_IDS = {
+        "v1": "implementation-scope-v1",
+        "v2": "implementation-scope-v2",
+        "v4": "implementation-scope-v4",
+    }
+
     def __init__(self, models_dir: Optional[Path] = None, version: str = "v1"):
+        from analyzers.model_registry import resolve_registered_artifact_path
+
         repo_root = Path(__file__).resolve().parent.parent
-        base_dir = repo_root / "models" / "implementation_scope"
         if models_dir is not None:
             self.models_dir = Path(models_dir)
             inferred = self.models_dir.name if self.models_dir.name in self.SUPPORTED_VERSIONS else (
@@ -251,10 +258,9 @@ class ImplementationScopePredictor:
                     f"Supported versions: {', '.join(self.SUPPORTED_VERSIONS)}"
                 )
             self.version = normalized
-            if normalized == "v4":
-                self.models_dir = repo_root / "experiments" / "implementation_scope" / "v4_next"
-            else:
-                self.models_dir = base_dir / normalized
+            self.models_dir = resolve_registered_artifact_path(
+                self._SCOPE_REGISTRY_IDS[normalized], repo_root=repo_root
+            ).parent
         self.is_loaded = False
         self.load_error: Optional[str] = None
         self._feature_pipeline = None
