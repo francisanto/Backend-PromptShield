@@ -67,7 +67,11 @@ docker run --rm -p 8000:8000 promptshield-ai
 Trained scope `.joblib` bundles under `models/implementation_scope/` are tracked in Git, while `.pkl` model binaries (`models/prompt_security/model.pkl`, `models/application_security/model.pkl`, `models/task_classification/model.pkl`, `models/complexity/model.pkl`) are gitignored. After a fresh clone, train or place those `.pkl` artifacts locally and verify checksums against `models/registry.json`:
 
 ```bash
-# Train local production .pkl models (reproducible random_state=42)
+# Check installed vs missing models, or install from a trusted bundle with SHA-256 verification
+.venv/bin/python -m analyzers.model_registry status
+.venv/bin/python -m analyzers.model_registry install --source /path/to/model_bundle --scope production
+
+# Or train local production .pkl models (reproducible random_state=42)
 .venv/bin/python training/train_prompt_security_model.py
 .venv/bin/python training/train_security_model.py
 .venv/bin/python training/train_task_classifier.py
@@ -134,14 +138,13 @@ All official evaluations run **read-only by default**:
 
 ```bash
 # Registry integrity + active models + golden benchmark suite (prints summary to stdout)
-.venv/bin/python training/evaluate_models.py
+.venv/bin/python training/evaluate_models.py --suite production
 
 # Machine-readable JSON output for CI or inspection
 .venv/bin/python training/evaluate_models.py --json --models registry golden_benchmark_suite
 
-# Provisional diagnostics on incoming pending-review injection / complexity benchmarks
-.venv/bin/python training/evaluate_injection_benchmark.py --mode provisional
-.venv/bin/python training/evaluate_complexity_benchmark.py
+# Provisional diagnostics on incoming pending-review injection / complexity benchmarks (unified CLI)
+.venv/bin/python training/evaluate_models.py --suite experimental --benchmark-mode provisional
 ```
 
 See [docs/EVALUATION.md](./docs/EVALUATION.md) for historical vs. provisional evaluation tables.
