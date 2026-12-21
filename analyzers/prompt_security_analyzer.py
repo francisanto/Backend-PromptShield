@@ -8,11 +8,17 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 import joblib
 
+from analyzers.model_registry import resolve_registered_artifact_path
+
 
 _MODEL_ARTIFACT: Optional[Dict[str, Any]] = None
 _MODEL_CACHE: Dict[str, Dict[str, Any]] = {}
 
 SUPPORTED_PROMPT_SECURITY_VERSIONS = ("v1", "v2")
+_PROMPT_SECURITY_REGISTRY_IDS = {
+    "v1": "prompt-security-v1",
+    "v2": "prompt-security-v2",
+}
 
 
 def _normalize_security_version(version: Optional[str]) -> str:
@@ -27,17 +33,14 @@ def _normalize_security_version(version: Optional[str]) -> str:
 
 def get_model_path(version: Optional[str] = None) -> Path:
     """
-    Returns the absolute path to the requested Prompt Security Model artifact.
+    Returns the authoritative path from models/registry.json for the requested Prompt Security Model.
     Defaults to production baseline 'v1'.
     """
     norm = _normalize_security_version(version)
-    root = Path(__file__).resolve().parent.parent
-    if norm == "v2":
-        return root / "experiments" / "prompt_security" / "v2_m4" / "model.pkl"
-    primary = root / "models" / "prompt_security" / "model.pkl"
-    if primary.exists():
-        return primary
-    return root / "models" / "prompt_security_model.pkl"
+    return resolve_registered_artifact_path(
+        _PROMPT_SECURITY_REGISTRY_IDS[norm],
+        use_legacy_alias_if_missing=(norm == "v1"),
+    )
 
 
 def load_security_model(version: Optional[str] = None) -> Dict[str, Any]:
