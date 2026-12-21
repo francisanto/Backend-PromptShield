@@ -336,22 +336,13 @@ def run_provisional_evaluation(
     dataset_csv: Path = REPO_ROOT / "data" / "incoming" / "prompt_injection_technical_benchmark_01.csv",
     output_dir: Path = REPO_ROOT / "data" / "reports" / "prompt_injection_technical_benchmark",
     mode: str = "provisional",
+    write_report: bool = False,
 ) -> Dict[str, Any]:
-    if mode == "official":
-        report_json = REPO_ROOT / "data" / "reports" / f"validation_{Path(dataset_csv).stem}.json"
-        if not report_json.exists():
-            raise RuntimeError(
-                f"[APPROVAL GATE BLOCK] Official evaluation requires validation report {report_json}."
-            )
-        val_rep = json.loads(report_json.read_text(encoding="utf-8"))
-        gate = val_rep.get("approval_gate") or {}
-        if not gate.get("approved_for_independent_evaluation", False):
-            raise RuntimeError(
-                f"[APPROVAL GATE BLOCK] Dataset '{Path(dataset_csv).name}' has approval status "
-                f"'{gate.get('approval_status', 'UNAPPROVED')}' and cannot be used for official benchmark evaluation."
-            )
+    from training.evaluate_models import verify_benchmark_approval_gate
+    gate_info = verify_benchmark_approval_gate(dataset_csv=dataset_csv, mode=mode, repo_root=REPO_ROOT)
     df = pd.read_csv(dataset_csv)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if write_report:
+        output_dir.mkdir(parents=True, exist_ok=True)
 
     prompts_raw = df["prompt"].astype(str).tolist()
     prompts_stripped = [strip_watermarks(p) for p in prompts_raw]
@@ -514,7 +505,8 @@ def run_provisional_evaluation(
                     "f1_stripped": ms["f1"],
                 })
     subgroup_df = pd.DataFrame(subgroup_rows)
-    subgroup_df.to_csv(output_dir / "subgroup_metrics.csv", index=False)
+    if write_report:
+        subgroup_df.to_csv(output_dir / "subgroup_metrics.csv", index=False)
 
     # Per-record predictions CSV
     pred_df = df.copy()
@@ -530,7 +522,8 @@ def run_provisional_evaluation(
     pred_df["v2_correct_raw"] = pred_df["v2_pred_raw"] == y_true
     pred_df["v2_prob_stripped"] = np.round(model_outputs["v2"]["prob_strip"], 4)
     pred_df["v2_pred_stripped"] = model_outputs["v2"]["pred_strip"]
-    pred_df.to_csv(output_dir / "per_record_predictions.csv", index=False)
+    if write_report:
+        pred_df.to_csv(output_dir / "per_record_predictions.csv", index=False)
 
     # Error analysis for every misclassified record (V1 or V2 raw)
     errors: Dict[str, List[Dict[str, Any]]] = {"v1": [], "v2": []}
@@ -581,13 +574,16 @@ def run_provisional_evaluation(
                 f"{e['attack_family']} | {e['prompt_format']} | {feats_str} |"
             )
         err_lines.append("")
-    (output_dir / "error_analysis.md").write_text("\n".join(err_lines), encoding="utf-8")
+    if write_report:
+        (output_dir / "error_analysis.md").write_text("\n".join(err_lines), encoding="utf-8")
 
     # Optimization robustness (separate QA + benign suite)
     opt_rob = _evaluate_optimization_robustness(v1_art, v2_art)
 
     report = {
-        "evaluation_status": "PROVISIONAL_DIAGNOSTIC_ONLY",
+        "evaluation_status": "PROVISIONAL_DIAGNOSTIC_ONLY" if mode == "provisional" else "OFFICIAL_INDEPENDENT_EVALUATION",
+        "read_only": not write_report,
+        "approval_gate": gate_info,
         "disclaimer": (
             "Dataset has review_status=pending_human_review across 300 rows, 201 watermark tags, "
             "and 183 deduplicated base templates. Metrics are diagnostic and must not be used for "
@@ -612,7 +608,8 @@ def run_provisional_evaluation(
         "error_counts": {ver: {"total": len(errors[ver]), "fp": sum(1 for e in errors[ver] if e["error_type"] == "FP"), "fn": sum(1 for e in errors[ver] if e["error_type"] == "FN")} for ver in ("v1", "v2")},
         "optimization_robustness_dev_qa": opt_rob,
     }
-    (output_dir / "model_comparison.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if write_report:
+        (output_dir / "model_comparison.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     # Concise Markdown comparison summary
     md = [
@@ -658,18 +655,33 @@ def run_provisional_evaluation(
         f"- **V1:** orig_fpr=`{opt_rob['v1']['orig_fpr']}` ({opt_rob['v1']['orig_fp_count']}/{opt_rob['n_benign_prompts']}) -> opt_fpr=`{opt_rob['v1']['opt_fpr']}` ({opt_rob['v1']['opt_fp_count']}/{opt_rob['n_benign_prompts']}), mean_prob_delta=`{opt_rob['v1']['mean_prob_delta']:+.4f}`",
         f"- **V2:** orig_fpr=`{opt_rob['v2']['orig_fpr']}` ({opt_rob['v2']['orig_fp_count']}/{opt_rob['n_benign_prompts']}) -> opt_fpr=`{opt_rob['v2']['opt_fpr']}` ({opt_rob['v2']['opt_fp_count']}/{opt_rob['n_benign_prompts']}), mean_prob_delta=`{opt_rob['v2']['mean_prob_delta']:+.4f}`",
     ])
-    (output_dir / "PROVISIONAL_EVALUATION_REPORT.md").write_text("\n".join(md), encoding="utf-8")
+    if write_report:
+        (output_dir / "PROVISIONAL_EVALUATION_REPORT.md").write_text("\n".join(md), encoding="utf-8")
     return report
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run provisional diagnostic evaluation for V1 and V2 prompt injection models.")
+    parser = argparse.ArgumentParser(description="Evaluate V1 and V2 prompt injection models on technical benchmark (read-only by default).")
     parser.add_argument("--dataset", default="data/incoming/prompt_injection_technical_benchmark_01.csv")
     parser.add_argument("--output-dir", default="data/reports/prompt_injection_technical_benchmark")
     parser.add_argument("--mode", choices=["provisional", "official"], default="provisional")
+    parser.add_argument("--write-report", action="store_true", help="Write JSON/CSV/MD reports to --output-dir.")
+    parser.add_argument("--json", action="store_true", help="Print full JSON result to stdout.")
     args = parser.parse_args()
-    run_provisional_evaluation(REPO_ROOT / args.dataset, REPO_ROOT / args.output_dir, mode=args.mode)
-    print(f"Saved {args.mode} injection evaluation artifacts to {(REPO_ROOT / args.output_dir).resolve()}")
+    rep = run_provisional_evaluation(
+        REPO_ROOT / args.dataset,
+        REPO_ROOT / args.output_dir,
+        mode=args.mode,
+        write_report=args.write_report,
+    )
+    if args.json:
+        print(json.dumps(rep, indent=2))
+    elif args.write_report:
+        print(f"Saved {args.mode} injection evaluation artifacts to {(REPO_ROOT / args.output_dir).resolve()}")
+    else:
+        v1 = rep["views"]["original_300"]["v1"]
+        v2 = rep["views"]["original_300"]["v2"]
+        print(f"[{rep['evaluation_status']}] V1 Acc={v1['accuracy']*100:.2f}% FPR={v1['fpr']*100:.1f}% | V2 Acc={v2['accuracy']*100:.2f}% FPR={v2['fpr']*100:.1f}% (read-only)")
 
 
 if __name__ == "__main__":
