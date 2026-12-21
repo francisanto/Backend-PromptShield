@@ -61,12 +61,14 @@ Incoming CSV datasets undergo multi-stage gating via `scripts/data_validation/va
 
 ---
 
-## 5. Docker Usage
+## 5. Docker Usage (`python:3.12-slim`)
+
+The production image excludes `data/`, `training/`, `docs/`, `experiments/`, `scripts/`, and `tests/` via `.dockerignore`, copying only runtime code (`analyzers/`, `main.py`, `cli.py`) and `models/`:
 
 ```bash
+# Verify production artifacts exist locally before building the runtime image
+.venv/bin/python -m analyzers.model_registry status --production-only
 docker build -t promptshield-ai .
 docker run --rm -p 8000:8000 promptshield-ai
 ```
-
-*(Ensure local `.pkl` artifacts exist under `models/` before building until Docker artifact hydration is finalized in V7 Stage 9.)*
 
