@@ -176,25 +176,35 @@ class LocalTaskClassifier:
     SUPPORTED_VERSIONS = SUPPORTED_TASK_VERSIONS
     LOW_CONFIDENCE_THRESHOLD: float = 0.35
     MARGINAL_CONFIDENCE_THRESHOLD: float = 0.50
+    _REGISTRY_IDS = {
+        "v1": "task-classifier-v1",
+        "v4": "task-classifier-v4",
+        "v5": "task-classifier-v5",
+    }
 
     def __init__(self, model_path: Optional[Path] = None, version: Optional[str] = None):
+        from analyzers.model_registry import resolve_registered_artifact_path
+
         repo_root = Path(__file__).resolve().parent.parent.parent
-        v1_primary = repo_root / "models" / "task_classification" / "model.pkl"
-        self._v1_fallback_path = v1_primary if v1_primary.exists() else (repo_root / "models" / "task_classifier_model.pkl")
         self._custom_path_supplied = model_path is not None
 
         if model_path is not None:
             self.model_path = Path(model_path)
             self.version = _resolve_task_version(version) if version is not None else ("v4" if "v4" in str(self.model_path) else "custom")
+            self._v1_fallback_path = resolve_registered_artifact_path(
+                "task-classifier-v1", repo_root=repo_root, use_legacy_alias_if_missing=True
+            )
         else:
             normalized = _resolve_task_version(version)
             self.version = normalized
-            if normalized == "v5":
-                self.model_path = repo_root / "experiments" / "task_classification" / "v5_m4" / "model.pkl"
-            elif normalized == "v4":
-                self.model_path = repo_root / "experiments" / "task_classifier" / "v4_cv_tuned" / "model.pkl"
-            else:
-                self.model_path = self._v1_fallback_path
+            self.model_path = resolve_registered_artifact_path(
+                self._REGISTRY_IDS[normalized],
+                repo_root=repo_root,
+                use_legacy_alias_if_missing=(normalized == "v1"),
+            )
+            self._v1_fallback_path = self.model_path if normalized == "v1" else resolve_registered_artifact_path(
+                "task-classifier-v1", repo_root=repo_root, use_legacy_alias_if_missing=True
+            )
 
         self.active_version = self.version
         self._artifact = None

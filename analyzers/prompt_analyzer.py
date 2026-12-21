@@ -59,21 +59,25 @@ def normalize_app_security_version(version: Optional[str]) -> str:
     return norm
 
 
+_APP_SECURITY_REGISTRY_IDS = {
+    "v1": "application-security-v1",
+    "v7": "application-security-v7",
+    "v8": "application-security-v8",
+}
+
+
 def get_app_risk_model_path(version: Optional[str] = None) -> Path:
     """
-    Returns the absolute path to the requested Application Risk Model artifact.
+    Returns the authoritative path from models/registry.json for the requested Application Risk Model.
     Defaults to production baseline 'v1'.
     """
+    from analyzers.model_registry import resolve_registered_artifact_path
+
     norm = normalize_app_security_version(version)
-    root = Path(__file__).resolve().parent.parent
-    if norm == "v7":
-        return root / "experiments" / "application_security" / "v7_m4" / "model.pkl"
-    if norm == "v8":
-        return root / "experiments" / "application_security" / "v8_next" / "model.pkl"
-    primary = root / "models" / "application_security" / "model.pkl"
-    if primary.exists():
-        return primary
-    return root / "models" / "security_risk_model.pkl"
+    return resolve_registered_artifact_path(
+        _APP_SECURITY_REGISTRY_IDS[norm],
+        use_legacy_alias_if_missing=(norm == "v1"),
+    )
 
 
 def load_app_risk_model(version: Optional[str] = None) -> Any:

@@ -104,7 +104,7 @@
       "decision_thresholds": {"low_confidence": 0.35, "marginal_confidence": 0.5},
       "input_schema": {"prompt": "string"},
       "dataset_refs": ["task_classifier_staged_train", "task_classifier_independent_eval_180"],
-      "training_script": "experiments/task_classifier/v4_cv_tuned/train_exp_v4.py",
+      "training_script": "experiments/task_classifier/v4_cv_tuned/run_v4_cv_tuned.py",
       "evaluation_script": "training/evaluate_models.py",
       "evaluation_report_ref": "experiments/task_classifier/v4_cv_tuned/evaluation_results.json",
       "huggingface_export": {

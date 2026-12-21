@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 import joblib
 
+from analyzers.model_registry import resolve_registered_artifact_path
+
 SUPPORTED_COMPLEXITY_VERSIONS = ("scope_head", "v2", "v4")
+_COMPLEXITY_REGISTRY_IDS = {
+    "v2": "complexity-standalone-v2",
+    "v4": "complexity-v4",
+}
 
 _COMPLEXITY_MODEL_CACHE: Dict[str, Any] = {}
 
@@ -27,12 +33,9 @@ def normalize_complexity_version(version: Optional[str]) -> str:
 
 def get_complexity_model_path(version: str) -> Path:
     norm = normalize_complexity_version(version)
-    root = Path(__file__).resolve().parent.parent
-    if norm == "v2":
-        return root / "models" / "complexity" / "model.pkl"
-    if norm == "v4":
-        return root / "experiments" / "complexity" / "v4_next" / "model.pkl"
-    raise ValueError("Complexity version 'scope_head' uses ImplementationScopePredictor rather than a standalone artifact.")
+    if norm == "scope_head":
+        raise ValueError("Complexity version 'scope_head' uses ImplementationScopePredictor rather than a standalone artifact.")
+    return resolve_registered_artifact_path(_COMPLEXITY_REGISTRY_IDS[norm])
 
 
 def load_complexity_model(version: str) -> Any:
