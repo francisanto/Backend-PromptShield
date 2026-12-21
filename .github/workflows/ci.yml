@@ -43,9 +43,11 @@ jobs:
       - name: Run full model & evaluation suite when serialized artifacts exist
         run: |
           if [ -f "models/prompt_security/model.pkl" ]; then
-            python -m pytest -q -k "not test_6_fastapi_endpoints"
+            python -m pytest -q
+            python -m analyzers.model_registry verify
             python training/evaluate_models.py --models registry task_classifier golden_benchmark_suite
           else
             echo "Gitignored .pkl model artifacts not present in clean checkout; running non-binary core checks only."
+            python -m analyzers.model_registry status --json || true
             python -c "from analyzers.model_comparison.registry import registry; assert len(registry.list_models()) >= 1; print('Registry OK')"
           fi
