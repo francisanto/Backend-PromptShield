@@ -8,8 +8,12 @@ __pycache__
 scratch
 _quarantine
 *_backup.csv
+docs
 documentation
 scripts
+training
+data
+ml
 experiments
 tests/
 

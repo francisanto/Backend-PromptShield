@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -11,11 +11,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY analyzers ./analyzers
 COPY models ./models
-COPY training ./training
-COPY data ./data
 COPY main.py cli.py README.md LICENSE pyproject.toml ./
 
-RUN useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser /app
+RUN python -c "import fastapi, uvicorn, pydantic, sklearn, joblib, tiktoken" && \
+    useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
