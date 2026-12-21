@@ -4,10 +4,15 @@ Reads models/registry.json and verifies artifact existence, byte sizes,
 and SHA-256 digests without mutating artifacts or performing network calls.
 """
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
+import sys
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
+from urllib.request import urlopen
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -170,3 +175,239 @@ def verify_all_registry_artifacts(
         "all_verified": (verified_count == len(results)),
         "models": results,
     }
+
+
+def _iter_entry_file_specs(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+    components = entry.get("component_artifacts")
+    if isinstance(components, dict) and components:
+        return [
+            {
+                "path": comp["path"],
+                "sha256": comp.get("sha256"),
+                "size_bytes": comp.get("size_bytes"),
+            }
+            for comp in components.values()
+        ]
+    return [
+        {
+            "path": entry["artifact_path"],
+            "sha256": entry.get("sha256"),
+            "size_bytes": entry.get("size_bytes"),
+        }
+    ]
+
+
+def get_artifact_status_report(
+    include_experimental: bool = True,
+    registry_path: Optional[Path] = None,
+    repo_root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Summarizes installed vs missing artifacts, production readiness, and HF export metadata."""
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    verification = verify_all_registry_artifacts(
+        include_experimental=include_experimental,
+        registry_path=registry_path,
+        repo_root=root,
+    )
+    reg_by_id = {m["model_id"]: m for m in list_registered_models(registry_path=registry_path)}
+
+    missing_required: List[str] = []
+    missing_optional: List[str] = []
+    corrupted: List[str] = []
+    items: List[Dict[str, Any]] = []
+
+    for res in verification["models"]:
+        mid = res["model_id"]
+        status = res.get("runtime_status") or "unknown"
+        entry = reg_by_id.get(mid, {})
+        file_statuses = [f["status"] for f in res["files"]]
+        total_bytes = sum(int(f.get("expected_size_bytes") or 0) for f in res["files"])
+        if any(s == "checksum_mismatch" for s in file_statuses):
+            corrupted.append(mid)
+        if any(s == "missing" for s in file_statuses):
+            if status == "active_default":
+                missing_required.append(mid)
+            else:
+                missing_optional.append(mid)
+        items.append({
+            "model_id": mid,
+            "runtime_status": status,
+            "verified": res["verified"],
+            "total_expected_bytes": total_bytes,
+            "file_statuses": file_statuses,
+            "training_script": entry.get("training_script"),
+            "huggingface_export": entry.get("huggingface_export"),
+        })
+
+    return {
+        "registry_path": verification["registry_path"],
+        "total_models": verification["total_models"],
+        "verified_models": verification["verified_models"],
+        "production_ready": (len(missing_required) == 0 and len(corrupted) == 0),
+        "missing_required_defaults": missing_required,
+        "missing_optional_candidates": missing_optional,
+        "checksum_mismatches": corrupted,
+        "models": items,
+    }
+
+
+def _read_verified_source_bytes(
+    source: str,
+    rel_path: str,
+    hf_subdir: Optional[str],
+    expected_sha256: Optional[str],
+    expected_size: Optional[int],
+) -> bytes:
+    """
+    Fetches artifact bytes from a local bundle directory or pinned HTTPS/HF URL and
+    verifies size + SHA-256 checksum BEFORE returning raw bytes (never deserializing pickle).
+    """
+    if not expected_sha256:
+        raise ValueError(f"Refusing untrusted artifact '{rel_path}': registry has no expected SHA-256 checksum.")
+
+    parsed = urlparse(source)
+    if parsed.scheme in ("http", "https"):
+        if parsed.scheme != "https":
+            raise ValueError(f"Refusing insecure non-HTTPS artifact URL: {source}")
+        base = source.rstrip("/")
+        filename = Path(rel_path).name
+        cand_url = f"{base}/{hf_subdir}/{filename}" if hf_subdir else f"{base}/{rel_path}"
+        with urlopen(cand_url, timeout=30) as resp:
+            data = resp.read()
+    else:
+        src_root = Path(source).expanduser().resolve()
+        cand_rel = src_root / rel_path
+        cand_hf = (src_root / hf_subdir / Path(rel_path).name) if hf_subdir else cand_rel
+        src_file = cand_rel if cand_rel.exists() else cand_hf
+        if not src_file.exists():
+            raise FileNotFoundError(
+                f"Source artifact not found at '{cand_rel}'"
+                + (f" or '{cand_hf}'" if cand_hf != cand_rel else "")
+            )
+        data = src_file.read_bytes()
+
+    if expected_size is not None and len(data) != int(expected_size):
+        raise ValueError(
+            f"Size mismatch for '{rel_path}': got {len(data)} bytes, expected {expected_size} bytes."
+        )
+    actual_sha = hashlib.sha256(data).hexdigest()
+    if actual_sha != expected_sha256:
+        raise ValueError(
+            f"SHA-256 checksum mismatch for '{rel_path}': got {actual_sha}, expected {expected_sha256}."
+        )
+    return data
+
+
+def install_artifacts_from_source(
+    source: str,
+    scope: str = "production",
+    registry_path: Optional[Path] = None,
+    repo_root: Optional[Path] = None,
+    overwrite: bool = False,
+) -> Dict[str, Any]:
+    """
+    Installs missing registered model artifacts from a local bundle directory or explicit HTTPS/HF
+    mirror, validating exact byte sizes and SHA-256 checksums before writing any file to disk.
+    Does not load/unpickle any downloaded bytes.
+    """
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    models = list_registered_models(registry_path=registry_path)
+
+    selected: List[Dict[str, Any]] = []
+    for entry in models:
+        mid = entry["model_id"]
+        status = entry.get("runtime_status")
+        if scope == "production" and status != "active_default":
+            continue
+        elif scope == "selectable" and status not in ("active_default", "active_selectable", "experimental_selectable", "preserved_reference"):
+            continue
+        elif scope not in ("production", "selectable", "all") and mid != scope:
+            continue
+        selected.append(entry)
+
+    if not selected:
+        raise ValueError(f"No registered models matched installation scope '{scope}'.")
+
+    installed: List[str] = []
+    skipped_already_valid: List[str] = []
+    for entry in selected:
+        hf_subdir = (entry.get("huggingface_export") or {}).get("repo_subdir")
+        for spec in _iter_entry_file_specs(entry):
+            rel = spec["path"]
+            dest = root / rel
+            if dest.exists() and not overwrite:
+                check = _verify_single_file(rel, spec.get("sha256"), spec.get("size_bytes"), root)
+                if check["status"] == "verified":
+                    skipped_already_valid.append(rel)
+                    continue
+            raw = _read_verified_source_bytes(
+                source=source,
+                rel_path=rel,
+                hf_subdir=hf_subdir,
+                expected_sha256=spec.get("sha256"),
+                expected_size=spec.get("size_bytes"),
+            )
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+            installed.append(rel)
+
+    return {
+        "source": str(source),
+        "scope": scope,
+        "installed_files": installed,
+        "already_verified_skipped": skipped_already_valid,
+        "post_install_verification": verify_all_registry_artifacts(
+            include_experimental=(scope in ("selectable", "all")),
+            registry_path=registry_path,
+            repo_root=root,
+        ),
+    }
+
+
+def _main() -> None:
+    parser = argparse.ArgumentParser(description="PromptShield AI Model Artifact Registry & Checksum CLI.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_stat = sub.add_parser("status", help="Show presence and verification status of registered artifacts.")
+    p_stat.add_argument("--production-only", action="store_true")
+    p_stat.add_argument("--json", action="store_true")
+
+    p_ver = sub.add_parser("verify", help="Verify SHA-256 checksums of registered artifacts.")
+    p_ver.add_argument("--production-only", action="store_true")
+    p_ver.add_argument("--json", action="store_true")
+
+    p_inst = sub.add_parser("install", help="Install & SHA-256 verify artifacts from a trusted local bundle or HTTPS mirror.")
+    p_inst.add_argument("--source", required=True, help="Local directory or trusted HTTPS base URL.")
+    p_inst.add_argument("--scope", default="production", help="'production', 'selectable', 'all', or specific model_id.")
+    p_inst.add_argument("--overwrite", action="store_true")
+    p_inst.add_argument("--json", action="store_true")
+
+    args = parser.parse_args()
+    if args.cmd == "status":
+        rep = get_artifact_status_report(include_experimental=not args.production_only)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(f"Models Verified: {rep['verified_models']}/{rep['total_models']} | Production Ready: {rep['production_ready']}")
+            for m in rep["models"]:
+                print(f"  - {m['model_id']:26s} [{m['runtime_status']:22s}] verified={m['verified']} ({m['total_expected_bytes']} B)")
+        sys.exit(0 if rep["production_ready"] else 1)
+
+    if args.cmd == "verify":
+        rep = verify_all_registry_artifacts(include_experimental=not args.production_only)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(f"Registry Checksum Verification: {rep['verified_models']}/{rep['total_models']} verified")
+        sys.exit(0 if rep["all_verified"] else 1)
+
+    if args.cmd == "install":
+        res = install_artifacts_from_source(source=args.source, scope=args.scope, overwrite=args.overwrite)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Installed {len(res['installed_files'])} files, skipped {len(res['already_verified_skipped'])} valid files.")
+
+
+if __name__ == "__main__":
+    _main()
