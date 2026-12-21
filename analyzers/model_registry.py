@@ -57,6 +57,30 @@ def get_model_record(
     return None
 
 
+def resolve_registered_artifact_path(
+    model_id: str,
+    repo_root: Optional[Path] = None,
+    registry_path: Optional[Path] = None,
+    use_legacy_alias_if_missing: bool = False,
+) -> Path:
+    """Resolves the authoritative repo-relative artifact path from models/registry.json."""
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    entry = get_model_record(model_id, registry_path=registry_path)
+    if entry is None:
+        raise KeyError(f"Model ID '{model_id}' is not registered in models/registry.json")
+    artifact_rel = entry.get("artifact_path")
+    if not artifact_rel:
+        raise ValueError(f"Model ID '{model_id}' in models/registry.json has no artifact_path")
+    primary = root / artifact_rel
+    if use_legacy_alias_if_missing and not primary.exists():
+        alias_rel = entry.get("legacy_alias_path")
+        if alias_rel:
+            alias = root / alias_rel
+            if alias.exists():
+                return alias
+    return primary
+
+
 def _verify_single_file(
     rel_path: str,
     expected_sha256: Optional[str],
