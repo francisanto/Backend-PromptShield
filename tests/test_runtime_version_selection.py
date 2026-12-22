@@ -692,3 +692,67 @@ def test_ci_output_token_scaling_and_backend_builder_relevance():
     )
     assert rel["ide_assistants"]["included"] is True
     assert rel["app_builders"]["included"] is False
+
+
+def test_ci_artifact_installer_hardening_and_recovery(tmp_path):
+    import hashlib
+    import json
+    from analyzers.model_registry import install_artifacts_from_source
+
+    bundle = tmp_path / "trusted_bundle"
+    target_repo = tmp_path / "target_repo"
+    (bundle / "models" / "demo").mkdir(parents=True)
+    target_repo.mkdir()
+
+    payload = b"valid-serialized-bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    (bundle / "models" / "demo" / "model.pkl").write_bytes(payload)
+
+    reg_path = target_repo / "registry.json"
+    reg_path.write_text(json.dumps({
+        "models": [{
+            "model_id": "demo-v1",
+            "runtime_status": "active_default",
+            "artifact_path": "models/demo/model.pkl",
+            "size_bytes": len(payload),
+            "sha256": sha,
+        }, {
+            "model_id": "unsafe-escape",
+            "runtime_status": "experimental_selectable",
+            "artifact_path": "../outside.pkl",
+            "size_bytes": len(payload),
+            "sha256": sha,
+        }]
+    }))
+
+    # 1. Reject unsafe path traversal destination
+    with pytest.raises(ValueError, match="Unsafe destination artifact path"):
+        install_artifacts_from_source(str(bundle), scope="unsafe-escape", registry_path=reg_path, repo_root=target_repo)
+
+    # 2. Reject untrusted non-HTTPS URLs (http://, ftp://)
+    with pytest.raises(ValueError, match="non-HTTPS"):
+        install_artifacts_from_source("http://example.com/models", scope="demo-v1", registry_path=reg_path, repo_root=target_repo)
+    with pytest.raises(ValueError, match="non-HTTPS"):
+        install_artifacts_from_source("ftp://example.com/models", scope="demo-v1", registry_path=reg_path, repo_root=target_repo)
+
+    # 3. Clean recovery of interrupted .part file and valid installation
+    dest = target_repo / "models" / "demo" / "model.pkl"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    stale_part = dest.with_name(f".{dest.name}.part.99999")
+    stale_part.write_bytes(b"half-written-interrupted")
+
+    res_ok = install_artifacts_from_source(str(bundle), scope="demo-v1", registry_path=reg_path, repo_root=target_repo)
+    assert res_ok["recovered_partial_files"] == 1
+    assert not stale_part.exists()
+    assert dest.read_bytes() == payload
+
+    # 4. Refuse unexpected overwrite of corrupted/modified local file unless overwrite=True
+    dest.write_bytes(b"tampered-local-bytes")
+    with pytest.raises(FileExistsError, match="unexpected overwrite"):
+        install_artifacts_from_source(str(bundle), scope="demo-v1", registry_path=reg_path, repo_root=target_repo)
+
+    res_overwrite = install_artifacts_from_source(
+        str(bundle), scope="demo-v1", registry_path=reg_path, repo_root=target_repo, overwrite=True
+    )
+    assert res_overwrite["installed_files"] == ["models/demo/model.pkl"]
+    assert dest.read_bytes() == payload
