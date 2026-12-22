@@ -10,7 +10,6 @@ Candidates compared:
   - scope_v2_head (models/implementation_scope/v2 complexity head)
   - scope_v4_head (experiments/implementation_scope/v4_next complexity head)
   - standalone_v2_mapped3 (models/complexity/model.pkl 4-tier -> 3-tier mapped)
-  - complexity_v3_m4 (experiments/complexity/v3_m4/model.pkl 3-tier)
   - complexity_v4 (experiments/complexity/v4_next/model.pkl 3-tier)
 
 IMPORTANT: All 240 rows carry `review_status = pending_human_review`, `147` carry
@@ -132,17 +131,6 @@ def _load_candidates() -> Dict[str, Dict[str, Any]]:
             "sha256": compute_sha256(v2_path),
             "taxonomy": "4-tier -> 3-tier (simple->low, moderate->medium, complex|extreme->high)",
             "predict": lambda txt, _p=v2_pipe: MAP_4_TO_3.get(str(_p.predict([txt])[0]).strip().lower(), "medium"),
-        }
-
-    v3_path = REPO_ROOT / "experiments" / "complexity" / "v3_m4" / "model.pkl"
-    if v3_path.exists():
-        v3_art = joblib.load(v3_path)
-        v3_pipe = v3_art["pipeline"]
-        cands["complexity_v3_m4"] = {
-            "path": str(v3_path),
-            "sha256": compute_sha256(v3_path),
-            "taxonomy": "3-tier",
-            "predict": lambda txt, _p=v3_pipe: str(_p.predict([txt])[0]).strip().lower(),
         }
 
     v4_path = REPO_ROOT / "experiments" / "complexity" / "v4_next" / "model.pkl"
