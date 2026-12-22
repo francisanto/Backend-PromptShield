@@ -80,6 +80,21 @@ def get_app_risk_model_path(version: Optional[str] = None) -> Path:
     )
 
 
+def _load_app_risk_artifact(norm: str) -> Any:
+    """Resolves and loads an Application Risk artifact for a normalized version."""
+    path = get_app_risk_model_path(version=norm)
+    if not path.exists():
+        hint = (
+            " Train the model using '.venv/bin/python training/train_security_model.py'."
+            if norm == "v1"
+            else ""
+        )
+        raise FileNotFoundError(
+            f"Application Risk Model ({norm}) artifact not found at: {path}.{hint}"
+        )
+    return joblib.load(path)
+
+
 def load_app_risk_model(version: Optional[str] = None) -> Any:
     """
     Loads and caches the requested Application Risk model without silent fallback.
@@ -90,24 +105,13 @@ def load_app_risk_model(version: Optional[str] = None) -> Any:
     if norm == "v1":
         if _APP_RISK_MODEL is not None:
             return _APP_RISK_MODEL
-        path = get_app_risk_model_path(version=norm)
-        if not path.exists():
-            raise FileNotFoundError(
-                f"Application Risk Model artifact not found at: {path}. "
-                "Train the model using '.venv/bin/python training/train_security_model.py'."
-            )
-        _APP_RISK_MODEL = joblib.load(path)
+        _APP_RISK_MODEL = _load_app_risk_artifact(norm)
         return _APP_RISK_MODEL
 
     if norm in _APP_RISK_MODELS:
         return _APP_RISK_MODELS[norm]
 
-    path = get_app_risk_model_path(version=norm)
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Application Risk Model ({norm}) artifact not found at: {path}."
-        )
-    loaded = joblib.load(path)
+    loaded = _load_app_risk_artifact(norm)
     _APP_RISK_MODELS[norm] = loaded
     return loaded
 
