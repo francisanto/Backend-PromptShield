@@ -7,6 +7,7 @@ and SHA-256 digests without mutating artifacts or performing network calls.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -153,17 +154,41 @@ def verify_model_entry(entry: Dict[str, Any], repo_root: Optional[Path] = None) 
     }
 
 
+def _select_registry_models(models: List[Dict[str, Any]], scope: str) -> List[Dict[str, Any]]:
+    """Filters registry model entries consistently across install and verify commands."""
+    selected: List[Dict[str, Any]] = []
+    for entry in models:
+        mid = entry["model_id"]
+        status = entry.get("runtime_status")
+        if scope == "production" and status != "active_default":
+            continue
+        if scope == "selectable" and status not in (
+            "active_default",
+            "active_selectable",
+            "experimental_selectable",
+            "preserved_reference",
+        ):
+            continue
+        if scope not in ("production", "selectable", "all") and mid != scope:
+            continue
+        selected.append(entry)
+    return selected
+
+
 def verify_all_registry_artifacts(
     include_experimental: bool = True,
     registry_path: Optional[Path] = None,
     repo_root: Optional[Path] = None,
+    scope: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Verifies all artifacts listed in models/registry.json."""
+    """Verifies artifacts listed in models/registry.json (optionally filtered by scope)."""
     root = repo_root or REPO_ROOT
     models = list_registered_models(registry_path=registry_path)
+    if scope is not None:
+        models = _select_registry_models(models, scope)
     results = []
     for entry in models:
-        if not include_experimental and entry.get("runtime_status") == "experimental_unpromoted":
+        if scope is None and not include_experimental and entry.get("runtime_status") == "experimental_unpromoted":
             continue
         results.append(verify_model_entry(entry, repo_root=root))
 
@@ -251,6 +276,20 @@ def get_artifact_status_report(
     }
 
 
+def _resolve_contained_path(base_dir: Path, rel_path: str, label: str) -> Path:
+    """Resolves rel_path inside base_dir and rejects absolute or escaping traversal paths."""
+    base_resolved = base_dir.resolve()
+    rel = Path(rel_path)
+    if rel.is_absolute():
+        raise ValueError(f"Unsafe absolute {label} path rejected: '{rel_path}'")
+    resolved = (base_resolved / rel).resolve()
+    try:
+        resolved.relative_to(base_resolved)
+    except ValueError as exc:
+        raise ValueError(f"Unsafe {label} path escapes '{base_resolved}': '{rel_path}'") from exc
+    return resolved
+
+
 def _read_verified_source_bytes(
     source: str,
     rel_path: str,
@@ -266,18 +305,22 @@ def _read_verified_source_bytes(
         raise ValueError(f"Refusing untrusted artifact '{rel_path}': registry has no expected SHA-256 checksum.")
 
     parsed = urlparse(source)
-    if parsed.scheme in ("http", "https"):
-        if parsed.scheme != "https":
-            raise ValueError(f"Refusing insecure non-HTTPS artifact URL: {source}")
+    if parsed.scheme == "https":
         base = source.rstrip("/")
         filename = Path(rel_path).name
         cand_url = f"{base}/{hf_subdir}/{filename}" if hf_subdir else f"{base}/{rel_path}"
         with urlopen(cand_url, timeout=30) as resp:
             data = resp.read()
+    elif parsed.scheme:
+        raise ValueError(f"Refusing untrusted non-HTTPS artifact source scheme '{parsed.scheme}': {source}")
     else:
         src_root = Path(source).expanduser().resolve()
-        cand_rel = src_root / rel_path
-        cand_hf = (src_root / hf_subdir / Path(rel_path).name) if hf_subdir else cand_rel
+        cand_rel = _resolve_contained_path(src_root, rel_path, label="source artifact")
+        cand_hf = (
+            _resolve_contained_path(src_root, f"{hf_subdir}/{Path(rel_path).name}", label="source artifact")
+            if hf_subdir
+            else cand_rel
+        )
         src_file = cand_rel if cand_rel.exists() else cand_hf
         if not src_file.exists():
             raise FileNotFoundError(
@@ -298,6 +341,19 @@ def _read_verified_source_bytes(
     return data
 
 
+def _cleanup_partial_files(dest: Path) -> int:
+    """Removes interrupted atomic staging files left for dest in its parent directory."""
+    if not dest.parent.exists():
+        return 0
+    cleaned = 0
+    prefix = f".{dest.name}.part."
+    for item in dest.parent.iterdir():
+        if item.is_file() and item.name.startswith(prefix):
+            item.unlink(missing_ok=True)
+            cleaned += 1
+    return cleaned
+
+
 def install_artifacts_from_source(
     source: str,
     scope: str = "production",
@@ -307,39 +363,35 @@ def install_artifacts_from_source(
 ) -> Dict[str, Any]:
     """
     Installs missing registered model artifacts from a local bundle directory or explicit HTTPS/HF
-    mirror, validating exact byte sizes and SHA-256 checksums before writing any file to disk.
-    Does not load/unpickle any downloaded bytes.
+    mirror, validating exact byte sizes and SHA-256 checksums before writing any file atomically
+    to disk. Does not load/unpickle any downloaded bytes.
     """
-    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    root = (Path(repo_root) if repo_root is not None else REPO_ROOT).resolve()
     models = list_registered_models(registry_path=registry_path)
-
-    selected: List[Dict[str, Any]] = []
-    for entry in models:
-        mid = entry["model_id"]
-        status = entry.get("runtime_status")
-        if scope == "production" and status != "active_default":
-            continue
-        elif scope == "selectable" and status not in ("active_default", "active_selectable", "experimental_selectable", "preserved_reference"):
-            continue
-        elif scope not in ("production", "selectable", "all") and mid != scope:
-            continue
-        selected.append(entry)
+    selected = _select_registry_models(models, scope)
 
     if not selected:
         raise ValueError(f"No registered models matched installation scope '{scope}'.")
 
     installed: List[str] = []
     skipped_already_valid: List[str] = []
+    recovered_partial_files = 0
     for entry in selected:
         hf_subdir = (entry.get("huggingface_export") or {}).get("repo_subdir")
         for spec in _iter_entry_file_specs(entry):
             rel = spec["path"]
-            dest = root / rel
-            if dest.exists() and not overwrite:
+            dest = _resolve_contained_path(root, rel, label="destination artifact")
+            recovered_partial_files += _cleanup_partial_files(dest)
+            if dest.exists():
                 check = _verify_single_file(rel, spec.get("sha256"), spec.get("size_bytes"), root)
-                if check["status"] == "verified":
+                if check["status"] == "verified" and not overwrite:
                     skipped_already_valid.append(rel)
                     continue
+                if not overwrite:
+                    raise FileExistsError(
+                        f"Refusing unexpected overwrite of existing unverified file '{rel}' "
+                        f"(status={check['status']}); re-run with overwrite=True/--overwrite to replace."
+                    )
             raw = _read_verified_source_bytes(
                 source=source,
                 rel_path=rel,
@@ -348,7 +400,12 @@ def install_artifacts_from_source(
                 expected_size=spec.get("size_bytes"),
             )
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(raw)
+            tmp_path = dest.with_name(f".{dest.name}.part.{os.getpid()}")
+            try:
+                tmp_path.write_bytes(raw)
+                os.replace(tmp_path, dest)
+            finally:
+                tmp_path.unlink(missing_ok=True)
             installed.append(rel)
 
     return {
@@ -356,10 +413,11 @@ def install_artifacts_from_source(
         "scope": scope,
         "installed_files": installed,
         "already_verified_skipped": skipped_already_valid,
+        "recovered_partial_files": recovered_partial_files,
         "post_install_verification": verify_all_registry_artifacts(
-            include_experimental=(scope in ("selectable", "all")),
             registry_path=registry_path,
             repo_root=root,
+            scope=scope,
         ),
     }
 
@@ -394,7 +452,9 @@ def _main() -> None:
         sys.exit(0 if rep["production_ready"] else 1)
 
     if args.cmd == "verify":
-        rep = verify_all_registry_artifacts(include_experimental=not args.production_only)
+        rep = verify_all_registry_artifacts(
+            scope="production" if args.production_only else None,
+        )
         if args.json:
             print(json.dumps(rep, indent=2))
         else:
