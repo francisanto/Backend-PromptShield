@@ -10,7 +10,6 @@ Candidates compared:
   - scope_v2_head (models/implementation_scope/v2 complexity head)
   - scope_v4_head (experiments/implementation_scope/v4_next complexity head)
   - standalone_v2_mapped3 (models/complexity/model.pkl 4-tier -> 3-tier mapped)
-  - complexity_v3_m4 (experiments/complexity/v3_m4/model.pkl 3-tier)
   - complexity_v4 (experiments/complexity/v4_next/model.pkl 3-tier)
 
 IMPORTANT: All 240 rows carry `review_status = pending_human_review`, `147` carry
@@ -134,17 +133,6 @@ def _load_candidates() -> Dict[str, Dict[str, Any]]:
             "predict": lambda txt, _p=v2_pipe: MAP_4_TO_3.get(str(_p.predict([txt])[0]).strip().lower(), "medium"),
         }
 
-    v3_path = REPO_ROOT / "experiments" / "complexity" / "v3_m4" / "model.pkl"
-    if v3_path.exists():
-        v3_art = joblib.load(v3_path)
-        v3_pipe = v3_art["pipeline"]
-        cands["complexity_v3_m4"] = {
-            "path": str(v3_path),
-            "sha256": compute_sha256(v3_path),
-            "taxonomy": "3-tier",
-            "predict": lambda txt, _p=v3_pipe: str(_p.predict([txt])[0]).strip().lower(),
-        }
-
     v4_path = REPO_ROOT / "experiments" / "complexity" / "v4_next" / "model.pkl"
     if v4_path.exists():
         v4_art = joblib.load(v4_path)
@@ -162,9 +150,14 @@ def _load_candidates() -> Dict[str, Dict[str, Any]]:
 def run_provisional_complexity_evaluation(
     dataset_csv: Path = REPO_ROOT / "data" / "incoming" / "prompt_complexity_independent_benchmark_01.csv",
     output_dir: Path = REPO_ROOT / "data" / "reports" / "prompt_complexity_independent_benchmark",
+    mode: str = "provisional",
+    write_report: bool = False,
 ) -> Dict[str, Any]:
+    from training.evaluate_models import verify_benchmark_approval_gate
+    gate_info = verify_benchmark_approval_gate(dataset_csv=dataset_csv, mode=mode, repo_root=REPO_ROOT)
     df = pd.read_csv(dataset_csv)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if write_report:
+        output_dir.mkdir(parents=True, exist_ok=True)
 
     prompts = df["prompt"].astype(str).tolist()
     prompts_stripped = [_strip_mod(p) for p in prompts]
@@ -269,11 +262,14 @@ def run_provisional_complexity_evaluation(
                     "macro_f1": m["macro_f1"],
                 })
 
-    pred_df.to_csv(output_dir / "complexity_per_record_predictions.csv", index=False)
-    pd.DataFrame(subgroup_rows).to_csv(output_dir / "complexity_subgroup_metrics.csv", index=False)
+    if write_report:
+        pred_df.to_csv(output_dir / "complexity_per_record_predictions.csv", index=False)
+        pd.DataFrame(subgroup_rows).to_csv(output_dir / "complexity_subgroup_metrics.csv", index=False)
 
     summary = {
-        "evaluation_status": "PROVISIONAL_DIAGNOSTIC_ONLY",
+        "evaluation_status": "PROVISIONAL_DIAGNOSTIC_ONLY" if mode == "provisional" else "OFFICIAL_INDEPENDENT_EVALUATION",
+        "read_only": not write_report,
+        "approval_gate": gate_info,
         "disclaimer": (
             "Dataset has review_status=pending_human_review across 240 rows, 147 'for module XXX-NN' "
             "watermarks, and 97 rows inside 45 near-duplicate template families. Results are provisional."
@@ -289,7 +285,8 @@ def run_provisional_complexity_evaluation(
         "n_non_watermarked": int((~has_wm).sum()),
         "models": results,
     }
-    (output_dir / "complexity_model_comparison.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    if write_report:
+        (output_dir / "complexity_model_comparison.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     md = [
         "# Provisional 3-Tier Prompt Complexity Evaluation (`prompt_complexity_independent_benchmark_01.csv`)",
@@ -308,10 +305,33 @@ def run_provisional_complexity_evaluation(
             f"{res['non_watermarked_93']['accuracy']} | {res['contrastive_pairs']['pair_accuracy']} | "
             f"{res['mean_latency_ms']:.3f} / {res['p95_latency_ms']:.3f} |"
         )
-    (output_dir / "PROVISIONAL_COMPLEXITY_EVALUATION_REPORT.md").write_text("\n".join(md), encoding="utf-8")
-    print(f"Saved provisional complexity evaluation to {output_dir.resolve()}")
+    if write_report:
+        (output_dir / "PROVISIONAL_COMPLEXITY_EVALUATION_REPORT.md").write_text("\n".join(md), encoding="utf-8")
     return summary
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate complexity candidates on benchmark CSV (read-only by default).")
+    parser.add_argument("--dataset", default="data/incoming/prompt_complexity_independent_benchmark_01.csv")
+    parser.add_argument("--output-dir", default="data/reports/prompt_complexity_independent_benchmark")
+    parser.add_argument("--mode", choices=["provisional", "official"], default="provisional")
+    parser.add_argument("--write-report", action="store_true", help="Write CSV/JSON/MD reports to --output-dir.")
+    parser.add_argument("--json", action="store_true", help="Print JSON summary to stdout.")
+    args = parser.parse_args()
+    rep = run_provisional_complexity_evaluation(
+        REPO_ROOT / args.dataset,
+        REPO_ROOT / args.output_dir,
+        mode=args.mode,
+        write_report=args.write_report,
+    )
+    if args.json:
+        print(json.dumps(rep, indent=2))
+    elif args.write_report:
+        print(f"Saved complexity evaluation artifacts to {(REPO_ROOT / args.output_dir).resolve()}")
+    else:
+        summary_line = ", ".join(f"{k}={v['original_240']['accuracy']*100:.1f}%" for k, v in rep["models"].items())
+        print(f"[{rep['evaluation_status']}] {summary_line} (read-only)")
+
+
 if __name__ == "__main__":
-    run_provisional_complexity_evaluation()
+    main()

@@ -508,25 +508,134 @@ def evaluate_benchmark_suite(repo_root: Path) -> Dict[str, Any]:
     }
 
 
+def verify_benchmark_approval_gate(
+    dataset_csv: Path,
+    mode: str = "provisional",
+    repo_root: Path = REPO_ROOT,
+) -> Dict[str, Any]:
+    """
+    Verifies provisional vs official benchmark approval status and ensures the validation
+    report matches the exact SHA-256 checksum of dataset_csv on disk.
+    """
+    dataset_csv = Path(dataset_csv)
+    if not dataset_csv.exists():
+        raise FileNotFoundError(f"Benchmark dataset not found: {dataset_csv}")
+    actual_sha = compute_sha256(dataset_csv)
+    stem = dataset_csv.stem
+    candidate_reports = [
+        repo_root / "data" / "reports" / f"validation_{stem}.json",
+        repo_root / "data" / "reports" / "three_dataset_audit" / "upgraded_validation" / "data" / "reports" / f"validation_{stem}.json",
+    ]
+    matched_rep: Optional[Dict[str, Any]] = None
+    matched_path: Optional[Path] = None
+    fallback_rep: Optional[Dict[str, Any]] = None
+    fallback_path: Optional[Path] = None
+
+    for rp in candidate_reports:
+        if not rp.exists():
+            continue
+        try:
+            rep = json.loads(rp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if rep.get("input_sha256") == actual_sha and "approval_gate" in rep:
+            matched_rep = rep
+            matched_path = rp
+        elif fallback_rep is None:
+            fallback_rep = rep
+            fallback_path = rp
+
+    chosen_rep = matched_rep or fallback_rep
+    chosen_path = matched_path or fallback_path
+    gate = (chosen_rep or {}).get("approval_gate") or {}
+    checksum_matched = bool(chosen_rep and chosen_rep.get("input_sha256") == actual_sha)
+    approved = bool(checksum_matched and gate.get("approved_for_independent_evaluation", False))
+    approval_status = gate.get("approval_status", "UNAPPROVED" if chosen_rep else "MISSING_VALIDATION_REPORT")
+
+    if mode == "official":
+        if chosen_rep is None:
+            raise RuntimeError(
+                f"[APPROVAL GATE BLOCK] Official evaluation requires a validation report for {dataset_csv.name}."
+            )
+        if not checksum_matched:
+            raise RuntimeError(
+                f"[APPROVAL GATE BLOCK] Dataset checksum mismatch for '{dataset_csv.name}' "
+                f"(actual={actual_sha[:12]} vs validated={str(chosen_rep.get('input_sha256', ''))[:12]})."
+            )
+        if not gate.get("approved_for_independent_evaluation", False):
+            raise RuntimeError(
+                f"[APPROVAL GATE BLOCK] Dataset '{dataset_csv.name}' has approval status "
+                f"'{approval_status}' and cannot be used for official benchmark evaluation."
+            )
+
+    return {
+        "mode": mode,
+        "dataset_path": str(dataset_csv),
+        "dataset_sha256": actual_sha,
+        "validation_report_path": str(chosen_path) if chosen_path else None,
+        "validation_checksum_matched": checksum_matched,
+        "approval_status": approval_status,
+        "approved_for_independent_evaluation": approved,
+    }
+
+
+SUITE_MODELS_MAP: Dict[str, List[str]] = {
+    "production": [
+        "registry",
+        "task_classifier",
+        "injection_detector",
+        "application_risk",
+        "implementation_scope",
+        "complexity_model",
+        "golden_benchmark_suite",
+    ],
+    "experimental": [
+        "registry",
+        "task_classifier",
+        "implementation_scope",
+        "injection_benchmark",
+        "complexity_benchmark",
+    ],
+    "benchmarks": [
+        "golden_benchmark_suite",
+        "injection_benchmark",
+        "complexity_benchmark",
+    ],
+    "registry": ["registry"],
+    "all": [
+        "registry",
+        "task_classifier",
+        "injection_detector",
+        "application_risk",
+        "implementation_scope",
+        "complexity_model",
+        "golden_benchmark_suite",
+        "injection_benchmark",
+        "complexity_benchmark",
+    ],
+}
+
+
 def run_full_evaluation(
     write_report: bool = False,
     output_path: Optional[Path] = None,
     models_filter: Optional[List[str]] = None,
     quiet: bool = False,
+    suite: str = "production",
+    benchmark_mode: str = "provisional",
 ) -> Dict[str, Any]:
     """
     Executes read-only evaluation of live serialized artifacts and benchmark suites.
-    Never modifies existing ml/results/*.json unless write_report=True (writes to timestamped
-    or explicit output_path).
+    Never modifies existing ml/results/*.json or creates CSV/MD reports unless write_report=True.
     """
-    selected = set(models_filter) if models_filter else {
-        "registry", "task_classifier", "injection_detector",
-        "application_risk", "implementation_scope", "complexity_model", "golden_benchmark_suite"
-    }
+    default_models = SUITE_MODELS_MAP.get(suite, SUITE_MODELS_MAP["production"])
+    selected = set(models_filter) if models_filter else set(default_models)
 
     summary: Dict[str, Any] = {
         "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
         "read_only": not write_report,
+        "suite": suite,
+        "benchmark_mode": benchmark_mode,
     }
 
     if "registry" in selected:
@@ -543,6 +652,30 @@ def run_full_evaluation(
         summary["complexity_model"] = evaluate_complexity_model(REPO_ROOT)
     if "golden_benchmark_suite" in selected:
         summary["golden_benchmark_suite"] = evaluate_benchmark_suite(REPO_ROOT)
+    if "injection_benchmark" in selected:
+        from training.evaluate_injection_benchmark import run_provisional_evaluation
+        inj_csv = REPO_ROOT / "data" / "incoming" / "prompt_injection_technical_benchmark_01.csv"
+        if inj_csv.exists():
+            summary["injection_benchmark"] = run_provisional_evaluation(
+                dataset_csv=inj_csv,
+                output_dir=REPO_ROOT / "data" / "reports" / "prompt_injection_technical_benchmark",
+                mode=benchmark_mode,
+                write_report=write_report,
+            )
+        else:
+            summary["injection_benchmark"] = {"status": "dataset_unavailable", "path": str(inj_csv)}
+    if "complexity_benchmark" in selected:
+        from training.evaluate_complexity_benchmark import run_provisional_complexity_evaluation
+        comp_csv = REPO_ROOT / "data" / "incoming" / "prompt_complexity_independent_benchmark_01.csv"
+        if comp_csv.exists():
+            summary["complexity_benchmark"] = run_provisional_complexity_evaluation(
+                dataset_csv=comp_csv,
+                output_dir=REPO_ROOT / "data" / "reports" / "prompt_complexity_independent_benchmark",
+                mode=benchmark_mode,
+                write_report=write_report,
+            )
+        else:
+            summary["complexity_benchmark"] = {"status": "dataset_unavailable", "path": str(comp_csv)}
 
     if write_report:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -553,7 +686,7 @@ def run_full_evaluation(
 
     if not quiet:
         print("=" * 75)
-        print("PROMPTSHIELD AI — LIVE ARTIFACT EVALUATION (READ-ONLY)")
+        print("PROMPTSHIELD AI — LIVE ARTIFACT EVALUATION (READ-ONLY)" if not write_report else "PROMPTSHIELD AI — LIVE ARTIFACT EVALUATION")
         print("=" * 75)
         if "artifact_registry" in summary:
             ar = summary["artifact_registry"]
@@ -570,6 +703,13 @@ def run_full_evaluation(
         if "golden_benchmark_suite" in summary:
             gb = summary["golden_benchmark_suite"]
             print(f"Golden Benchmark (N={gb.get('total_test_cases', 0)}):     sec={gb.get('security_conformance_rate', 0)*100:.1f}% | rank={gb.get('ranking_stability_rate', 0)*100:.1f}%")
+        if "injection_benchmark" in summary and "views" in summary["injection_benchmark"]:
+            ib = summary["injection_benchmark"]["views"]["original_300"]
+            print(f"Injection Bench ({benchmark_mode}): V1={ib['v1']['accuracy']*100:.2f}% (FPR {ib['v1']['fpr']*100:.1f}%) | V2={ib['v2']['accuracy']*100:.2f}% (FPR {ib['v2']['fpr']*100:.1f}%)")
+        if "complexity_benchmark" in summary and "models" in summary["complexity_benchmark"]:
+            cm = summary["complexity_benchmark"]["models"]
+            top = ", ".join(f"{k}={v['original_240']['accuracy']*100:.1f}%" for k, v in cm.items())
+            print(f"Complexity Bench ({benchmark_mode}): {top}")
         print("=" * 75)
 
     return summary
@@ -577,8 +717,10 @@ def run_full_evaluation(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate PromptShield AI live model artifacts (read-only by default).")
-    parser.add_argument("--write-report", action="store_true", help="Write evaluation report JSON to --output or timestamped file under ml/results/.")
+    parser.add_argument("--write-report", action="store_true", help="Write evaluation outputs when explicitly requested.")
     parser.add_argument("--output", type=str, default=None, help="Explicit JSON output file path when --write-report is set.")
+    parser.add_argument("--suite", choices=sorted(SUITE_MODELS_MAP.keys()), default="production", help="Evaluation suite preset.")
+    parser.add_argument("--benchmark-mode", choices=["provisional", "official"], default="provisional", help="Approval gate mode for incoming benchmarks.")
     parser.add_argument("--models", nargs="*", default=None, help="Subset of evaluation sections (e.g., task_classifier injection_detector).")
     parser.add_argument("--compare-prompt-security", type=str, nargs="?", const="auto", default=None, help="Compare Prompt Security v1 vs v2 on identical examples from CSV path or staged val benchmark ('auto').")
     parser.add_argument("--json", action="store_true", help="Print full JSON summary to stdout.")
@@ -614,6 +756,8 @@ if __name__ == "__main__":
         output_path=Path(cli_args.output) if cli_args.output else None,
         models_filter=cli_args.models,
         quiet=cli_args.json,
+        suite=cli_args.suite,
+        benchmark_mode=cli_args.benchmark_mode,
     )
     if cli_args.json:
         print(json.dumps(res, indent=2))

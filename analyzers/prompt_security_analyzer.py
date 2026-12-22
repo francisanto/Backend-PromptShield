@@ -43,6 +43,29 @@ def get_model_path(version: Optional[str] = None) -> Path:
     )
 
 
+def _load_and_validate_security_artifact(norm: str) -> Dict[str, Any]:
+    """Loads and validates the Prompt Security artifact structure for a normalized version."""
+    model_path = get_model_path(version=norm)
+    if not model_path.exists():
+        hint = (
+            " Train the model using '.venv/bin/python training/train_prompt_security_model.py'."
+            if norm == "v1"
+            else ""
+        )
+        raise FileNotFoundError(
+            f"Prompt Security Model ({norm}) artifact not found at: {model_path}.{hint}"
+        )
+    artifact = joblib.load(model_path)
+    if not isinstance(artifact, dict) or (
+        artifact.get("pipeline") is None
+        and (artifact.get("vectorizer") is None or artifact.get("classifier") is None)
+    ):
+        raise ValueError(
+            f"Prompt Security Model ({norm}) artifact at {model_path} has an invalid structure."
+        )
+    return artifact
+
+
 def load_security_model(version: Optional[str] = None) -> Dict[str, Any]:
     """
     Loads and caches the requested Prompt Security Model artifact without silent fallback.
@@ -53,39 +76,13 @@ def load_security_model(version: Optional[str] = None) -> Dict[str, Any]:
     if norm == "v1":
         if _MODEL_ARTIFACT is not None:
             return _MODEL_ARTIFACT
-        model_path = get_model_path(version=norm)
-        if not model_path.exists():
-            raise FileNotFoundError(
-                f"Prompt Security Model artifact not found at: {model_path}. "
-                "Train the model using '.venv/bin/python training/train_prompt_security_model.py'."
-            )
-        artifact = joblib.load(model_path)
-        if not isinstance(artifact, dict) or (
-            artifact.get("pipeline") is None
-            and (artifact.get("vectorizer") is None or artifact.get("classifier") is None)
-        ):
-            raise ValueError(
-                f"Prompt Security Model ({norm}) artifact at {model_path} has an invalid structure."
-            )
-        _MODEL_ARTIFACT = artifact
+        _MODEL_ARTIFACT = _load_and_validate_security_artifact(norm)
         return _MODEL_ARTIFACT
 
     if norm in _MODEL_CACHE:
         return _MODEL_CACHE[norm]
 
-    model_path = get_model_path(version=norm)
-    if not model_path.exists():
-        raise FileNotFoundError(
-            f"Prompt Security Model ({norm}) artifact not found at: {model_path}."
-        )
-    artifact = joblib.load(model_path)
-    if not isinstance(artifact, dict) or (
-        artifact.get("pipeline") is None
-        and (artifact.get("vectorizer") is None or artifact.get("classifier") is None)
-    ):
-        raise ValueError(
-            f"Prompt Security Model ({norm}) artifact at {model_path} has an invalid structure."
-        )
+    artifact = _load_and_validate_security_artifact(norm)
     _MODEL_CACHE[norm] = artifact
     return artifact
 

@@ -13,7 +13,7 @@ PromptShield AI is an offline Python platform combining classical `scikit-learn`
 | `analyzers/` | Canonical runtime modules (`request_context.py`, `clause_segmentation.py`, `cli_formatting.py`, `model_registry.py`, `prompt_analyzer.py`, `prompt_security_analyzer.py`, `sensitive_data_detector.py`, `security_controls_extractor.py`, `implementation_scope_predictor.py`, `complexity_predictor.py`, `prompt_optimizer.py`, `workflow_orchestrator.py`, `model_comparison/`). |
 | `models/` | Production artifacts, `models/registry.json` SHA-256 governance catalog, and Pydantic schemas (`models/schemas.py`). |
 | `training/` | Canonical training scripts (`train_*.py`) and evaluation harnesses (`evaluate_models.py`, `evaluate_injection_benchmark.py`, `evaluate_complexity_benchmark.py`). |
-| `scripts/` | Dataset auditing, validation (`scripts/data_validation/validate_incoming_data.py`), integration (`integrate_validated_data.py`), and historical preparation scripts (`scripts/data_preparation/`). |
+| `scripts/` | Dataset auditing, validation (`scripts/data_validation/validate_incoming_data.py`), and integration (`integrate_validated_data.py`). Historical `scripts/data_preparation/` files are archived externally. |
 | `experiments/` | Isolated experiment runners, candidate binaries, and JSON evaluations (`m4`, `v4_next`, `v5_m4`, historical runs). |
 | `data/` | Partitioned corpora (`raw/`, `clean/`, `splits/`, `incoming/`, `review/`, `reports/`, `manifests/`, `external/`, `staging/`). |
 | `ml/results/` | Historical JSON benchmark snapshots. |
