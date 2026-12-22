@@ -14,11 +14,9 @@
 
 ---
 
-## 2. Repository Consolidation Roadmap (V7 Stages 5–9 Pending Approval)
+## 2. Repository Consolidation Status (V7)
 
-- **Stage 5 (Evaluation Consolidation):** Consolidate `evaluate_injection_benchmark.py` and `evaluate_complexity_benchmark.py` cleanly behind `training/evaluate_models.py` (`training/metrics_utils.py`, consistent `--benchmark-mode provisional|official`).
-- **Stage 6 (Dataset & Archive Hygiene):** Unify all canonical/benchmark/review assets under `data/manifests/dataset_manifest.json`, isolate sealed evaluation files cleanly under `data/benchmarks/`, and archive historical experiment runners/one-off prep scripts.
-- **Stage 7 (Dead Code Pruning):** Remove verified obsolete `training/train_ranker.py` and `models/ranker/ranker_weights.json` (plus approved superseded experiment binaries).
-- **Stage 8 (Runtime Simplification):** Modularize `cli.py` menu handlers into `analyzers/cli/`, unify model loading/path lookup through `analyzers/model_registry.py`, and eliminate duplicate feature extraction calls in `workflow_orchestrator.py`.
-- **Stage 9 (Docker & Env Alignment):** Align `Dockerfile` (`python:3.12-slim`) with CI and `.venv`, excluding research `data/reports/`, `data/staging/`, and `training/` bloat from the runtime image.
+- **Stages 1–7 (Completed):** Temporary/cache cleanup, canonical documentation consolidation, machine-path portability fixes, unified `training/evaluate_models.py` harness with checksum-bound approval gates, canonical 67-entry `dataset_manifest.json`, external archival of 45 historical research files (`PromptShield-Research-Archive`), dead ranker pruning, SHA-256 artifact installer CLI (`analyzers/model_registry.py`), and Python `3.12` alignment in Docker/CI.
+- **Stage 8 (Deferred Low-Risk Boundary):** Repeated model loader validation was deduplicated (`prompt_security_analyzer.py`, `prompt_analyzer.py`), while major interactive menu modularization in `cli.py` remains deferred as an optional refactor so existing CLI contracts remain intact.
+- **Stage 9 (Pending Host Execution):** `Dockerfile` and `.github/workflows/ci.yml` (`docker-smoke`) are configured; live `docker build` / container inference verification remains pending on a Docker-enabled host.
 

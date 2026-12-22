@@ -126,11 +126,9 @@ See [docs/API.md](./docs/API.md) for request/response schemas across all `8` end
 # Offline unit tests independent of gitignored .pkl binaries (matches CI offline job)
 .venv/bin/pytest -q -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer or test_ci_"
 
-# Safe full regression suite (requires local .pkl artifacts; excludes live loopback socket test)
-.venv/bin/pytest -q -k "not test_6_fastapi_endpoints"
+# Full regression suite (requires local .pkl artifacts)
+.venv/bin/pytest -q
 ```
-
----
 
 ## Evaluation
 
@@ -140,8 +138,8 @@ All official evaluations run **read-only by default**:
 # Registry integrity + active models + golden benchmark suite (prints summary to stdout)
 .venv/bin/python training/evaluate_models.py --suite production
 
-# Machine-readable JSON output for CI or inspection
-.venv/bin/python training/evaluate_models.py --json --models registry golden_benchmark_suite
+# Registered artifact integrity summary only
+.venv/bin/python training/evaluate_models.py --suite registry --json
 
 # Provisional diagnostics on incoming pending-review injection / complexity benchmarks (unified CLI)
 .venv/bin/python training/evaluate_models.py --suite experimental --benchmark-mode provisional

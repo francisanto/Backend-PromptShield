@@ -29,11 +29,11 @@ Test discovery runs via `pyproject.toml` (`testpaths = ["tests"]`). Note that Gi
   tests/test_runtime_version_selection.py \
   -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer or test_ci_"
 
-# 2. Safe full suite (requires local .pkl models; excludes live localhost server test)
-.venv/bin/pytest -q -k "not test_6_fastapi_endpoints"
+# 2. Full regression suite (requires local .pkl models)
+.venv/bin/pytest -q
 ```
 
-*(Running `test_6_fastapi_endpoints` requires binding localhost socket `127.0.0.1:8009`, which is skipped in sandboxed/headless environments.)*
+*(CI uses `test_m1a or ... or test_ci_` when gitignored `.pkl` binaries are absent, and runs the full unfiltered suite plus unified evaluation when local `.pkl` models are present.)*
 
 ---
 
@@ -42,9 +42,10 @@ Test discovery runs via `pyproject.toml` (`testpaths = ["tests"]`). Note that Gi
 Per repository policy, ordinary evaluations print summaries to stdout without writing reports to disk unless explicitly passed `--write-report` / `--output-dir`:
 
 ```bash
-# Live registry checksum + model/benchmark verification (read-only)
-.venv/bin/python training/evaluate_models.py
-.venv/bin/python training/evaluate_models.py --json --models registry task_classifier golden_benchmark_suite
+# Live registry checksum + production model/benchmark verification (read-only)
+.venv/bin/python training/evaluate_models.py --suite production
+.venv/bin/python training/evaluate_models.py --suite registry --json
+.venv/bin/python training/evaluate_models.py --suite experimental --benchmark-mode provisional
 
 # Explicit temporary diagnostics should write outside repo root or opt-in report folders
 .venv/bin/python scripts/data_validation/validate_incoming_data.py <file.csv> --output-dir /tmp/ps_validation
@@ -68,7 +69,10 @@ The production image excludes `data/`, `training/`, `docs/`, `experiments/`, `sc
 ```bash
 # Verify production artifacts exist locally before building the runtime image
 .venv/bin/python -m analyzers.model_registry status --production-only
-docker build -t promptshield-ai .
+# Or install verified production artifacts during Docker build (HTTPS mirror/bundle)
+docker build --build-arg ARTIFACT_SOURCE="https://example.invalid/bundle" -t promptshield-ai .
+
+# Run container
 docker run --rm -p 8000:8000 promptshield-ai
 ```
 
