@@ -13,7 +13,16 @@ COPY analyzers ./analyzers
 COPY models ./models
 COPY main.py cli.py README.md LICENSE pyproject.toml ./
 
-RUN python -c "import fastapi, uvicorn, pydantic, sklearn, joblib, tiktoken" && \
+ARG ARTIFACT_SOURCE=""
+RUN if [ -n "$ARTIFACT_SOURCE" ]; then \
+      python -m analyzers.model_registry install --source "$ARTIFACT_SOURCE" --scope production; \
+    fi && \
+    if [ -f "models/prompt_security/model.pkl" ]; then \
+      python -m analyzers.model_registry verify --production-only; \
+    else \
+      python -m analyzers.model_registry status --production-only || true; \
+    fi && \
+    python -c "import fastapi, uvicorn, pydantic, sklearn, joblib, tiktoken" && \
     useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser /app
 USER appuser
 
