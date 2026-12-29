@@ -169,14 +169,17 @@ class ModelComparisonEngine:
             output_token_source = "heuristic_rule_estimate"
 
         # 2. Local Task Classification (runs locally for all requests)
+        from analyzers.model_registry import get_default_model_version
+        default_tc_ver = get_default_model_version("task_version", "v5")
+        eff_tc_ver = task_version or default_tc_ver
         if precomputed_task_res is not None:
             task_res = precomputed_task_res
         elif request_context is not None:
             task_res = request_context.get_or_compute_task(
-                task_version or "v1", prompt, lambda t: get_task_classifier(task_version).classify_task(t)
+                eff_tc_ver, prompt, lambda t: get_task_classifier(task_version).classify_task(t)
             )
         else:
-            clf = get_task_classifier(task_version) if task_version is not None else get_task_classifier(None)
+            clf = get_task_classifier(task_version)
             task_res = clf.classify_task(prompt)
 
         preset_str = preset.value if hasattr(preset, "value") else str(preset or "balanced").strip().lower()
