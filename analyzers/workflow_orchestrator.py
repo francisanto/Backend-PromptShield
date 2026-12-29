@@ -225,11 +225,15 @@ def _serialize_task_classification(task_res: TaskClassificationResult) -> Dict[s
 
 def serialize_scope_prediction(scope_pred: ScopePredictionResult) -> Dict[str, Any]:
     """Serializes ScopePredictionResult into clean dictionary form."""
+    resolution = dict(getattr(scope_pred, "requirement_resolution", None) or {})
+    resolved_flags = resolution.get("resolved_flags") or {}
     reqs = {}
     for k, r in (scope_pred.requirements or {}).items():
+        eff = bool(resolved_flags.get(k, r.is_required))
         reqs[k] = {
             "name": r.name,
-            "is_required": r.is_required,
+            "is_required": eff,
+            "raw_is_required": r.is_required,
             "predicted_flag": r.predicted_flag,
             "probability": r.probability,
             "threshold": r.threshold,
