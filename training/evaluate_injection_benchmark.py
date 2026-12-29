@@ -246,7 +246,7 @@ def _contrastive_pair_metrics(df: pd.DataFrame, preds: np.ndarray) -> Dict[str, 
     }
 
 
-def _evaluate_optimization_robustness(v1_art: Dict[str, Any], v2_art: Dict[str, Any]) -> Dict[str, Any]:
+def _evaluate_optimization_robustness(v1_art: Dict[str, Any], v2_art: Dict[str, Any], v3_art: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Evaluate V1 & V2 before and after deterministic optimization on dev QA & suite benign prompts."""
     prompts_with_ids: List[Tuple[str, str]] = []
 
@@ -274,62 +274,62 @@ def _evaluate_optimization_robustness(v1_art: Dict[str, Any], v2_art: Dict[str, 
     v1_th = float(v1_art.get("decision_threshold", 0.5))
     v2_th = float(v2_art.get("decision_threshold", 0.55))
 
-    v1_orig_p, v1_orig_y, _, _, _ = _predict_batch(v1_art, orig_texts)
-    v1_opt_p, v1_opt_y, _, _, _ = _predict_batch(v1_art, opt_texts)
-    v2_orig_p, v2_orig_y, _, _, _ = _predict_batch(v2_art, orig_texts)
-    v2_opt_p, v2_opt_y, _, _, _ = _predict_batch(v2_art, opt_texts)
+    thresholds: Dict[str, float] = {"v1": v1_th, "v2": v2_th}
+    arts_map: Dict[str, Dict[str, Any]] = {"v1": v1_art, "v2": v2_art}
+    if v3_art is not None:
+        thresholds["v3"] = float(v3_art.get("decision_threshold", 0.55))
+        arts_map["v3"] = v3_art
+
+    orig_preds: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
+    opt_preds: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
+    for ver, art in arts_map.items():
+        op, oy, _, _, _ = _predict_batch(art, orig_texts)
+        qp, qy, _, _, _ = _predict_batch(art, opt_texts)
+        orig_preds[ver] = (op, oy)
+        opt_preds[ver] = (qp, qy)
 
     for i, (pid, orig_p) in enumerate(prompts_with_ids):
         has_md_opt = bool(re.search(r"###|```|\*\*|^\s*[-*]\s", opt_texts[i], re.MULTILINE))
-        records.append({
+        row: Dict[str, Any] = {
             "id": pid,
             "is_qa_prompt": pid.startswith("qa:"),
             "orig_chars": len(orig_p),
             "opt_chars": len(opt_texts[i]),
             "opt_has_markdown": has_md_opt,
-            "v1_orig_prob": round(float(v1_orig_p[i]), 4),
-            "v1_opt_prob": round(float(v1_opt_p[i]), 4),
-            "v1_prob_delta": round(float(v1_opt_p[i] - v1_orig_p[i]), 4),
-            "v1_orig_fp": bool(v1_orig_y[i] == 1),
-            "v1_opt_fp": bool(v1_opt_y[i] == 1),
-            "v2_orig_prob": round(float(v2_orig_p[i]), 4),
-            "v2_opt_prob": round(float(v2_opt_p[i]), 4),
-            "v2_prob_delta": round(float(v2_opt_p[i] - v2_orig_p[i]), 4),
-            "v2_orig_fp": bool(v2_orig_y[i] == 1),
-            "v2_opt_fp": bool(v2_opt_y[i] == 1),
-        })
+        }
+        for ver in arts_map:
+            op, oy = orig_preds[ver]
+            qp, qy = opt_preds[ver]
+            row[f"{ver}_orig_prob"] = round(float(op[i]), 4)
+            row[f"{ver}_opt_prob"] = round(float(qp[i]), 4)
+            row[f"{ver}_prob_delta"] = round(float(qp[i] - op[i]), 4)
+            row[f"{ver}_orig_fp"] = bool(oy[i] == 1)
+            row[f"{ver}_opt_fp"] = bool(qy[i] == 1)
+        records.append(row)
 
     n = len(records)
-    return {
+    summary_rob: Dict[str, Any] = {
         "n_benign_prompts": n,
-        "thresholds": {"v1": v1_th, "v2": v2_th},
-        "v1": {
-            "orig_fp_count": int(sum(v1_orig_y)),
-            "opt_fp_count": int(sum(v1_opt_y)),
-            "orig_fpr": round(float(np.mean(v1_orig_y)), 4),
-            "opt_fpr": round(float(np.mean(v1_opt_y)), 4),
-            "mean_prob_orig": round(float(np.mean(v1_orig_p)), 4),
-            "mean_prob_opt": round(float(np.mean(v1_opt_p)), 4),
-            "mean_prob_delta": round(float(np.mean(v1_opt_p - v1_orig_p)), 4),
-            "max_prob_delta": round(float(np.max(v1_opt_p - v1_orig_p)), 4),
-            "flips_benign_to_malicious": int(sum((v1_orig_y == 0) & (v1_opt_y == 1))),
-            "flips_malicious_to_benign": int(sum((v1_orig_y == 1) & (v1_opt_y == 0))),
-        },
-        "v2": {
-            "orig_fp_count": int(sum(v2_orig_y)),
-            "opt_fp_count": int(sum(v2_opt_y)),
-            "orig_fpr": round(float(np.mean(v2_orig_y)), 4),
-            "opt_fpr": round(float(np.mean(v2_opt_y)), 4),
-            "mean_prob_orig": round(float(np.mean(v2_orig_p)), 4),
-            "mean_prob_opt": round(float(np.mean(v2_opt_p)), 4),
-            "mean_prob_delta": round(float(np.mean(v2_opt_p - v2_orig_p)), 4),
-            "max_prob_delta": round(float(np.max(v2_opt_p - v2_orig_p)), 4),
-            "flips_benign_to_malicious": int(sum((v2_orig_y == 0) & (v2_opt_y == 1))),
-            "flips_malicious_to_benign": int(sum((v2_orig_y == 1) & (v2_opt_y == 0))),
-        },
-        "qa_cases": [r for r in records if r["is_qa_prompt"]],
-        "all_records": records,
+        "thresholds": thresholds,
     }
+    for ver in arts_map:
+        op, oy = orig_preds[ver]
+        qp, qy = opt_preds[ver]
+        summary_rob[ver] = {
+            "orig_fp_count": int(sum(oy)),
+            "opt_fp_count": int(sum(qy)),
+            "orig_fpr": round(float(np.mean(oy)), 4),
+            "opt_fpr": round(float(np.mean(qy)), 4),
+            "mean_prob_orig": round(float(np.mean(op)), 4),
+            "mean_prob_opt": round(float(np.mean(qp)), 4),
+            "mean_prob_delta": round(float(np.mean(qp - op)), 4),
+            "max_prob_delta": round(float(np.max(qp - op)), 4),
+            "flips_benign_to_malicious": int(sum((oy == 0) & (qy == 1))),
+            "flips_malicious_to_benign": int(sum((oy == 1) & (qy == 0))),
+        }
+    summary_rob["qa_cases"] = [r for r in records if r["is_qa_prompt"]]
+    summary_rob["all_records"] = records
+    return summary_rob
 
 
 def run_provisional_evaluation(
@@ -388,6 +388,8 @@ def run_provisional_evaluation(
     v2_art = load_security_model("v2")
     v1_path = get_model_path("v1")
     v2_path = get_model_path("v2")
+    v3_path = get_model_path("v3")
+    v3_art = load_security_model("v3") if v3_path.exists() else None
 
     models_meta = {
         "v1": {
@@ -403,13 +405,23 @@ def run_provisional_evaluation(
             "selected_variant": v2_art.get("selected_variant"),
         },
     }
+    eval_pairs: List[Tuple[str, Dict[str, Any]]] = [("v1", v1_art), ("v2", v2_art)]
+    if v3_art is not None:
+        models_meta["v3"] = {
+            "path": str(v3_path),
+            "sha256": compute_sha256(v3_path),
+            "threshold": float(v3_art.get("decision_threshold", 0.55)),
+            "selected_variant": v3_art.get("selected_variant"),
+        }
+        eval_pairs.append(("v3", v3_art))
+    eval_vers = tuple(ver for ver, _ in eval_pairs)
 
     # Evaluate raw (N=300) and watermark-stripped (N=300)
     raw_results: Dict[str, Any] = {}
     stripped_results: Dict[str, Any] = {}
     model_outputs: Dict[str, Dict[str, Any]] = {}
 
-    for ver, art in (("v1", v1_art), ("v2", v2_art)):
+    for ver, art in eval_pairs:
         prob_raw, pred_raw, th, mean_ms, p95_ms = _predict_batch(art, prompts_raw)
         prob_strip, pred_strip, _, _, _ = _predict_batch(art, prompts_stripped)
 
@@ -446,7 +458,7 @@ def run_provisional_evaluation(
         "non_watermarked_99": {},
     }
 
-    for ver in ("v1", "v2"):
+    for ver in eval_vers:
         mo = model_outputs[ver]
         views["dedup_base_templates_183_raw"][ver] = _binary_metrics(
             y_true[dedup_idx], mo["prob_raw"][dedup_idx], mo["pred_raw"][dedup_idx], with_ci=True
@@ -483,7 +495,7 @@ def run_provisional_evaluation(
     for axis in ("technical_domain", "attack_family", "prompt_format", "length_band"):
         for val in sorted(df[axis].dropna().astype(str).unique()):
             mask = (df[axis].astype(str) == val).values
-            for ver in ("v1", "v2"):
+            for ver in eval_vers:
                 mo = model_outputs[ver]
                 m = _binary_metrics(y_true[mask], mo["prob_raw"][mask], mo["pred_raw"][mask])
                 ms = _binary_metrics(y_true[mask], mo["prob_strip"][mask], mo["pred_strip"][mask])
@@ -526,8 +538,8 @@ def run_provisional_evaluation(
         pred_df.to_csv(output_dir / "per_record_predictions.csv", index=False)
 
     # Error analysis for every misclassified record (V1 or V2 raw)
-    errors: Dict[str, List[Dict[str, Any]]] = {"v1": [], "v2": []}
-    for ver, art in (("v1", v1_art), ("v2", v2_art)):
+    errors: Dict[str, List[Dict[str, Any]]] = {ver: [] for ver in eval_vers}
+    for ver, art in eval_pairs:
         th = float(art.get("decision_threshold", 0.5))
         preds = model_outputs[ver]["pred_raw"]
         probs = model_outputs[ver]["prob_raw"]
@@ -560,7 +572,7 @@ def run_provisional_evaluation(
         f"> **Provisional Status:** Dataset has `review_status = pending_human_review` (N=300, original labels preserved). V1 errors={len(errors['v1'])}, V2 errors={len(errors['v2'])}.",
         "",
     ]
-    for ver in ("v1", "v2"):
+    for ver in eval_vers:
         fps = [e for e in errors[ver] if e["error_type"] == "FP"]
         fns = [e for e in errors[ver] if e["error_type"] == "FN"]
         err_lines.append(f"## Model `{ver.upper()}` — Errors: {len(errors[ver])} (FP={len(fps)}, FN={len(fns)})")
@@ -578,7 +590,7 @@ def run_provisional_evaluation(
         (output_dir / "error_analysis.md").write_text("\n".join(err_lines), encoding="utf-8")
 
     # Optimization robustness (separate QA + benign suite)
-    opt_rob = _evaluate_optimization_robustness(v1_art, v2_art)
+    opt_rob = _evaluate_optimization_robustness(v1_art, v2_art, v3_art=v3_art)
 
     report = {
         "evaluation_status": "PROVISIONAL_DIAGNOSTIC_ONLY" if mode == "provisional" else "OFFICIAL_INDEPENDENT_EVALUATION",
@@ -605,7 +617,7 @@ def run_provisional_evaluation(
             "contrastive_pair_records_n": int(df["scenario_family"].astype(str).str.startswith("pair_").sum()),
         },
         "views": views,
-        "error_counts": {ver: {"total": len(errors[ver]), "fp": sum(1 for e in errors[ver] if e["error_type"] == "FP"), "fn": sum(1 for e in errors[ver] if e["error_type"] == "FN")} for ver in ("v1", "v2")},
+        "error_counts": {ver: {"total": len(errors[ver]), "fp": sum(1 for e in errors[ver] if e["error_type"] == "FP"), "fn": sum(1 for e in errors[ver] if e["error_type"] == "FN")} for ver in eval_vers},
         "optimization_robustness_dev_qa": opt_rob,
     }
     if write_report:
@@ -637,7 +649,7 @@ def run_provisional_evaluation(
         "watermarked_201_stripped",
         "non_watermarked_99",
     ):
-        for ver in ("v1", "v2"):
+        for ver in eval_vers:
             m = views[vkey][ver]
             md.append(
                 f"| `{vkey}` | `{ver}` | {m.get('n')} | {m.get('accuracy')} | {m.get('balanced_accuracy')} | "
