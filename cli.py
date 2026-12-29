@@ -2736,7 +2736,7 @@ def main():
         "--prompt-security-version",
         type=str,
         default="v1",
-        choices=["v1", "v2"],
+        choices=list(SUPPORTED_PROMPT_SECURITY_VERSIONS),
         help="Prompt Injection / Security classifier version (default: v1)."
     )
     parser.add_argument(
