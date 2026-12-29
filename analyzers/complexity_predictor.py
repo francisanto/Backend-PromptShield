@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 import joblib
 
-from analyzers.model_registry import resolve_registered_artifact_path
+from analyzers.model_registry import get_default_model_version, resolve_registered_artifact_path
 
 SUPPORTED_COMPLEXITY_VERSIONS = ("scope_head", "v2", "v4")
 _COMPLEXITY_REGISTRY_IDS = {
@@ -22,7 +22,8 @@ _COMPLEXITY_MODEL_CACHE: Dict[str, Any] = {}
 
 
 def normalize_complexity_version(version: Optional[str]) -> str:
-    norm = (version or "scope_head").strip().lower()
+    default_ver = get_default_model_version("complexity_version", "v4")
+    norm = (version if version is not None and str(version).strip() else default_ver).strip().lower()
     if norm not in SUPPORTED_COMPLEXITY_VERSIONS:
         raise ValueError(
             f"Unsupported complexity model version '{version}'. "
@@ -35,7 +36,10 @@ def get_complexity_model_path(version: str) -> Path:
     norm = normalize_complexity_version(version)
     if norm == "scope_head":
         raise ValueError("Complexity version 'scope_head' uses ImplementationScopePredictor rather than a standalone artifact.")
-    return resolve_registered_artifact_path(_COMPLEXITY_REGISTRY_IDS[norm])
+    return resolve_registered_artifact_path(
+        _COMPLEXITY_REGISTRY_IDS[norm],
+        use_legacy_alias_if_missing=(norm == "v4"),
+    )
 
 
 def load_complexity_model(version: str) -> Any:
