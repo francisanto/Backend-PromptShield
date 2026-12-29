@@ -62,11 +62,11 @@ class WorkflowOptions:
     analysis_mode: str = "both"
     selected_scope_id: Optional[str] = None
     selected_scope_display: Optional[str] = None
-    scope_version: str = "v1"
+    scope_version: Optional[str] = None
     task_version: Optional[str] = None
-    prompt_security_version: str = "v1"
-    app_security_version: str = "v1"
-    complexity_version: str = "scope_head"
+    prompt_security_version: Optional[str] = None
+    app_security_version: Optional[str] = None
+    complexity_version: Optional[str] = None
     requirement_head_versions: Optional[Dict[str, str]] = None
     user_clarification: Optional[str] = None
     ranking_method: RankingMethod = RankingMethod.WEIGHTED_SUM
@@ -83,6 +83,24 @@ class WorkflowOptions:
     include_app_builder_comparison: Optional[bool] = None
     selected_model_id: Optional[str] = None
     task_category_override: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        from analyzers.model_registry import get_default_model_configuration
+        cfg = get_default_model_configuration()
+        if not self.scope_version:
+            self.scope_version = str(cfg.get("scope_version", "v4"))
+        if self.task_version is None:
+            self.task_version = str(cfg.get("task_version", "v5"))
+        if not self.prompt_security_version:
+            self.prompt_security_version = str(cfg.get("prompt_security_version", "v3"))
+        if not self.app_security_version:
+            self.app_security_version = str(cfg.get("app_security_version", "v8"))
+        if not self.complexity_version:
+            self.complexity_version = str(cfg.get("complexity_version", "v4"))
+        if self.requirement_head_versions is None and self.scope_version == str(cfg.get("scope_version", "v4")):
+            heads = cfg.get("requirement_head_versions")
+            if isinstance(heads, dict) and heads:
+                self.requirement_head_versions = dict(heads)
 
 
 @dataclass
@@ -952,21 +970,19 @@ def execute_unified_workflow(
             "analysis_mode": opts.analysis_mode,
             "task_version": opts.task_version,
             "precomputed_task_res": task_res,
+            "prompt_security_version": opts.prompt_security_version,
+            "app_security_version": opts.app_security_version,
         }
-        if opts.prompt_security_version and opts.prompt_security_version != "v1":
-            analyze_kwargs["prompt_security_version"] = opts.prompt_security_version
-        if opts.app_security_version and opts.app_security_version != "v1":
-            analyze_kwargs["app_security_version"] = opts.app_security_version
         orig_analysis = analyze_prompt(prompt, **analyze_kwargs)
 
-    # Step 6: Implementation-scope prediction (V1 baseline default; V2/V4 & per-head routing)
+    # Step 6: Implementation-scope prediction (promoted hybrid V4/V1 default; explicit overrideable)
     if precomputed_scope_pred is not None:
         scope_pred = precomputed_scope_pred
     else:
         predictor = get_scope_predictor(opts.scope_version)
         scope_pred = (
             predictor.predict(prompt, requirement_head_versions=opts.requirement_head_versions)
-            if opts.requirement_head_versions
+            if opts.requirement_head_versions is not None
             else predictor.predict(prompt)
         )
 
@@ -1123,11 +1139,9 @@ def execute_unified_workflow(
         "analysis_mode": opts.analysis_mode,
         "task_version": opts.task_version,
         "precomputed_task_res": opt_task_res,
+        "prompt_security_version": opts.prompt_security_version,
+        "app_security_version": opts.app_security_version,
     }
-    if opts.prompt_security_version and opts.prompt_security_version != "v1":
-        opt_analyze_kwargs["prompt_security_version"] = opts.prompt_security_version
-    if opts.app_security_version and opts.app_security_version != "v1":
-        opt_analyze_kwargs["app_security_version"] = opts.app_security_version
     opt_analysis = analyze_prompt(opt_res.optimized_prompt, **opt_analyze_kwargs)
     opt_features = feature_extractor.extract_features(opt_res.optimized_prompt)
 
@@ -1206,11 +1220,11 @@ def execute_unified_workflow(
 
 def run_optimize_operation(
     prompt: str,
-    scope_version: str = "v1",
-    task_version: str = "v1",
-    prompt_security_version: str = "v1",
-    app_security_version: str = "v1",
-    complexity_version: str = "scope_head",
+    scope_version: Optional[str] = None,
+    task_version: Optional[str] = None,
+    prompt_security_version: Optional[str] = None,
+    app_security_version: Optional[str] = None,
+    complexity_version: Optional[str] = None,
     requirement_head_versions: Optional[Dict[str, str]] = None,
     task_category: Optional[str] = None,
     user_clarification: Optional[str] = None,
