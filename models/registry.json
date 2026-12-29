@@ -291,6 +291,31 @@
       "provenance_notes": "Selectable experimental candidate (linsvc_cal_union, threshold=0.55). Trained on staged MPDD+clean prompt security splits; preserved non-default pending technical independent benchmark."
     },
     {
+      "model_id": "prompt-security-v3",
+      "display_name": "Prompt Security Classifier v3 (Technical-Balanced Candidate)",
+      "task_type": "binary_text_classification",
+      "runtime_status": "experimental_selectable",
+      "version": "3.0.0-exp",
+      "framework": "scikit-learn==1.6.1",
+      "artifact_path": "experiments/prompt_security/v3_final/model.pkl",
+      "size_bytes": 1770434,
+      "sha256": "40f5792d04be77f43ea6b504ad5441c759d2eb5854789f1b0c7983909865114a",
+      "classes": ["benign", "malicious"],
+      "label_mapping": {"0": "benign", "1": "malicious"},
+      "decision_thresholds": {"malicious": 0.55},
+      "input_schema": {"prompt": "string"},
+      "dataset_refs": ["mpdd_clean", "prompt_security_splits_train", "prompt_security_splits_val"],
+      "training_script": "experiments/prompt_security/v3_final/run.py",
+      "evaluation_script": "training/evaluate_models.py",
+      "evaluation_report_ref": "experiments/prompt_security/v3_final/evaluation_results.json",
+      "huggingface_export": {
+        "repo_subdir": "prompt-security-v3",
+        "license": "mit",
+        "tags": ["security", "prompt-injection", "scikit-learn", "experimental"]
+      },
+      "provenance_notes": "Selectable V3 candidate trained strictly on approved MPDD train plus approved non-overlapping benign technical pools and train-only optimizer variants; reduces technical and post-opt false positives while preserving recall."
+    },
+    {
       "model_id": "task-classifier-v5",
       "display_name": "Task Domain Classifier v5 (Experimental Candidate)",
       "task_type": "multiclass_text_classification",

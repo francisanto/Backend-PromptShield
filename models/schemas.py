@@ -78,7 +78,7 @@ class PromptRequest(BaseModel):
     )
     prompt_security_version: Optional[str] = Field(
         default="v1",
-        description="Prompt Security model version: 'v1' (default) or 'v2' candidate"
+        description="Prompt Security model version: 'v1' (default), 'v2', or 'v3' candidate"
     )
     app_security_version: Optional[str] = Field(
         default="v1",
@@ -100,7 +100,7 @@ class PromptRequest(BaseModel):
     @field_validator("prompt_security_version")
     @classmethod
     def check_prompt_security_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2"))
+        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2", "v3"))
 
     @field_validator("app_security_version")
     @classmethod
@@ -395,7 +395,7 @@ class WorkflowRequest(BaseModel):
     analysis_mode: Optional[AnalysisMode] = Field(default=AnalysisMode.BOTH)
     scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default), 'v2', or 'v4'")
     task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default), 'v4', or 'v5'")
-    prompt_security_version: Optional[str] = Field(default="v1", description="Prompt Security version: 'v1' (default) or 'v2'")
+    prompt_security_version: Optional[str] = Field(default="v1", description="Prompt Security version: 'v1' (default), 'v2', or 'v3'")
     app_security_version: Optional[str] = Field(default="v1", description="Application Security version: 'v1' (default), 'v7', or 'v8'")
     complexity_version: Optional[str] = Field(default="scope_head", description="Complexity model version: 'scope_head' (default), 'v2', or 'v4'")
     requirement_head_versions: Optional[Dict[str, str]] = Field(default=None, description="Optional per-requirement head version mapping e.g. {'authentication_required': 'v4'}")
@@ -435,7 +435,7 @@ class WorkflowRequest(BaseModel):
     @field_validator("prompt_security_version")
     @classmethod
     def check_prompt_security_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2"))
+        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2", "v3"))
 
     @field_validator("app_security_version")
     @classmethod
@@ -495,7 +495,7 @@ class OptimizeRequest(BaseModel):
     @field_validator("prompt_security_version")
     @classmethod
     def check_prompt_security_version(cls, v: Optional[str]) -> str:
-        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2"))
+        return _validate_version_flag(v, "prompt_security_version", ("v1", "v2", "v3"))
 
     @field_validator("app_security_version")
     @classmethod
