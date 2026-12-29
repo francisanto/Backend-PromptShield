@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 import joblib
 
-from analyzers.model_registry import resolve_registered_artifact_path
+from analyzers.model_registry import (
+    get_default_model_version,
+    resolve_registered_artifact_path,
+)
 
 
 _MODEL_ARTIFACT: Optional[Dict[str, Any]] = None
@@ -23,7 +26,8 @@ _PROMPT_SECURITY_REGISTRY_IDS = {
 
 
 def _normalize_security_version(version: Optional[str]) -> str:
-    norm = (version or "v1").strip().lower()
+    default_ver = get_default_model_version("prompt_security_version", "v3")
+    norm = (version if version is not None and str(version).strip() else default_ver).strip().lower()
     if norm not in SUPPORTED_PROMPT_SECURITY_VERSIONS:
         raise ValueError(
             f"Unsupported prompt security model version '{version}'. "
@@ -40,7 +44,7 @@ def get_model_path(version: Optional[str] = None) -> Path:
     norm = _normalize_security_version(version)
     return resolve_registered_artifact_path(
         _PROMPT_SECURITY_REGISTRY_IDS[norm],
-        use_legacy_alias_if_missing=(norm == "v1"),
+        use_legacy_alias_if_missing=(norm in {"v1", "v3"}),
     )
 
 
@@ -49,8 +53,8 @@ def _load_and_validate_security_artifact(norm: str) -> Dict[str, Any]:
     model_path = get_model_path(version=norm)
     if not model_path.exists():
         hint = (
-            " Train the model using '.venv/bin/python training/train_prompt_security_model.py'."
-            if norm == "v1"
+            " Train or install the model via '.venv/bin/python -m analyzers.model_registry status'."
+            if norm in {"v1", "v3"}
             else ""
         )
         raise FileNotFoundError(
