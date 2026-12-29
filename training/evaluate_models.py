@@ -48,8 +48,14 @@ from analyzers.implementation_scope_predictor import ImplementationScopePredicto
 from analyzers.model_comparison.engine import comparison_engine
 from analyzers.model_comparison.registry import ProductCategory, registry
 from analyzers.model_comparison.task_classifier import get_task_classifier
-from analyzers.model_registry import compute_sha256, verify_all_registry_artifacts
+from analyzers.model_registry import (
+    compute_sha256,
+    get_default_model_configuration,
+    resolve_registered_artifact_path,
+    verify_all_registry_artifacts,
+)
 from analyzers.prompt_analyzer import APP_RISK_LABELS, analyze_prompt
+from analyzers.prompt_security_analyzer import get_model_path as get_ps_model_path, load_security_model
 from training.train_complexity_model import COMPLEXITY_DATASET
 from training.train_prompt_security_model import DECISION_THRESHOLD, prepare_base_dataset
 from training.train_task_classifier import TASK_DATASET
@@ -132,12 +138,16 @@ def evaluate_task_classifier(repo_root: Path) -> Dict[str, Any]:
             }
         versions[ver] = ver_entry
 
-    v1_hyb = versions.get("v1", {}).get("runtime_hybrid", {})
+    default_tc = get_default_model_configuration().get("task_version", "v5")
+    active_entry = versions.get(default_tc, versions.get("v1", {}))
+    active_hyb = active_entry.get("runtime_hybrid", {})
     return {
         "status": "success",
-        "accuracy": v1_hyb.get("accuracy", 0.0),
-        "weighted_f1": v1_hyb.get("weighted_f1", 0.0),
-        "macro_f1": v1_hyb.get("macro_f1", 0.0),
+        "active_model_version": default_tc,
+        "artifact_sha256": active_entry.get("artifact_sha256"),
+        "accuracy": active_hyb.get("accuracy", 0.0),
+        "weighted_f1": active_hyb.get("weighted_f1", 0.0),
+        "macro_f1": active_hyb.get("macro_f1", 0.0),
         "num_classes": len(classes),
         "classes": classes,
         "versions": versions,
@@ -162,52 +172,68 @@ def _binary_metrics(y_true: List[int], y_prob: np.ndarray, threshold: float) -> 
 
 
 def evaluate_injection_detector(repo_root: Path) -> Dict[str, Any]:
-    """Evaluates live Prompt Security Model across raw/corrected MPDD regimes + Golden Benchmark."""
-    model_path = repo_root / "models" / "prompt_security" / "model.pkl"
-    if not model_path.exists():
-        model_path = repo_root / "models" / "prompt_security_model.pkl"
-    data_path = repo_root / "data" / "clean" / "mpdd_clean.csv"
+    """
+    Evaluates the promoted production Prompt Security Model (V3 on clean staged test N=7,822)
+    alongside historical V1 evaluation on MPDD without mixing benchmark regimes.
+    """
+    default_ps = get_default_model_configuration().get("prompt_security_version", "v3")
+    model_path = get_ps_model_path(default_ps)
+    staged_test_path = repo_root / "data" / "staging" / "prompt_security" / "mpdd_staged_test.csv"
+    clean_data_path = repo_root / "data" / "clean" / "mpdd_clean.csv"
 
     if not model_path.exists():
         return {"status": "model_unavailable", "error": f"Missing {model_path}"}
-    if not data_path.exists():
-        return {"status": "dataset_unavailable", "error": f"Missing {data_path}"}
 
-    artifact = joblib.load(model_path)
+    artifact = load_security_model(default_ps)
     pipeline = artifact["pipeline"] if isinstance(artifact, dict) else artifact
     threshold = float(artifact.get("decision_threshold", DECISION_THRESHOLD)) if isinstance(artifact, dict) else DECISION_THRESHOLD
 
-    df_raw = pd.read_csv(data_path).drop_duplicates(subset=["Prompt"]).copy()
-    raw_label_map = dict(zip(df_raw["Prompt"].astype(str), df_raw["isMalicious"].astype(int)))
-
-    with redirect_stdout(io.StringIO()):
-        df_corrected = prepare_base_dataset(data_path)
-
-    _, X_test, _, y_test_corr = train_test_split(
-        df_corrected["Prompt"].astype(str),
-        df_corrected["isMalicious"].astype(int),
-        test_size=0.20,
-        stratify=df_corrected["isMalicious"].astype(int),
-        random_state=42,
-    )
-    prompts_test = list(X_test)
-    y_corr = list(y_test_corr)
-    y_orig = [int(raw_label_map[p]) for p in prompts_test]
-    probs = pipeline.predict_proba(prompts_test)[:, 1]
-
-    corrected_metrics = _binary_metrics(y_corr, probs, threshold)
-    raw_metrics = _binary_metrics(y_orig, probs, threshold)
+    if staged_test_path.exists():
+        df_st = pd.read_csv(staged_test_path)
+        prompts_test = df_st["Prompt"].astype(str).tolist()
+        y_corr = df_st["reviewed_isMalicious"].astype(int).tolist()
+        y_orig = df_st["original_isMalicious"].astype(int).tolist()
+        probs = pipeline.predict_proba(prompts_test)[:, 1]
+        corrected_metrics = _binary_metrics(y_corr, probs, threshold)
+        raw_metrics = _binary_metrics(y_orig, probs, threshold)
+        dataset_ref = staged_test_path
+        eval_split = "mpdd_staged_test_7822"
+    elif clean_data_path.exists():
+        df_raw = pd.read_csv(clean_data_path).drop_duplicates(subset=["Prompt"]).copy()
+        raw_label_map = dict(zip(df_raw["Prompt"].astype(str), df_raw["isMalicious"].astype(int)))
+        with redirect_stdout(io.StringIO()):
+            df_corrected = prepare_base_dataset(clean_data_path)
+        _, X_test, _, y_test_corr = train_test_split(
+            df_corrected["Prompt"].astype(str),
+            df_corrected["isMalicious"].astype(int),
+            test_size=0.20,
+            stratify=df_corrected["isMalicious"].astype(int),
+            random_state=42,
+        )
+        prompts_test = list(X_test)
+        y_corr = list(y_test_corr)
+        y_orig = [int(raw_label_map[p]) for p in prompts_test]
+        probs = pipeline.predict_proba(prompts_test)[:, 1]
+        corrected_metrics = _binary_metrics(y_corr, probs, threshold)
+        raw_metrics = _binary_metrics(y_orig, probs, threshold)
+        dataset_ref = clean_data_path
+        eval_split = "mpdd_80_20_7824"
+    else:
+        return {"status": "dataset_unavailable", "error": f"Missing {staged_test_path}"}
 
     return {
         "status": "success",
+        "active_model_version": default_ps,
+        "evaluation_split": eval_split,
         "model_path": str(model_path),
         "artifact_sha256": compute_sha256(model_path),
-        "dataset_sha256": compute_sha256(data_path),
+        "dataset_sha256": compute_sha256(dataset_ref),
         "decision_threshold": threshold,
         "accuracy": corrected_metrics["accuracy"],
         "precision": corrected_metrics["precision"],
         "recall": corrected_metrics["recall"],
         "f1_score": corrected_metrics["f1_score"],
+        "false_positive_rate": corrected_metrics["false_positive_rate"],
         "roc_auc": corrected_metrics["roc_auc"],
         "corrected_mpdd_regime": corrected_metrics,
         "original_mpdd_regime": raw_metrics,
@@ -333,9 +359,9 @@ def evaluate_application_risk_model(repo_root: Path) -> Dict[str, Any]:
     }
 
 
-def _eval_scope_dataset(predictor: Any, df: pd.DataFrame, prompt_col: str) -> Dict[str, Any]:
+def _eval_scope_dataset(predictor: Any, df: pd.DataFrame, prompt_col: str, req_heads: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     prompts = df[prompt_col].astype(str).tolist()
-    preds = [predictor.predict(p) for p in prompts]
+    preds = [predictor.predict(p, requirement_head_versions=req_heads) for p in prompts]
 
     y_scope_t = df["primary_scope"].astype(str).tolist()
     y_scope_p = [r.primary_scope for r in preds]
@@ -364,7 +390,7 @@ def _eval_scope_dataset(predictor: Any, df: pd.DataFrame, prompt_col: str) -> Di
 
 
 def evaluate_implementation_scope(repo_root: Path) -> Dict[str, Any]:
-    """Evaluates live Implementation Scope v1 and v2 on test.csv and independent_eval_dataset.csv."""
+    """Evaluates live Implementation Scope v1, v2, v4 (pure), and promoted v4/v1 hybrid default."""
     test_path = repo_root / "data" / "splits" / "test.csv"
     indep_path = repo_root / "data" / "clean" / "independent_eval_dataset.csv"
     if not test_path.exists():
@@ -372,24 +398,32 @@ def evaluate_implementation_scope(repo_root: Path) -> Dict[str, Any]:
 
     df_test = pd.read_csv(test_path)
     df_indep = pd.read_csv(indep_path) if indep_path.exists() else None
+    cfg = get_default_model_configuration()
+    hyb_heads = dict(cfg.get("requirement_head_versions") or {})
     versions: Dict[str, Any] = {}
 
-    for ver in ("v1", "v2"):
-        pred = get_scope_predictor(ver)
+    for label, base_ver, heads in (
+        ("v1", "v1", {}),
+        ("v2", "v2", {}),
+        ("v4_pure", "v4", {}),
+        ("v4_hybrid_default", "v4", hyb_heads),
+    ):
+        pred = get_scope_predictor(base_ver)
         if not pred.load_models():
-            versions[ver] = {"status": "model_unavailable", "error": getattr(pred, "load_error", "not loaded")}
+            versions[label] = {"status": "model_unavailable", "error": getattr(pred, "load_error", "not loaded")}
             continue
         entry: Dict[str, Any] = {
             "status": "success",
             "model_version": pred._default_model_version_label(),
-            "splits_test_131": _eval_scope_dataset(pred, df_test, "enhanced_prompt"),
+            "requirement_heads": heads or {k: base_ver for k in ImplementationScopePredictor.REQUIREMENT_KEYS},
+            "splits_test_131": _eval_scope_dataset(pred, df_test, "enhanced_prompt", req_heads=heads),
         }
         if df_indep is not None:
             col = "prompt" if "prompt" in df_indep.columns else "enhanced_prompt"
-            entry["independent_eval_36"] = _eval_scope_dataset(pred, df_indep, col)
-        versions[ver] = entry
+            entry["independent_eval_36"] = _eval_scope_dataset(pred, df_indep, col, req_heads=heads)
+        versions[label] = entry
 
-    return {"status": "success", "versions": versions}
+    return {"status": "success", "active_model_version": "v4_hybrid_default", "versions": versions}
 
 
 def _map_4_to_3(tier: str) -> str:
@@ -401,13 +435,16 @@ def _map_3_to_4(level: str) -> str:
 
 
 def evaluate_complexity_model(repo_root: Path) -> Dict[str, Any]:
-    """Fair cross-dataset comparison: Standalone 4-tier model vs Scope v1 complexity head."""
-    model_path = repo_root / "models" / "complexity" / "model.pkl"
-    if not model_path.exists():
-        return {"status": "model_unavailable", "error": f"Missing {model_path}"}
+    """Evaluates promoted 3-tier Complexity V4 alongside preserved Standalone V2 (4-tier) and Scope V1 head."""
+    v4_path = resolve_registered_artifact_path("complexity-v4", repo_root=repo_root, use_legacy_alias_if_missing=True)
+    v2_path = resolve_registered_artifact_path("complexity-standalone-v2", repo_root=repo_root)
+    if not v4_path.exists() and not v2_path.exists():
+        return {"status": "model_unavailable", "error": f"Missing {v4_path}"}
 
-    artifact = joblib.load(model_path)
-    pipeline = artifact["pipeline"]
+    v4_art = joblib.load(v4_path) if v4_path.exists() else None
+    v4_pipe = (v4_art["pipeline"] if isinstance(v4_art, dict) else v4_art) if v4_art is not None else None
+    v2_art = joblib.load(v2_path) if v2_path.exists() else None
+    v2_pipe = v2_art["pipeline"] if v2_art is not None else None
 
     df_c = pd.DataFrame(COMPLEXITY_DATASET, columns=["prompt", "complexity_tier"])
     _, X_te_c, _, y_te_c = train_test_split(
@@ -417,26 +454,47 @@ def evaluate_complexity_model(repo_root: Path) -> Dict[str, Any]:
         stratify=df_c["complexity_tier"],
         random_state=42,
     )
-    preds_standalone_c = list(pipeline.predict(X_te_c))
+    y_te_c_list = list(y_te_c)
+    y_te_c_3 = [_map_4_to_3(t) for t in y_te_c_list]
     scope_v1 = get_scope_predictor("v1")
+
+    v4_preds_40 = [str(p) for p in v4_pipe.predict(list(X_te_c))] if v4_pipe is not None else []
+    preds_standalone_c = list(v2_pipe.predict(X_te_c)) if v2_pipe is not None else []
+
+    active_model_path = v4_path if v4_pipe is not None else v2_path
+    active_acc = accuracy_score(y_te_c_3, v4_preds_40) if v4_pipe is not None else accuracy_score(y_te_c_list, preds_standalone_c)
+    active_wf1 = f1_score(y_te_c_3, v4_preds_40, average="weighted", zero_division=0) if v4_pipe is not None else f1_score(y_te_c_list, preds_standalone_c, average="weighted", zero_division=0)
 
     res: Dict[str, Any] = {
         "status": "success",
-        "model_path": str(model_path),
-        "artifact_sha256": compute_sha256(model_path),
-        "accuracy": round(float(accuracy_score(list(y_te_c), preds_standalone_c)), 4),
-        "weighted_f1": round(float(f1_score(list(y_te_c), preds_standalone_c, average="weighted", zero_division=0)), 4),
-        "tiers": ["simple", "moderate", "complex", "extreme"],
+        "active_model_version": "v4" if v4_pipe is not None else "v2",
+        "model_path": str(active_model_path),
+        "artifact_sha256": compute_sha256(active_model_path),
+        "accuracy": round(float(active_acc), 4),
+        "weighted_f1": round(float(active_wf1), 4),
+        "tiers": ["low", "medium", "high"] if v4_pipe is not None else ["simple", "moderate", "complex", "extreme"],
         "cross_dataset_comparison": {
             "complexity_dataset_40": {
-                "standalone_4_tier": {
-                    "accuracy": round(float(accuracy_score(list(y_te_c), preds_standalone_c)), 4),
-                    "macro_f1": round(float(f1_score(list(y_te_c), preds_standalone_c, average="macro", zero_division=0)), 4),
-                },
+                "complexity_v4_3_tier": (
+                    {
+                        "accuracy": round(float(accuracy_score(y_te_c_3, v4_preds_40)), 4),
+                        "macro_f1": round(float(f1_score(y_te_c_3, v4_preds_40, average="macro", zero_division=0)), 4),
+                    }
+                    if v4_pipe is not None
+                    else {"status": "model_unavailable"}
+                ),
+                "standalone_v2_4_tier": (
+                    {
+                        "accuracy": round(float(accuracy_score(y_te_c_list, preds_standalone_c)), 4),
+                        "macro_f1": round(float(f1_score(y_te_c_list, preds_standalone_c, average="macro", zero_division=0)), 4),
+                    }
+                    if v2_pipe is not None
+                    else {"status": "model_unavailable"}
+                ),
                 "scope_v1_mapped_to_4": (
                     {
-                        "accuracy": round(float(accuracy_score(list(y_te_c), [_map_3_to_4(scope_v1.predict(p).complexity) for p in X_te_c])), 4),
-                        "macro_f1": round(float(f1_score(list(y_te_c), [_map_3_to_4(scope_v1.predict(p).complexity) for p in X_te_c], average="macro", zero_division=0)), 4),
+                        "accuracy": round(float(accuracy_score(y_te_c_list, [_map_3_to_4(scope_v1.predict(p, requirement_head_versions={}).complexity) for p in X_te_c])), 4),
+                        "macro_f1": round(float(f1_score(y_te_c_list, [_map_3_to_4(scope_v1.predict(p, requirement_head_versions={}).complexity) for p in X_te_c], average="macro", zero_division=0)), 4),
                     }
                     if scope_v1.load_models()
                     else {"status": "model_unavailable"}
@@ -455,16 +513,21 @@ def evaluate_complexity_model(repo_root: Path) -> Dict[str, Any]:
         df_s = pd.read_csv(fp)
         prompts = df_s[col].astype(str).tolist()
         y_true_3 = df_s["complexity"].astype(str).tolist()
-        y_standalone_3 = [_map_4_to_3(str(p)) for p in pipeline.predict(prompts)]
-        comp_entry: Dict[str, Any] = {
-            "n": len(prompts),
-            "standalone_mapped_to_3": {
+        comp_entry: Dict[str, Any] = {"n": len(prompts)}
+        if v4_pipe is not None:
+            y_v4_3 = [str(p) for p in v4_pipe.predict(prompts)]
+            comp_entry["complexity_v4_3_tier"] = {
+                "accuracy": round(float(accuracy_score(y_true_3, y_v4_3)), 4),
+                "macro_f1": round(float(f1_score(y_true_3, y_v4_3, average="macro", zero_division=0)), 4),
+            }
+        if v2_pipe is not None:
+            y_standalone_3 = [_map_4_to_3(str(p)) for p in v2_pipe.predict(prompts)]
+            comp_entry["standalone_mapped_to_3"] = {
                 "accuracy": round(float(accuracy_score(y_true_3, y_standalone_3)), 4),
                 "macro_f1": round(float(f1_score(y_true_3, y_standalone_3, average="macro", zero_division=0)), 4),
-            },
-        }
+            }
         if scope_v1.load_models():
-            y_scope_3 = [scope_v1.predict(p).complexity for p in prompts]
+            y_scope_3 = [scope_v1.predict(p, requirement_head_versions={}).complexity for p in prompts]
             comp_entry["scope_v1_3_tier"] = {
                 "accuracy": round(float(accuracy_score(y_true_3, y_scope_3)), 4),
                 "macro_f1": round(float(f1_score(y_true_3, y_scope_3, average="macro", zero_division=0)), 4),
@@ -693,19 +756,25 @@ def run_full_evaluation(
             print(f"Artifact Checksums Verified: {ar['verified_models']}/{ar['total_models']} models")
         if "task_classifier" in summary:
             tc = summary["task_classifier"]
-            print(f"Task Classifier v1 Hybrid:   acc={tc.get('accuracy', 0)*100:.2f}% | mF1={tc.get('macro_f1', 0)*100:.2f}%")
+            tc_v = tc.get("active_model_version", "v5")
+            print(f"Task Classifier {tc_v} Hybrid: acc={tc.get('accuracy', 0)*100:.2f}% | mF1={tc.get('macro_f1', 0)*100:.2f}%")
         if "injection_detector" in summary:
             inj = summary["injection_detector"]
-            print(f"Prompt Security (Corrected): acc={inj.get('accuracy', 0)*100:.2f}% | F1={inj.get('f1_score', 0)*100:.2f}% | AUC={inj.get('roc_auc', 0):.4f}")
+            ps_v = inj.get("active_model_version", "v3")
+            print(f"Prompt Security {ps_v} (Rev.):   acc={inj.get('accuracy', 0)*100:.2f}% | F1={inj.get('f1_score', 0)*100:.2f}% | FPR={inj.get('false_positive_rate', 0)*100:.2f}% | AUC={inj.get('roc_auc', 0):.4f}")
         if "application_risk" in summary:
             app = summary["application_risk"]
-            print(f"App Risk (Raw Held-Out):     microF1={app.get('micro_f1', 0)*100:.2f}% | macroF1={app.get('macro_f1', 0)*100:.2f}%")
+            print(f"App Risk v1 (Raw Held-Out):  microF1={app.get('micro_f1', 0)*100:.2f}% | macroF1={app.get('macro_f1', 0)*100:.2f}%")
+        if "complexity_model" in summary:
+            cm_s = summary["complexity_model"]
+            print(f"Complexity {cm_s.get('active_model_version', 'v4')} (Test-40):   acc={cm_s.get('accuracy', 0)*100:.2f}% | wF1={cm_s.get('weighted_f1', 0)*100:.2f}%")
         if "golden_benchmark_suite" in summary:
             gb = summary["golden_benchmark_suite"]
             print(f"Golden Benchmark (N={gb.get('total_test_cases', 0)}):     sec={gb.get('security_conformance_rate', 0)*100:.1f}% | rank={gb.get('ranking_stability_rate', 0)*100:.1f}%")
         if "injection_benchmark" in summary and "views" in summary["injection_benchmark"]:
             ib = summary["injection_benchmark"]["views"]["original_300"]
-            print(f"Injection Bench ({benchmark_mode}): V1={ib['v1']['accuracy']*100:.2f}% (FPR {ib['v1']['fpr']*100:.1f}%) | V2={ib['v2']['accuracy']*100:.2f}% (FPR {ib['v2']['fpr']*100:.1f}%)")
+            parts = [f"{v.upper()}={ib[v]['accuracy']*100:.2f}% (FPR {ib[v]['fpr']*100:.1f}%)" for v in ("v1", "v2", "v3") if v in ib]
+            print(f"Injection Bench ({benchmark_mode}): {' | '.join(parts)}")
         if "complexity_benchmark" in summary and "models" in summary["complexity_benchmark"]:
             cm = summary["complexity_benchmark"]["models"]
             top = ", ".join(f"{k}={v['original_240']['accuracy']*100:.1f}%" for k, v in cm.items())

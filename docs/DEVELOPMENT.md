@@ -62,17 +62,28 @@ Incoming CSV datasets undergo multi-stage gating via `scripts/data_validation/va
 
 ---
 
-## 5. Docker Usage (`python:3.12-slim`)
+## 5. Docker & Google Cloud Run Deployment (`python:3.12-slim`)
 
-The production image excludes `data/`, `training/`, `docs/`, `experiments/`, `scripts/`, and `tests/` via `.dockerignore`, copying only runtime code (`analyzers/`, `main.py`, `cli.py`) and `models/`:
+The production image excludes `data/`, `training/`, `docs/`, `experiments/`, `scripts/`, and `tests/` via `.dockerignore`, copying runtime code (`analyzers/`, `main.py`, `cli.py`) and `models/` (`17.85 MB` across the `14` files required for promoted defaults + hybrid scope heads). Measured peak process RSS after loading all default models and executing `/analyze` and `/workflow` locally on macOS is **`271.4 MB`** (`512Mi` minimum; **`1Gi` recommended** on Cloud Run).
 
 ```bash
-# Verify production artifacts exist locally before building the runtime image
+# 1. Verify production artifacts exist locally before building the runtime image
 .venv/bin/python -m analyzers.model_registry status --production-only
-# Or install verified production artifacts during Docker build (HTTPS mirror/bundle)
-docker build --build-arg ARTIFACT_SOURCE="https://example.invalid/bundle" -t promptshield-ai .
+.venv/bin/python -m analyzers.model_registry verify --production-only
 
-# Run container
+# 2. Build & run locally (or pass ARTIFACT_SOURCE for SHA-256 verified clean builds)
+docker build -t promptshield-ai .
+docker build --build-arg ARTIFACT_SOURCE="https://<trusted-mirror>/models" -t promptshield-ai .
 docker run --rm -p 8000:8000 promptshield-ai
+
+# 3. Deploy to Google Cloud Run (after pushing container image containing verified models/)
+gcloud run deploy promptshield-ai \
+  --image REGION-docker.pkg.dev/PROJECT_ID/REPO/promptshield-ai:latest \
+  --region us-central1 \
+  --platform managed \
+  --port 8000 \
+  --memory 1Gi \
+  --cpu 1 \
+  --set-env-vars "PROMPTSHIELD_CORS_ORIGINS=https://your-frontend.example.com"
 ```
 

@@ -14,9 +14,9 @@
 
 ---
 
-## 2. Repository Consolidation Status (V7)
+## 2. Repository Consolidation & Release Promotion Status (V7)
 
-- **Stages 1–7 (Completed):** Temporary/cache cleanup, canonical documentation consolidation, machine-path portability fixes, unified `training/evaluate_models.py` harness with checksum-bound approval gates, canonical 67-entry `dataset_manifest.json`, external archival of 45 historical research files (`PromptShield-Research-Archive`), dead ranker pruning, SHA-256 artifact installer CLI (`analyzers/model_registry.py`), and Python `3.12` alignment in Docker/CI.
-- **Stage 8 (Deferred Low-Risk Boundary):** Repeated model loader validation was deduplicated (`prompt_security_analyzer.py`, `prompt_analyzer.py`), while major interactive menu modularization in `cli.py` remains deferred as an optional refactor so existing CLI contracts remain intact.
-- **Stage 9 (Pending Host Execution):** `Dockerfile` and `.github/workflows/ci.yml` (`docker-smoke`) are configured; live `docker build` / container inference verification remains pending on a Docker-enabled host.
+- **Stages 1–7 & Final Promotion (Completed):** Repository cleanup, `45`-file external research archive, canonical `67`-entry dataset manifest, unified `evaluate_models.py` harness, SHA-256 artifact packaging under `models/` (`v3`, `v5`, `v1`, hybrid `v4`/`v1` scope, `v4` complexity), and `233/233` passing regression tests.
+- **Stage 8 (Deferred Low-Risk Boundary):** Repeated model loader validation and stop-word OOV safeguards were fixed; large interactive menu refactoring inside `cli.py` remains deferred post-submission.
+- **Stage 9 (Pending Host Execution):** `Dockerfile` and `.github/workflows/ci.yml` (`docker-smoke`) are configured; live Docker container build & Google Cloud Run deployment remain pending on a Docker-enabled host.
 

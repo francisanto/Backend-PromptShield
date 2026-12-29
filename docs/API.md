@@ -60,11 +60,14 @@ Menu options `0–9`:
 .venv/bin/python cli.py --prompt "Build a FastAPI REST API with PostgreSQL."
 .venv/bin/python cli.py --file path/to/prompt.txt --no-color
 
-# Complete workflow report (text or JSON) with explicit version selection
+# Complete workflow report (uses promoted defaults: v3, v5, v1, hybrid v4/v1 scope, v4 complexity)
+.venv/bin/python cli.py --workflow --prompt "Build a React + FastAPI app" --json
+
+# Explicit alternative/fallback version selection
 .venv/bin/python cli.py --workflow \
   --prompt "Build a React + FastAPI app" \
   --scope-version v1 --task-version v4 \
-  --prompt-security-version v1 --app-security-version v1 --complexity-version scope_head \
+  --prompt-security-version v1 --app-security-version v7 --complexity-version scope_head \
   --json
 
 # Targeted subcommands
@@ -77,7 +80,8 @@ Menu options `0–9`:
 
 ## 3. Model Version Resolution Precedence
 
-- Explicit Python/API/CLI arguments always override environment defaults.
-- **`GUARDVANE_TASK_CLASSIFIER_VERSION`** controls the default Task Classifier version (`v1` default; `v4`/`v5` opt-in) when no explicit version is supplied.
-- All other models default strictly to their `active_default` production versions (`v1` / `scope_head`) unless explicitly selected.
+- Authoritative production defaults are declared once in `models/registry.json` (`default_configuration`: `prompt_security_version="v3"`, `task_version="v5"`, `app_security_version="v1"`, `scope_version="v4"`, `complexity_version="v4"`, hybrid `requirement_head_versions`) and read via `analyzers/model_registry.py`.
+- Explicit Python/API/CLI arguments always override environment and registry defaults.
+- **`GUARDVANE_TASK_CLASSIFIER_VERSION`** controls the Task Classifier fallback when no explicit version is supplied (defaults to registry default `v5`).
+- Previous supported versions (`v1`, `v2`, `v4`, `v7`, `v8`, `scope_head`) remain selectable without silent fallback if missing.
 

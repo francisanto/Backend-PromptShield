@@ -50,7 +50,10 @@ APP_RISK_LABELS: List[str] = [
 
 
 def normalize_app_security_version(version: Optional[str]) -> str:
-    norm = (version or "v1").strip().lower()
+    from analyzers.model_registry import get_default_model_version
+
+    default_ver = get_default_model_version("app_security_version", "v1")
+    norm = (version if version is not None and str(version).strip() else default_ver).strip().lower()
     if norm not in SUPPORTED_APP_SECURITY_VERSIONS:
         raise ValueError(
             f"Unsupported application security model version '{version}'. "
@@ -71,12 +74,12 @@ def get_app_risk_model_path(version: Optional[str] = None) -> Path:
     Returns the authoritative path from models/registry.json for the requested Application Risk Model.
     Defaults to production baseline 'v1'.
     """
-    from analyzers.model_registry import resolve_registered_artifact_path
+    from analyzers.model_registry import get_default_model_version, resolve_registered_artifact_path
 
     norm = normalize_app_security_version(version)
     return resolve_registered_artifact_path(
         _APP_SECURITY_REGISTRY_IDS[norm],
-        use_legacy_alias_if_missing=(norm == "v1"),
+        use_legacy_alias_if_missing=(norm in {"v1", "v8"}),
     )
 
 
@@ -85,8 +88,9 @@ def _load_app_risk_artifact(norm: str) -> Any:
     path = get_app_risk_model_path(version=norm)
     if not path.exists():
         hint = (
-            " Train the model using '.venv/bin/python training/train_security_model.py'."
-            if norm == "v1"
+            " Train the model using '.venv/bin/python training/train_security_model.py' "
+            "or install artifacts via '.venv/bin/python -m analyzers.model_registry install'."
+            if norm in {"v1", "v8"}
             else ""
         )
         raise FileNotFoundError(
@@ -350,7 +354,7 @@ def analyze_application_risks(
             "unmitigated_surfaces": [],
             "context_scoping_applied": False,
             "task_domain": "unknown",
-            "task_classifier_version": task_version or "v1",
+            "task_classifier_version": getattr(precomputed_task_res, "model_version", None) or task_version or "v5",
             "ml_predicted_category": None,
             "error": "Prompt cannot be empty or contain only whitespace.",
             "disclaimer": disclaimer
@@ -909,7 +913,7 @@ def analyze_application_risks(
             "risk_evidence": {},
             "context_scoping_applied": False,
             "task_domain": "unknown",
-            "task_classifier_version": task_version or "v1",
+            "task_classifier_version": getattr(precomputed_task_res, "model_version", None) or task_version or "v5",
             "ml_predicted_category": None,
             "error": str(e),
             "disclaimer": disclaimer
@@ -942,7 +946,7 @@ def analyze_application_risks(
             "risk_evidence": {},
             "context_scoping_applied": False,
             "task_domain": "unknown",
-            "task_classifier_version": task_version or "v1",
+            "task_classifier_version": getattr(precomputed_task_res, "model_version", None) or task_version or "v5",
             "ml_predicted_category": None,
             "error": f"Application risk inference error: {str(e)}",
             "disclaimer": disclaimer
@@ -1265,15 +1269,22 @@ def analyze_prompt(
     if mode not in {"prompt_security", "application_risk", "both"}:
         mode = "both"
 
-    ver_key = task_version or "v1"
+    from analyzers.model_registry import get_default_model_configuration
+
+    cfg = get_default_model_configuration()
+    eff_task_ver = task_version or cfg.get("task_version", "v5")
+    eff_sec_ver = prompt_security_version or cfg.get("prompt_security_version", "v3")
+    eff_app_ver = app_security_version or cfg.get("app_security_version", "v8")
+
+    ver_key = eff_task_ver
     if precomputed_task_res is not None:
         task_res = precomputed_task_res
     elif request_context is not None:
         task_res = request_context.get_or_compute_task(
-            ver_key, prompt, lambda t: get_task_classifier(task_version).classify_task(t)
+            ver_key, prompt, lambda t: get_task_classifier(eff_task_ver).classify_task(t)
         )
     else:
-        clf = get_task_classifier(task_version)
+        clf = get_task_classifier(eff_task_ver)
         task_res = clf.classify_task(prompt)
 
     result: Dict[str, Any] = {
@@ -1288,7 +1299,7 @@ def analyze_prompt(
             "domain_confidences": task_res.domain_confidences,
             "is_mixed_task": task_res.is_mixed_task,
             "confidence_status": task_res.confidence_status,
-            "model_version": getattr(task_res, "model_version", "v1"),
+            "model_version": getattr(task_res, "model_version", eff_task_ver),
             "ml_predicted_category": getattr(task_res, "ml_predicted_category", None),
         },
     }
@@ -1304,13 +1315,14 @@ def analyze_prompt(
         return result
 
     # 1. Prompt Security Analysis (request-cached when RequestAnalysisContext provided)
-    sec_ver_key = prompt_security_version or "v1"
+    sec_ver_key = eff_sec_ver
     if mode in {"prompt_security", "both"}:
         if request_context is not None:
-            fn_sec = analyze_prompt_security if sec_ver_key == "v1" else (lambda t: analyze_prompt_security(t, version=sec_ver_key))
-            prompt_sec_result = request_context.get_or_compute_prompt_security(prompt, fn_sec, version=sec_ver_key)
+            prompt_sec_result = request_context.get_or_compute_prompt_security(
+                prompt, lambda t: analyze_prompt_security(t, version=sec_ver_key), version=sec_ver_key
+            )
         else:
-            prompt_sec_result = analyze_prompt_security(prompt) if sec_ver_key == "v1" else analyze_prompt_security(prompt, version=sec_ver_key)
+            prompt_sec_result = analyze_prompt_security(prompt, version=sec_ver_key)
     else:
         prompt_sec_result = {
             "status": "skipped",
@@ -1320,20 +1332,16 @@ def analyze_prompt(
 
     # 2. Application Risk Analysis
     if mode in {"application_risk", "both"}:
-        app_risk_result = (
-            analyze_application_risks(prompt, task_version=task_version, precomputed_task_res=task_res)
-            if (app_security_version is None or app_security_version == "v1")
-            else analyze_application_risks(
-                prompt,
-                task_version=task_version,
-                precomputed_task_res=task_res,
-                app_security_version=app_security_version,
-            )
+        app_risk_result = analyze_application_risks(
+            prompt,
+            task_version=eff_task_ver,
+            precomputed_task_res=task_res,
+            app_security_version=eff_app_ver,
         )
     else:
         app_risk_result = {
             "status": "skipped",
-            "model_version": app_security_version or "v1",
+            "model_version": eff_app_ver,
             "message": f"Excluded by analysis_mode '{mode}'"
         }
 

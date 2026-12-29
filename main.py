@@ -57,16 +57,13 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 
+from analyzers.model_registry import (
+    get_default_model_configuration,
+    get_required_production_health_artifacts,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parent
-_REQUIRED_HEALTH_ARTIFACTS = {
-    "prompt_security_v1": _REPO_ROOT / "models" / "prompt_security" / "model.pkl",
-    "task_classification_v1": _REPO_ROOT / "models" / "task_classification" / "model.pkl",
-    "application_security_v1": _REPO_ROOT / "models" / "application_security" / "model.pkl",
-    "implementation_scope_v1_primary": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "primary_scope_model.joblib",
-    "implementation_scope_v1_features": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "feature_pipeline.joblib",
-    "implementation_scope_v1_requirements": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "requirement_models.joblib",
-    "implementation_scope_v1_secondary": _REPO_ROOT / "models" / "implementation_scope" / "v1" / "secondary_models.joblib",
-}
+_REQUIRED_HEALTH_ARTIFACTS = get_required_production_health_artifacts(_REPO_ROOT)
 
 
 @app.get("/")
@@ -91,14 +88,15 @@ def health_check():
 @app.post("/analyze")
 def analyze(data: PromptRequest):
     mode = data.analysis_mode.value if hasattr(data.analysis_mode, "value") else str(data.analysis_mode)
+    cfg = get_default_model_configuration()
     try:
         return analyze_prompt(
             data.prompt,
             analysis_mode=mode,
-            task_version=data.task_version or "v1",
+            task_version=data.task_version or cfg.get("task_version", "v5"),
             request_context=RequestAnalysisContext(),
-            prompt_security_version=data.prompt_security_version or "v1",
-            app_security_version=data.app_security_version or "v1",
+            prompt_security_version=data.prompt_security_version or cfg.get("prompt_security_version", "v3"),
+            app_security_version=data.app_security_version or cfg.get("app_security_version", "v8"),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -364,7 +362,7 @@ def compare_models_endpoint(req: ModelComparisonRequest):
             output_tokens_override=req.expected_output_tokens,
             include_deprecated=bool(req.include_deprecated),
             include_preview=bool(req.include_preview),
-            task_version=req.task_version or "v1",
+            task_version=req.task_version or get_default_model_configuration().get("task_version", "v5"),
             request_context=RequestAnalysisContext(),
         )
     except (ValueError, FileNotFoundError) as e:
@@ -402,6 +400,7 @@ def unified_workflow_endpoint(req: WorkflowRequest):
             detail=f"Selected model '{req.selected_model_id}' not found in foundation model registry.",
         )
 
+    cfg = get_default_model_configuration()
     try:
         opts = WorkflowOptions(
             analysis_mode=mode,
@@ -409,11 +408,11 @@ def unified_workflow_endpoint(req: WorkflowRequest):
             selected_scope_display=(
                 req.selected_scope_id.replace("_", " ").title() if req.selected_scope_id else None
             ),
-            scope_version=req.scope_version or "v1",
-            task_version=req.task_version or "v1",
-            prompt_security_version=req.prompt_security_version or "v1",
-            app_security_version=req.app_security_version or "v1",
-            complexity_version=req.complexity_version or "scope_head",
+            scope_version=req.scope_version or cfg.get("scope_version", "v4"),
+            task_version=req.task_version or cfg.get("task_version", "v5"),
+            prompt_security_version=req.prompt_security_version or cfg.get("prompt_security_version", "v3"),
+            app_security_version=req.app_security_version or cfg.get("app_security_version", "v8"),
+            complexity_version=req.complexity_version or cfg.get("complexity_version", "v4"),
             requirement_head_versions=req.requirement_head_versions,
             user_clarification=req.user_clarification,
             ranking_method=method,
@@ -447,14 +446,15 @@ def optimize_prompt_endpoint(req: OptimizeRequest):
             status_code=404,
             detail=f"Selected model '{req.selected_model_id}' not found in foundation model registry.",
         )
+    cfg = get_default_model_configuration()
     try:
         return run_optimize_operation(
             prompt=req.prompt,
-            scope_version=req.scope_version or "v1",
-            task_version=req.task_version or "v1",
-            prompt_security_version=req.prompt_security_version or "v1",
-            app_security_version=req.app_security_version or "v1",
-            complexity_version=req.complexity_version or "scope_head",
+            scope_version=req.scope_version or cfg.get("scope_version", "v4"),
+            task_version=req.task_version or cfg.get("task_version", "v5"),
+            prompt_security_version=req.prompt_security_version or cfg.get("prompt_security_version", "v3"),
+            app_security_version=req.app_security_version or cfg.get("app_security_version", "v8"),
+            complexity_version=req.complexity_version or cfg.get("complexity_version", "v4"),
             requirement_head_versions=req.requirement_head_versions,
             task_category=req.task_category,
             user_clarification=req.user_clarification,

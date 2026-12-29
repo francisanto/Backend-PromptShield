@@ -40,18 +40,28 @@ jobs:
             tests/test_runtime_version_selection.py \
             -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer or test_ci_"
 
-      - name: Run full model & evaluation suite when serialized artifacts exist
+      - name: Verify non-binary app boot and explicit 503 readiness when .pkl artifacts are absent
+        if: ${{ hashFiles('models/prompt_security/v3/model.pkl') == '' && vars.PROMPTSHIELD_ARTIFACT_SOURCE == '' }}
         run: |
-          if [ -f "models/prompt_security/model.pkl" ]; then
-            python -m pytest -q
-            python -m analyzers.model_registry verify
-            python training/evaluate_models.py --suite production
-            python training/evaluate_models.py --suite registry
-          else
-            echo "Gitignored .pkl model artifacts not present in clean checkout; running non-binary core checks only."
-            python -m analyzers.model_registry status --json || true
-            python -c "from analyzers.model_comparison.registry import registry; assert len(registry.list_models()) >= 1; print('Registry OK')"
+          echo "Note: gitignored production .pkl artifacts not supplied; live inference skipped (only missing-artifact failure contracts tested)."
+          python -c "
+          from fastapi.testclient import TestClient
+          import main
+          h = TestClient(main.app).get('/health')
+          print('Health without binaries:', h.status_code, h.json()['status'], len(h.json()['missing_models']))
+          assert h.status_code == 503
+          "
+
+      - name: Install & strictly verify full production inference suite when artifacts exist or source is configured
+        if: ${{ hashFiles('models/prompt_security/v3/model.pkl') != '' || vars.PROMPTSHIELD_ARTIFACT_SOURCE != '' }}
+        run: |
+          if [ -n "${{ vars.PROMPTSHIELD_ARTIFACT_SOURCE }}" ]; then
+            python -m analyzers.model_registry install --source "${{ vars.PROMPTSHIELD_ARTIFACT_SOURCE }}" --scope production
           fi
+          python -m analyzers.model_registry verify --production-only
+          python -m pytest -q
+          python training/evaluate_models.py --suite production
+          python training/evaluate_models.py --suite registry
 
   docker-smoke:
     needs: verify
@@ -62,19 +72,27 @@ jobs:
 
       - name: Build production Docker image
         run: |
-          docker build -t promptshield-ai:ci .
+          docker build \
+            --build-arg ARTIFACT_SOURCE="${{ vars.PROMPTSHIELD_ARTIFACT_SOURCE }}" \
+            -t promptshield-ai:ci .
 
-      - name: Run container runtime & API smoke check
+      - name: Run container startup & readiness smoke check
         run: |
           docker run --rm --entrypoint python promptshield-ai:ci -c "
-          import json
           from fastapi.testclient import TestClient
           import main
           from analyzers.model_registry import get_artifact_status_report
           rep = get_artifact_status_report(include_experimental=False)
-          print('Container registry report:', rep['verified_models'], '/', rep['total_models'])
+          print('Container registry status:', rep['verified_models'], '/', rep['total_models'], 'prod_ready=', rep['production_ready'])
           c = TestClient(main.app)
           h = c.get('/health')
-          print('Container /health status:', h.status_code, h.json()['status'])
-          assert h.status_code in (200, 503)
+          print('Container /health:', h.status_code, h.json()['status'])
+          if '${{ vars.PROMPTSHIELD_ARTIFACT_SOURCE }}' or rep['production_ready']:
+              assert h.status_code == 200 and rep['production_ready'] is True
+              a = c.post('/analyze', json={'prompt': 'Build a FastAPI REST API with PostgreSQL.'})
+              assert a.status_code == 200 and a.json()['status'] == 'success'
+              print('Container inference PASS:', a.json()['task_type'])
+          else:
+              assert h.status_code == 503
+              print('Container 503 contract verified (no artifact source configured; live inference not claimed).')
           "

@@ -40,7 +40,10 @@ from analyzers.prompt_analyzer import (
     generate_recommendations,
     summarize_risk_confidence,
 )
+from analyzers.model_registry import get_default_model_configuration
 from analyzers.prompt_security_analyzer import SUPPORTED_PROMPT_SECURITY_VERSIONS
+
+_DEFAULT_CLI_CFG = get_default_model_configuration()
 from analyzers.sensitive_data_detector import PATTERNS, detect_sensitive_data, mask_sensitive_text
 from analyzers.implementation_scope_predictor import (
     ImplementationScopePredictor,
@@ -251,10 +254,10 @@ def cli_complete_end_to_end_workflow(
     colors: Colors,
     preloaded_prompt: Optional[str] = None,
     task_version: Optional[str] = None,
-    scope_version: str = "v1",
-    prompt_security_version: str = "v1",
-    app_security_version: str = "v1",
-    complexity_version: str = "scope_head",
+    scope_version: str = str(_DEFAULT_CLI_CFG.get("scope_version", "v4")),
+    prompt_security_version: str = str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3")),
+    app_security_version: str = str(_DEFAULT_CLI_CFG.get("app_security_version", "v8")),
+    complexity_version: str = str(_DEFAULT_CLI_CFG.get("complexity_version", "v4")),
     requirement_head_versions: Optional[Dict[str, str]] = None,
 ) -> None:
     """
@@ -327,7 +330,7 @@ def cli_complete_end_to_end_workflow(
             print(f"{colors.BOLD}[STAGE 1/6] ORIGINAL PROMPT SECURITY ANALYSIS{colors.RESET}")
             print(f"{colors.BOLD}──────────────────────────────────────────────────────────────────────────────{colors.RESET}")
             print(
-                f"{colors.CYAN}Active Models: task={task_version or 'v1'}, prompt_security={prompt_security_version}, "
+                f"{colors.CYAN}Active Models: task={task_version or _DEFAULT_CLI_CFG.get('task_version', 'v5')}, prompt_security={prompt_security_version}, "
                 f"app_security={app_security_version}, scope={scope_version}, complexity={complexity_version}{colors.RESET}\n"
             )
 
@@ -335,11 +338,9 @@ def cli_complete_end_to_end_workflow(
                 analyze_kw: Dict[str, Any] = {
                     "analysis_mode": "both",
                     "task_version": task_version,
+                    "prompt_security_version": prompt_security_version,
+                    "app_security_version": app_security_version,
                 }
-                if prompt_security_version != "v1":
-                    analyze_kw["prompt_security_version"] = prompt_security_version
-                if app_security_version != "v1":
-                    analyze_kw["app_security_version"] = app_security_version
                 cached_orig_analysis = analyze_prompt(prompt, **analyze_kw)
             if cached_scope_pred is None:
                 pred = get_scope_predictor(scope_version)
@@ -900,9 +901,9 @@ def cli_complete_end_to_end_workflow(
 def cli_prompt_security_analysis(
     colors: Colors,
     preloaded_prompt: Optional[str] = None,
-    task_version: str = "v1",
-    prompt_security_version: str = "v1",
-    app_security_version: str = "v1",
+    task_version: Optional[str] = None,
+    prompt_security_version: str = str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3")),
+    app_security_version: str = str(_DEFAULT_CLI_CFG.get("app_security_version", "v8")),
 ) -> None:
     """Runs interactive prompt security and architectural risk analysis."""
     print("\n" + "=" * 80)
@@ -932,11 +933,9 @@ def cli_prompt_security_analysis(
         analyze_kw: Dict[str, Any] = {
             "analysis_mode": "both",
             "task_version": task_version,
+            "prompt_security_version": prompt_security_version,
+            "app_security_version": app_security_version,
         }
-        if prompt_security_version != "v1":
-            analyze_kw["prompt_security_version"] = prompt_security_version
-        if app_security_version != "v1":
-            analyze_kw["app_security_version"] = app_security_version
         analysis_result = analyze_prompt(prompt, **analyze_kw)
     except Exception as e:
         print(f"\n{colors.RED}[ERROR] Unexpected error during analysis: {e}{colors.RESET}")
@@ -2022,11 +2021,11 @@ def run_model_comparison(
 
 def run_workflow_cli(
     interactive: bool = True,
-    scope_version: str = "v1",
+    scope_version: str = str(_DEFAULT_CLI_CFG.get("scope_version", "v4")),
     task_version: Optional[str] = None,
-    prompt_security_version: str = "v1",
-    app_security_version: str = "v1",
-    complexity_version: str = "scope_head",
+    prompt_security_version: str = str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3")),
+    app_security_version: str = str(_DEFAULT_CLI_CFG.get("app_security_version", "v8")),
+    complexity_version: str = str(_DEFAULT_CLI_CFG.get("complexity_version", "v4")),
     requirement_head_versions: Optional[Dict[str, str]] = None,
     colors: Optional[Colors] = None,
 ) -> int:
@@ -2166,10 +2165,10 @@ def _select_model_versions_interactive(
 def run_interactive_cli(
     colors: Colors,
     task_version: Optional[str] = None,
-    scope_version: str = "v1",
-    prompt_security_version: str = "v1",
-    app_security_version: str = "v1",
-    complexity_version: str = "scope_head",
+    scope_version: str = str(_DEFAULT_CLI_CFG.get("scope_version", "v4")),
+    prompt_security_version: str = str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3")),
+    app_security_version: str = str(_DEFAULT_CLI_CFG.get("app_security_version", "v8")),
+    complexity_version: str = str(_DEFAULT_CLI_CFG.get("complexity_version", "v4")),
     requirement_head_versions: Optional[Dict[str, str]] = None,
 ) -> None:
     """
@@ -2192,7 +2191,7 @@ def run_interactive_cli(
         print("Local Prompt Security & Model Recommendation Workspace")
         print("=" * 80)
         print(
-            f"  Active Versions: task={versions['task_version'] or 'v1'}, "
+            f"  Active Versions: task={versions['task_version'] or _DEFAULT_CLI_CFG.get('task_version', 'v5')}, "
             f"prompt_sec={versions['prompt_security_version']}, "
             f"app_sec={versions['app_security_version']}, "
             f"scope={versions['scope_version']}, "
@@ -2330,9 +2329,9 @@ def _print_unified_cli_report(
     scope_version: str,
     colors: Colors,
     task_version: Optional[str] = None,
-    prompt_security_version: str = "v1",
-    app_security_version: str = "v1",
-    complexity_version: str = "scope_head",
+    prompt_security_version: str = str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3")),
+    app_security_version: str = str(_DEFAULT_CLI_CFG.get("app_security_version", "v8")),
+    complexity_version: str = str(_DEFAULT_CLI_CFG.get("complexity_version", "v4")),
     requirement_head_versions: Optional[Dict[str, str]] = None,
     selected_scope_id: Optional[str] = None,
     user_clarification: Optional[str] = None,
@@ -2407,9 +2406,9 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
     req_ctx = RequestAnalysisContext()
     method_enum = _parse_ranking_method(args.method)
     req_heads = _parse_req_heads(getattr(args, "scope_req_heads", None))
-    ps_ver = getattr(args, "prompt_security_version", "v1") or "v1"
-    app_ver = getattr(args, "app_security_version", "v1") or "v1"
-    comp_ver = getattr(args, "complexity_version", "scope_head") or "scope_head"
+    ps_ver = getattr(args, "prompt_security_version", None) or str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3"))
+    app_ver = getattr(args, "app_security_version", None) or str(_DEFAULT_CLI_CFG.get("app_security_version", "v8"))
+    comp_ver = getattr(args, "complexity_version", None) or str(_DEFAULT_CLI_CFG.get("complexity_version", "v4"))
 
     if mode == "workflow":
         comp_mode = args.compare if args.compare != "none" else "foundation_model"
@@ -2437,11 +2436,9 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
             "analysis_mode": "both",
             "task_version": args.task_version,
             "request_context": req_ctx,
+            "prompt_security_version": ps_ver,
+            "app_security_version": app_ver,
         }
-        if ps_ver != "v1":
-            analyze_kw["prompt_security_version"] = ps_ver
-        if app_ver != "v1":
-            analyze_kw["app_security_version"] = app_ver
         result = analyze_prompt(prompt, **analyze_kw)
         if args.json:
             print(json.dumps(_make_json_safe(result), indent=2))
@@ -2455,9 +2452,8 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
             "analysis_mode": "prompt_security",
             "task_version": args.task_version,
             "request_context": req_ctx,
+            "prompt_security_version": ps_ver,
         }
-        if ps_ver != "v1":
-            analyze_kw["prompt_security_version"] = ps_ver
         result = analyze_prompt(prompt, **analyze_kw)
         if args.json:
             print(json.dumps(_make_json_safe(result.get("prompt_security")), indent=2))
@@ -2470,9 +2466,8 @@ def _execute_cli_mode(prompt: str, args: argparse.Namespace, colors: Colors) -> 
             "analysis_mode": "application_risk",
             "task_version": args.task_version,
             "request_context": req_ctx,
+            "app_security_version": app_ver,
         }
-        if app_ver != "v1":
-            analyze_kw["app_security_version"] = app_ver
         result = analyze_prompt(prompt, **analyze_kw)
         if args.json:
             print(json.dumps(_make_json_safe(result.get("application_risks")), indent=2))
@@ -2715,43 +2710,43 @@ def main():
     parser.add_argument(
         "--scope-version",
         type=str,
-        default="v1",
+        default=str(_DEFAULT_CLI_CFG.get("scope_version", "v4")),
         choices=["v1", "v2", "v4"],
-        help="Implementation Scope Predictor version when running unified workflow or scope mode (default: v1)."
+        help="Implementation Scope Predictor version when running unified workflow or scope mode (default from registry: v4)."
     )
     parser.add_argument(
         "--scope-req-heads",
         type=str,
         default=None,
-        help="Optional per-requirement head version overrides e.g. authentication_required=v4,external_integration_required=v1."
+        help="Optional per-requirement head version overrides e.g. frontend_required=v1,authentication_required=v1."
     )
     parser.add_argument(
         "--task-version",
         type=str,
         default=None,
         choices=["v1", "v4", "v5"],
-        help="Task Classifier version across analysis, comparison, and workflow (default: v1 unless GUARDVANE_TASK_CLASSIFIER_VERSION is set)."
+        help="Task Classifier version across analysis, comparison, and workflow (default from registry: v5 unless GUARDVANE_TASK_CLASSIFIER_VERSION is set)."
     )
     parser.add_argument(
         "--prompt-security-version",
         type=str,
-        default="v1",
-        choices=["v1", "v2"],
-        help="Prompt Injection / Security classifier version (default: v1)."
+        default=str(_DEFAULT_CLI_CFG.get("prompt_security_version", "v3")),
+        choices=list(SUPPORTED_PROMPT_SECURITY_VERSIONS),
+        help="Prompt Injection / Security classifier version (default from registry: v3)."
     )
     parser.add_argument(
         "--app-security-version",
         type=str,
-        default="v1",
+        default=str(_DEFAULT_CLI_CFG.get("app_security_version", "v8")),
         choices=["v1", "v7", "v8"],
-        help="Application Security multi-label classifier version (default: v1)."
+        help="Application Security multi-label classifier version (default from registry: v1)."
     )
     parser.add_argument(
         "--complexity-version",
         type=str,
-        default="scope_head",
+        default=str(_DEFAULT_CLI_CFG.get("complexity_version", "v4")),
         choices=["scope_head", "v2", "v4"],
-        help="Prompt Complexity model version: 'scope_head' (default), 'v2' (4-tier), or 'v4' (3-tier)."
+        help="Prompt Complexity model version: 'v4' (default 3-tier), 'v2' (4-tier), or 'scope_head'."
     )
 
     args = parser.parse_args()

@@ -30,11 +30,11 @@ PromptShield AI is an offline Python platform combining classical `scikit-learn`
 ```text
 User Prompt (isolated per RequestAnalysisContext)
   ├── 1. Sensitive Data Scan       analyzers/sensitive_data_detector.py (regex rules + env allowlist + redaction)
-  ├── 2. Prompt Injection          analyzers/prompt_security_analyzer.py (v1 default / v2 opt-in)
-  ├── 3. Application Risk Analysis analyzers/prompt_analyzer.py (v1 default / v7, v8 opt-in + clause segmentation + regex rules)
-  ├── 4. Task Classification       analyzers/model_comparison/task_classifier.py (v1 default / v4, v5 opt-in)
-  ├── 5. Implementation Scope      analyzers/implementation_scope_predictor.py (v1 default / v2, v4 opt-in + requirement resolution)
-  ├── 6. Complexity Prediction     scope complexity head (default) or analyzers/complexity_predictor.py (v2 / v4)
+  ├── 2. Prompt Injection          analyzers/prompt_security_analyzer.py (v3 default / v1, v2 opt-in)
+  ├── 3. Application Risk Analysis analyzers/prompt_analyzer.py (v1 retained default / v7, v8 opt-in + clause segmentation + regex rules)
+  ├── 4. Task Classification       analyzers/model_comparison/task_classifier.py (v5 default / v4, v1 opt-in)
+  ├── 5. Implementation Scope      analyzers/implementation_scope_predictor.py (v4 primary/backend/db/api/ext + v1 frontend/auth hybrid + requirement resolution)
+  ├── 6. Complexity Prediction     analyzers/complexity_predictor.py (v4 3-tier default / v2 4-tier / scope_head)
   ├── 7. Feature Extraction        analyzers/model_comparison/feature_extractor.py
   ├── 8. Multi-Category Comparison analyzers/model_comparison/engine.py (Foundation Models + relevant IDEs/App Builders)
   ├── 9. Deterministic Hardening   analyzers/prompt_optimizer.py (secrets -> env vars, declared exclusions, controls, scope context)

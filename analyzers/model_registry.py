@@ -32,12 +32,74 @@ def compute_sha256(file_path: Path) -> str:
     return digest.hexdigest()
 
 
+_FALLBACK_DEFAULT_CONFIGURATION: Dict[str, Any] = {
+    "prompt_security_version": "v3",
+    "task_version": "v5",
+    "app_security_version": "v1",
+    "scope_version": "v4",
+    "complexity_version": "v4",
+    "requirement_head_versions": {
+        "frontend_required": "v1",
+        "authentication_required": "v1",
+        "backend_required": "v4",
+        "database_required": "v4",
+        "api_required": "v4",
+        "external_integration_required": "v4",
+    },
+}
+
+
 def load_model_registry(registry_path: Optional[Path] = None) -> Dict[str, Any]:
     """Loads models/registry.json into memory."""
     path = registry_path or REGISTRY_PATH
     if not path.exists():
         raise FileNotFoundError(f"Model registry missing at {path}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def get_default_model_configuration(registry_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Returns the authoritative default model versions from models/registry.json."""
+    try:
+        data = load_model_registry(registry_path=registry_path)
+        cfg = data.get("default_configuration")
+        if isinstance(cfg, dict):
+            merged = dict(_FALLBACK_DEFAULT_CONFIGURATION)
+            merged.update(cfg)
+            return merged
+    except FileNotFoundError:
+        pass
+    return dict(_FALLBACK_DEFAULT_CONFIGURATION)
+
+
+def get_default_model_version(key: str, fallback: str, registry_path: Optional[Path] = None) -> str:
+    """Returns a configured default model version string from models/registry.json."""
+    cfg = get_default_model_configuration(registry_path=registry_path)
+    val = cfg.get(key)
+    return str(val).strip().lower() if isinstance(val, str) and val.strip() else fallback
+
+
+def get_required_production_health_artifacts(
+    repo_root: Optional[Path] = None,
+    registry_path: Optional[Path] = None,
+) -> Dict[str, Path]:
+    """Builds the authoritative required-artifact map for /health from models/registry.json."""
+    root = (Path(repo_root) if repo_root is not None else REPO_ROOT).resolve()
+    try:
+        models = _select_registry_models(list_registered_models(registry_path=registry_path), "production")
+    except FileNotFoundError:
+        models = []
+    out: Dict[str, Path] = {}
+    for entry in models:
+        mid = entry["model_id"]
+        comps = entry.get("component_artifacts")
+        if isinstance(comps, dict) and comps:
+            for comp_name, comp_info in comps.items():
+                if comp_name == "metadata_file":
+                    continue
+                out[f"{mid}_{comp_name}"] = root / comp_info["path"]
+        else:
+            out[mid] = root / entry["artifact_path"]
+    return out
 
 
 def list_registered_models(
@@ -160,7 +222,8 @@ def _select_registry_models(models: List[Dict[str, Any]], scope: str) -> List[Di
     for entry in models:
         mid = entry["model_id"]
         status = entry.get("runtime_status")
-        if scope == "production" and status != "active_default":
+        is_prod_req = (status == "active_default") or bool(entry.get("production_required"))
+        if scope == "production" and not is_prod_req:
             continue
         if scope == "selectable" and status not in (
             "active_default",
@@ -249,8 +312,9 @@ def get_artifact_status_report(
         total_bytes = sum(int(f.get("expected_size_bytes") or 0) for f in res["files"])
         if any(s == "checksum_mismatch" for s in file_statuses):
             corrupted.append(mid)
+        is_required_prod = (status == "active_default") or bool(entry.get("production_required"))
         if any(s == "missing" for s in file_statuses):
-            if status == "active_default":
+            if is_required_prod:
                 missing_required.append(mid)
             else:
                 missing_optional.append(mid)

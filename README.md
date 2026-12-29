@@ -8,10 +8,10 @@ PromptShield AI executes **100% locally** with zero outbound calls to external L
 
 ## Core Features
 
-1. **Prompt Injection & Jailbreak Detection:** Binary TF-IDF + linear classification (`v1` production baseline; `v2` experimental candidate) flagging adversarial instruction overrides, role manipulation, and prompt leakage attempts.
-2. **Application Security Risk Assessment:** Multi-label 15-risk architectural analyzer (`sqli`, `xss`, `ssrf`, `idor`, `auth_weakness`, `authz_weakness`, `file_upload`, `path_traversal`, `command_injection`, `csrf`, `sensitive_data`, `prompt_injection`, `data_poisoning`, `model_extraction`, `ai_tool_risk`) paired with clause segmentation, negation parsing, and regex security control extraction.
+1. **Prompt Injection & Jailbreak Detection:** Binary TF-IDF Word+Char Union classifier (**`v3` production default**, `threshold=0.55`; `v1` and `v2` preserved selectable).
+2. **Application Security Risk Assessment:** Multi-label 15-risk architectural analyzer (**`v1` retained production default** for 100% holdout/negation reliability; `v7` and `v8` preserved selectable) paired with clause segmentation, negation parsing, and regex security control extraction.
 3. **Sensitive Data Detection & Redaction:** Regex-based secret scanning (API keys, private keys, JWTs, DB URIs, PII) with environment-variable placeholder redaction and allowlist filtering.
-4. **Implementation Scope & Complexity Prediction:** Multi-head classifier predicting `primary_scope` (`backend`, `frontend`, `full_stack`, `design_only`, `security_only`, `unclear`), `6` boolean architectural requirement flags, `complexity` (`low`, `medium`, `high`), `design_emphasis`, and `task_intent`.
+4. **Implementation Scope & Complexity Prediction:** Hybrid multi-head classifier (**`v4` base** for `primary_scope`, `backend`, `database`, `api`, `external_integration` + **`v1` heads** for `frontend` and `authentication`, paired with deterministic `_resolve_scope_requirements()`), plus **`complexity-v4`** (`low`, `medium`, `high`) as default complexity predictor.
 5. **Offline Model & Tool Comparison (`WSM` / `TOPSIS`):** Heuristic multi-criteria ranking across `24` active foundation models (`55` total catalog entries), `4` IDE coding assistants, and `4` AI app builders with per-provider tokenizers (`tiktoken` for OpenAI, calibrated character estimators offline) and cost estimation.
 6. **Deterministic Prompt Hardening (`LocalPromptOptimizer`):** Rule-based prompt rewriting preserving original constraints and negated exclusions while adding security controls, followed by post-optimization re-analysis.
 
@@ -24,10 +24,10 @@ All HTTP routes (`main.py`) and CLI workflows (`cli.py`) share one orchestration
 ```text
 Prompt ─▶ RequestAnalysisContext (cached per request)
            ├─▶ Sensitive Data Detection & Masking
-           ├─▶ Prompt Injection Classification (v1 default / v2 opt-in)
-           ├─▶ Application Risk Analysis (v1 default / v7, v8 opt-in) + Controls & Negations
-           ├─▶ Task Classification (v1 default / v4, v5 opt-in)
-           ├─▶ Implementation Scope & Complexity Prediction (v1 default / v2, v4 opt-in)
+           ├─▶ Prompt Injection Classification (v3 default / v1, v2 opt-in)
+           ├─▶ Application Risk Analysis (v1 retained default / v7, v8 opt-in) + Controls & Negations
+           ├─▶ Task Classification (v5 default / v4, v1 opt-in)
+           ├─▶ Implementation Scope & Complexity Prediction (v4/v1 hybrid scope + complexity-v4 default)
            ├─▶ Feature Extraction + Multi-Category Comparison (Foundation / IDE / App Builder)
            ├─▶ Deterministic Prompt Optimization + Post-Optimization Re-Analysis
            └─▶ Structured Before/After Deltas (without claiming verified runtime security)
@@ -64,24 +64,18 @@ docker run --rm -p 8000:8000 promptshield-ai
 
 ## Model Artifact Setup
 
-Trained scope `.joblib` bundles under `models/implementation_scope/` are tracked in Git, while `.pkl` model binaries (`models/prompt_security/model.pkl`, `models/application_security/model.pkl`, `models/task_classification/model.pkl`, `models/complexity/model.pkl`) are gitignored. After a fresh clone, train or place those `.pkl` artifacts locally and verify checksums against `models/registry.json`:
+Trained `.joblib` scope bundles under `models/implementation_scope/{v1,v2}/` are git-tracked, while `.pkl` binaries (`models/prompt_security/v3/model.pkl`, `models/task_classification/v5/model.pkl`, `models/application_security/model.pkl`, `models/complexity/v4/model.pkl`, and legacy `.pkl`/`.joblib` files) are excluded by `.gitignore`. Promoted production defaults are packaged under `models/` (`17.85 MB` across the `6` required default/hybrid registry entries / `14` files) so `Dockerfile` (`COPY models ./models`) does not require `experiments/`:
 
 ```bash
-# Check installed vs missing models, or install from a trusted bundle with SHA-256 verification
-.venv/bin/python -m analyzers.model_registry status
-.venv/bin/python -m analyzers.model_registry install --source /path/to/model_bundle --scope production
+# Check installed vs missing production models, or install from a trusted private/HTTPS bundle
+.venv/bin/python -m analyzers.model_registry status --production-only
+.venv/bin/python -m analyzers.model_registry install --source /path/to/prod_bundle --scope production
 
-# Or train local production .pkl models (reproducible random_state=42)
-.venv/bin/python training/train_prompt_security_model.py
-.venv/bin/python training/train_security_model.py
-.venv/bin/python training/train_task_classifier.py
-.venv/bin/python training/train_complexity_model.py
-
-# Verify all registered artifact paths and SHA-256 checksums (read-only)
-.venv/bin/python training/evaluate_models.py --models registry
+# Verify all 15 registered artifact paths and SHA-256 checksums (read-only)
+.venv/bin/python -m analyzers.model_registry verify
 ```
 
-See [docs/MODELS.md](./docs/MODELS.md) for the complete catalog, selectable experimental versions, and artifact policies.
+Reproducible training scripts remain available for rebuilding (`training/train_*.py` and `experiments/prompt_security/v3_final/run.py`). See [docs/MODELS.md](./docs/MODELS.md) for the complete catalog, selectable fallback versions (`v1`, `v2`, `v4`, `v7`, `v8`), and artifact policies.
 
 ---
 
@@ -108,10 +102,13 @@ See [docs/API.md](./docs/API.md) for request/response schemas across all `8` end
 # Single-shot security + task analysis
 .venv/bin/python cli.py --prompt "Build a FastAPI REST API with PostgreSQL."
 
-# Full unified workflow with explicit experimental model selection and JSON output
+# Complete workflow report with promoted defaults (JSON)
+.venv/bin/python cli.py --workflow --prompt "Build a Python FastAPI service with Argon2id login" --json
+
+# Explicit fallback/alternative version selection
 .venv/bin/python cli.py --workflow \
-  --prompt "Build a Python FastAPI service with Argon2id login" \
-  --task-version v4 --scope-version v1 --json
+  --prompt "Build a React + FastAPI app" \
+  --prompt-security-version v1 --task-version v4 --app-security-version v7 --scope-version v1 --complexity-version v2 --json
 
 # Targeted mode execution
 .venv/bin/python cli.py --mode {workflow,analyze,prompt-security,app-security,task,scope,complexity,secrets,compare,optimize,batch} \
@@ -151,9 +148,9 @@ See [docs/EVALUATION.md](./docs/EVALUATION.md) for historical vs. provisional ev
 
 ## Current Limitations
 
-- **Prompt Injection Generalization on Long / Hardened Engineering Prompts:** Provisional diagnostic evaluation on `prompt_injection_technical_benchmark_01.csv` (`N=300`, `pending_human_review`) showed high false-positive rates on benign defensive/agent/worker/long Markdown specs (**V1:** `70.67%` accuracy / `56.0%` FPR; **V2:** `62.67%` accuracy / `70.0%` FPR; `long` band `97.3%–100.0%` FPR). Development QA optimization shifted benign false-positive rates from `4% -> 16%` (V1) and `12% -> 60%` (V2).
-- **Complexity Prediction:** Provisional evaluation across all `6` candidates (`N=240`, `pending_human_review`) yielded `46.25%–56.25%` overall accuracy, with weak recall (`7.5%–37.5%`) on `low`-complexity prompts mentioning distributed/Kubernetes terminology.
-- **Unapproved Incoming Datasets:** Three synthetic datasets under `data/incoming/` (`prompt_injection_technical_benchmark_01.csv`, `scope_auth_external_contrast_01.csv`, `prompt_complexity_independent_benchmark_01.csv`) are structurally valid but blocked from training and official promotion (`approval_status = QUALITY_REVIEW_REQUIRED` due to synthetic suffixes, repeated boilerplate padding, and `pending_human_review`).
+- **Prompt Injection (`v3`) Recall vs Technical Generalization Trade-Off:** `v3` cuts false positives cleanly on technical specs and post-optimization prompts (`0.0%` QA opt FPR vs `16%` `v1`/`60%` `v2`; `9.33%` vs `56.0%` `v1` on provisional `N=300`), at a lower recall (`86.67%` vs `97.33%`) on heavily disguised adversarial instructions inside technical templates until an externally generated, human-reviewed V3 adversarial dataset (`2,400` rows) is added.
+- **Scope Requirement & Complexity Classification Limits:** Raw `authentication_required` and `external_integration_required` ML heads remain noisy in isolation (mitigated at runtime by `_resolve_scope_requirements()`); `complexity-v4` (`56.25%` provisional `N=240`) remains sensitive to short distributed-architecture jargon until human-reviewed data cleans synthetic tags.
+- **Unapproved Incoming Datasets:** Three synthetic datasets under `data/incoming/` (`prompt_injection_technical_benchmark_01.csv`, `scope_auth_external_contrast_01.csv`, `prompt_complexity_independent_benchmark_01.csv`) are structurally valid but blocked from training and official promotion (`approval_status = QUALITY_REVIEW_REQUIRED`).
 - **Offline Architectural Security Only:** Application risk predictions identify *potential architectural attack surfaces* in natural language requirements; they are not static/dynamic application security testing (SAST/DAST) and do not verify implemented application controls.
 
 ---
