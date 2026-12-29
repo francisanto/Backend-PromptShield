@@ -2,10 +2,17 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field, field_validator
 
+from analyzers.model_registry import get_default_model_configuration
+
+
+def _default_cfg() -> Dict[str, Any]:
+    return get_default_model_configuration()
+
 
 def _validate_version_flag(value: Optional[str], field_name: str, supported: Tuple[str, ...]) -> str:
-    """Normalize and validate an optional model version selector."""
-    norm = (value or supported[0]).strip().lower()
+    """Normalize and validate an optional model version selector against registry defaults."""
+    default_val = _default_cfg().get(field_name, supported[0])
+    norm = (value if value is not None and str(value).strip() else str(default_val)).strip().lower()
     if norm not in supported:
         choices = ", ".join(f"'{v}'" for v in supported)
         raise ValueError(f"Unsupported {field_name} '{value}'. Supported values: {choices}.")
@@ -73,15 +80,15 @@ class PromptRequest(BaseModel):
         description="Analysis mode: 'prompt_security', 'application_risk', or 'both'"
     )
     task_version: Optional[str] = Field(
-        default="v1",
-        description="Task Classifier version: 'v1' (default), 'v4', or 'v5' experimental candidate"
+        default_factory=lambda: str(_default_cfg().get("task_version", "v5")),
+        description="Task Classifier version: 'v5' (default), 'v4', or 'v1'"
     )
     prompt_security_version: Optional[str] = Field(
-        default="v1",
-        description="Prompt Security model version: 'v1' (default), 'v2', or 'v3' candidate"
+        default_factory=lambda: str(_default_cfg().get("prompt_security_version", "v3")),
+        description="Prompt Security model version: 'v3' (default), 'v2', or 'v1'"
     )
     app_security_version: Optional[str] = Field(
-        default="v1",
+        default_factory=lambda: str(_default_cfg().get("app_security_version", "v1")),
         description="Application Security model version: 'v1' (default), 'v7', or 'v8' candidate"
     )
 
@@ -168,8 +175,8 @@ class ModelComparisonRequest(BaseModel):
         description="Whether to include preview models in comparison pool"
     )
     task_version: Optional[str] = Field(
-        default="v1",
-        description="Task Classifier version: 'v1' (default), 'v4', or 'v5' experimental candidate"
+        default_factory=lambda: str(_default_cfg().get("task_version", "v5")),
+        description="Task Classifier version: 'v5' (default), 'v4', or 'v1'"
     )
 
     @field_validator("prompt")
@@ -393,12 +400,12 @@ class ModelMetadataSchema(BaseModel):
 class WorkflowRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to run through the unified Guardvane workflow")
     analysis_mode: Optional[AnalysisMode] = Field(default=AnalysisMode.BOTH)
-    scope_version: Optional[str] = Field(default="v1", description="Implementation Scope Predictor version: 'v1' (default), 'v2', or 'v4'")
-    task_version: Optional[str] = Field(default="v1", description="Task Classifier version: 'v1' (default), 'v4', or 'v5'")
-    prompt_security_version: Optional[str] = Field(default="v1", description="Prompt Security version: 'v1' (default), 'v2', or 'v3'")
-    app_security_version: Optional[str] = Field(default="v1", description="Application Security version: 'v1' (default), 'v7', or 'v8'")
-    complexity_version: Optional[str] = Field(default="scope_head", description="Complexity model version: 'scope_head' (default), 'v2', or 'v4'")
-    requirement_head_versions: Optional[Dict[str, str]] = Field(default=None, description="Optional per-requirement head version mapping e.g. {'authentication_required': 'v4'}")
+    scope_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("scope_version", "v4")), description="Implementation Scope Predictor version: 'v4' (default), 'v2', or 'v1'")
+    task_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("task_version", "v5")), description="Task Classifier version: 'v5' (default), 'v4', or 'v1'")
+    prompt_security_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("prompt_security_version", "v3")), description="Prompt Security version: 'v3' (default), 'v2', or 'v1'")
+    app_security_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("app_security_version", "v1")), description="Application Security version: 'v1' (default), 'v7', or 'v8'")
+    complexity_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("complexity_version", "v4")), description="Complexity model version: 'v4' (default), 'v2', or 'scope_head'")
+    requirement_head_versions: Optional[Dict[str, str]] = Field(default=None, description="Optional per-requirement head version mapping (defaults to hybrid v4/v1 policy from registry.json)")
     selected_scope_id: Optional[str] = Field(default=None, description="Optional user-confirmed scope ID (frontend, backend, full_stack)")
     user_clarification: Optional[str] = Field(default=None, description="Optional objective clarification for prompt optimization")
     method: Optional[RankingMethodEnum] = Field(default=RankingMethodEnum.WEIGHTED_SUM)
@@ -465,11 +472,11 @@ class WorkflowRequest(BaseModel):
 
 class OptimizeRequest(BaseModel):
     prompt: str = Field(..., description="The prompt text to analyze and deterministically optimize")
-    scope_version: Optional[str] = Field(default="v1")
-    task_version: Optional[str] = Field(default="v1")
-    prompt_security_version: Optional[str] = Field(default="v1")
-    app_security_version: Optional[str] = Field(default="v1")
-    complexity_version: Optional[str] = Field(default="scope_head")
+    scope_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("scope_version", "v4")))
+    task_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("task_version", "v5")))
+    prompt_security_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("prompt_security_version", "v3")))
+    app_security_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("app_security_version", "v1")))
+    complexity_version: Optional[str] = Field(default_factory=lambda: str(_default_cfg().get("complexity_version", "v4")))
     requirement_head_versions: Optional[Dict[str, str]] = Field(default=None)
     task_category: Optional[str] = Field(default=None)
     user_clarification: Optional[str] = Field(default=None)
