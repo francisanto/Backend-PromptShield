@@ -17,7 +17,7 @@ ARG ARTIFACT_SOURCE=""
 RUN if [ -n "$ARTIFACT_SOURCE" ]; then \
       python -m analyzers.model_registry install --source "$ARTIFACT_SOURCE" --scope production; \
     fi && \
-    if [ -f "models/prompt_security/model.pkl" ]; then \
+    if [ -f "models/prompt_security/v3/model.pkl" ]; then \
       python -m analyzers.model_registry verify --production-only; \
     else \
       python -m analyzers.model_registry status --production-only || true; \
