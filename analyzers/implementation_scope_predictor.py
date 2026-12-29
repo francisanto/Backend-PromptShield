@@ -174,8 +174,10 @@ def _resolve_scope_requirements(
         elif explicit_positive.get(key):
             explicitly_required.append(key)
             resolved_flags[key] = True
-        elif key == "external_integration_required" and raw_flag and has_internal_infra_only:
-            # Local DBs and internal Redis/Kafka/OpenTelemetry are internal architecture, not third-party integrations
+        elif key == "external_integration_required" and raw_flag and (
+            has_internal_infra_only or (is_static_login_ui and not has_external_saas_cues)
+        ):
+            # Local DBs, internal Redis/Kafka, and static frontend mockups are not third-party integrations
             unspecified.append(key)
             resolved_flags[key] = False
         elif key == "api_required" and raw_flag and is_worker_service and not has_http_api_cues:
