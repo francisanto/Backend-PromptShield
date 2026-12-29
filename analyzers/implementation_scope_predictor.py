@@ -242,10 +242,11 @@ class ImplementationScopePredictor:
         "v4": "implementation-scope-v4",
     }
 
-    def __init__(self, models_dir: Optional[Path] = None, version: str = "v1"):
-        from analyzers.model_registry import resolve_registered_artifact_path
+    def __init__(self, models_dir: Optional[Path] = None, version: Optional[str] = None):
+        from analyzers.model_registry import get_default_model_version, resolve_registered_artifact_path
 
         repo_root = Path(__file__).resolve().parent.parent
+        default_scope_ver = get_default_model_version("scope_version", "v4")
         if models_dir is not None:
             self.models_dir = Path(models_dir)
             inferred = self.models_dir.name if self.models_dir.name in self.SUPPORTED_VERSIONS else (
@@ -253,7 +254,7 @@ class ImplementationScopePredictor:
             )
             self.version = inferred
         else:
-            normalized = (version or "v1").strip().lower()
+            normalized = (version if version is not None and str(version).strip() else default_scope_ver).strip().lower()
             if normalized not in self.SUPPORTED_VERSIONS:
                 raise ValueError(
                     f"Unsupported scope predictor version '{version}'. "
@@ -261,7 +262,9 @@ class ImplementationScopePredictor:
                 )
             self.version = normalized
             self.models_dir = resolve_registered_artifact_path(
-                self._SCOPE_REGISTRY_IDS[normalized], repo_root=repo_root
+                self._SCOPE_REGISTRY_IDS[normalized],
+                repo_root=repo_root,
+                use_legacy_alias_if_missing=(normalized == "v4"),
             ).parent
         self.is_loaded = False
         self.load_error: Optional[str] = None
@@ -341,6 +344,14 @@ class ImplementationScopePredictor:
             "Predictions indicate architectural signals and required subsystems, not hard guarantees."
         )
         default_version_label = self._default_model_version_label()
+
+        if requirement_head_versions is None:
+            from analyzers.model_registry import get_default_model_configuration
+            cfg = get_default_model_configuration()
+            if self.version == str(cfg.get("scope_version", "v4")).strip().lower():
+                default_heads = cfg.get("requirement_head_versions")
+                if isinstance(default_heads, dict) and default_heads:
+                    requirement_head_versions = dict(default_heads)
 
         if requirement_head_versions:
             for head_name, head_ver in requirement_head_versions.items():
@@ -534,23 +545,25 @@ class ImplementationScopePredictor:
             )
 
 
-# Global singleton instance for default v1 production offline inference
-scope_predictor = ImplementationScopePredictor(version="v1")
-_SCOPE_PREDICTOR_CACHE: Dict[str, ImplementationScopePredictor] = {"v1": scope_predictor}
+# Global singleton instance for promoted production offline inference (models/registry.json)
+from analyzers.model_registry import get_default_model_version as _get_default_scope_ver
+_DEFAULT_SCOPE_VERSION = _get_default_scope_ver("scope_version", "v4")
+scope_predictor = ImplementationScopePredictor(version=_DEFAULT_SCOPE_VERSION)
+_SCOPE_PREDICTOR_CACHE: Dict[str, ImplementationScopePredictor] = {_DEFAULT_SCOPE_VERSION: scope_predictor}
 
 
 def get_scope_predictor(version: Optional[str] = None) -> ImplementationScopePredictor:
     """
     Returns an isolated ImplementationScopePredictor instance for the requested version.
-    Defaults to production baseline 'v1'. Never mixes v1 and v2 feature spaces or sub-models.
+    Defaults to promoted configuration in models/registry.json ('v4').
     """
-    normalized = (version or "v1").strip().lower()
+    normalized = (version if version is not None and str(version).strip() else _DEFAULT_SCOPE_VERSION).strip().lower()
     if normalized not in ImplementationScopePredictor.SUPPORTED_VERSIONS:
         raise ValueError(
             f"Unsupported scope predictor version '{version}'. "
             f"Supported versions: {', '.join(ImplementationScopePredictor.SUPPORTED_VERSIONS)}"
         )
-    if normalized == "v1":
+    if normalized == _DEFAULT_SCOPE_VERSION:
         return scope_predictor
     if normalized not in _SCOPE_PREDICTOR_CACHE:
         _SCOPE_PREDICTOR_CACHE[normalized] = ImplementationScopePredictor(version=normalized)
