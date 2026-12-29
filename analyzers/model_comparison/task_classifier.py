@@ -157,8 +157,11 @@ SUPPORTED_TASK_VERSIONS = ("v1", "v4", "v5")
 
 def _resolve_task_version(version: Optional[str]) -> str:
     """Resolve and validate task classifier version without letting env override explicit values."""
-    raw = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", "v1")
-    normalized = (raw or "v1").strip().lower()
+    from analyzers.model_registry import get_default_model_version
+
+    default_ver = get_default_model_version("task_version", "v5")
+    raw = version if version is not None else os.environ.get("GUARDVANE_TASK_CLASSIFIER_VERSION", default_ver)
+    normalized = (raw or default_ver).strip().lower()
     if normalized not in SUPPORTED_TASK_VERSIONS:
         raise ValueError(
             f"Unsupported task classifier version '{raw}'. "
@@ -200,7 +203,7 @@ class LocalTaskClassifier:
             self.model_path = resolve_registered_artifact_path(
                 self._REGISTRY_IDS[normalized],
                 repo_root=repo_root,
-                use_legacy_alias_if_missing=(normalized == "v1"),
+                use_legacy_alias_if_missing=(normalized in {"v1", "v5"}),
             )
             self._v1_fallback_path = self.model_path if normalized == "v1" else resolve_registered_artifact_path(
                 "task-classifier-v1", repo_root=repo_root, use_legacy_alias_if_missing=True
@@ -270,8 +273,25 @@ class LocalTaskClassifier:
             try:
                 pipeline = artifact["pipeline"]
                 classes = artifact["classes"]
-                if hasattr(pipeline, "named_steps") and "tfidf" in pipeline.named_steps:
-                    tfidf_nnz = int(pipeline.named_steps["tfidf"].transform([text]).nnz)
+                if hasattr(pipeline, "named_steps"):
+                    word_vec = None
+                    if "tfidf" in pipeline.named_steps:
+                        word_vec = pipeline.named_steps["tfidf"]
+                    elif "feat" in pipeline.named_steps:
+                        feat_step = pipeline.named_steps["feat"]
+                        if hasattr(feat_step, "transformer_list") and feat_step.transformer_list:
+                            word_vec = feat_step.transformer_list[0][1]
+                    if word_vec is not None:
+                        vec_row = word_vec.transform([text])
+                        if "feat" in pipeline.named_steps:
+                            from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+                            terms = word_vec.get_feature_names_out()
+                            tfidf_nnz = sum(
+                                1 for idx in vec_row.indices
+                                if not all(tok in ENGLISH_STOP_WORDS for tok in str(terms[idx]).split())
+                            )
+                        else:
+                            tfidf_nnz = int(vec_row.nnz)
                 raw_probas = pipeline.predict_proba([text])[0]
                 pred_idx = raw_probas.argmax()
                 ml_predicted = str(classes[pred_idx])
@@ -376,8 +396,8 @@ class LocalTaskClassifier:
         elif sorted_domains:
             top_dom, top_score = sorted_domains[0]
             # Preserve confident non-coding ML predictions when regex only matched a single weak cue (<0.40)
-            if top_score < 0.40 and has_valid_ml and (
-                (ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction"} and top_dom not in {"security_analysis", "data_analysis"})
+            if top_score < 0.40 and has_valid_ml and top_dom not in {"frontend_ui_styling", "frontend_component_modification"} and (
+                (ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction"} and ml_conf >= self.LOW_CONFIDENCE_THRESHOLD and top_dom not in {"security_analysis", "data_analysis"})
                 or (ml_data_p >= 0.55 and top_dom != "data_analysis")
                 or (ml_sec_p >= 0.60 and top_dom != "security_analysis")
                 or (ml_code_p >= 0.65 and top_dom not in CODING_DOMAINS)
@@ -388,7 +408,14 @@ class LocalTaskClassifier:
                 else:
                     primary_domain = ml_predicted
                 confidence = round(max(ml_conf, top_score), 3)
-            elif is_non_coding_ml and ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction"} and top_dom in CODING_DOMAINS and top_score < 0.55 and not re.search(r"\b(build|implement|create\s+an?\s+(?:api|app|website|schema|component|script)|write\s+(?:a\s+)?(?:python|go|rust|java|sql|javascript|typescript|bash))\b", positive_text, re.IGNORECASE):
+            elif (
+                is_non_coding_ml
+                and ml_predicted in {"creative_and_writing", "reasoning_and_math", "general_instruction"}
+                and top_dom in CODING_DOMAINS
+                and top_dom not in {"frontend_ui_styling", "frontend_component_modification"}
+                and top_score < 0.55
+                and not re.search(r"\b(build|implement|create\s+an?\s+(?:api|app|website|schema|component|script)|write\s+(?:a\s+)?(?:python|go|rust|java|sql|javascript|typescript|bash))\b", positive_text, re.IGNORECASE)
+            ):
                 broad_category = ml_predicted
                 primary_domain = ml_predicted
                 confidence = round(ml_conf, 3)
@@ -476,18 +503,19 @@ class LocalTaskClassifier:
         )
 
 
-# Singleton instance (V1 default baseline) and cached version factory
-task_classifier = LocalTaskClassifier(version="v1")
-_TASK_CLASSIFIER_CACHE: Dict[str, LocalTaskClassifier] = {"v1": task_classifier}
+# Singleton instance (promoted default from models/registry.json) and cached version factory
+from analyzers.model_registry import get_default_model_version as _get_default_tc_ver
+_DEFAULT_TC_VERSION = _get_default_tc_ver("task_version", "v5")
+task_classifier = LocalTaskClassifier(version=_DEFAULT_TC_VERSION)
+_TASK_CLASSIFIER_CACHE: Dict[str, LocalTaskClassifier] = {_DEFAULT_TC_VERSION: task_classifier}
 
 
 def get_task_classifier(version: Optional[str] = None) -> LocalTaskClassifier:
     """
-    Returns a LocalTaskClassifier for the requested version ('v1' default or 'v4' candidate).
-    Falls back cleanly to V1 if V4 artifact is missing on disk.
+    Returns a LocalTaskClassifier for the requested version (default from registry: 'v5').
     """
     normalized = _resolve_task_version(version)
-    if normalized == "v1":
+    if normalized == _DEFAULT_TC_VERSION:
         return task_classifier
     if normalized not in _TASK_CLASSIFIER_CACHE:
         _TASK_CLASSIFIER_CACHE[normalized] = LocalTaskClassifier(version=normalized)
