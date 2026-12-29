@@ -1,13 +1,28 @@
 {
   "registry_version": "1.0.0",
   "project": "PromptShield AI",
-  "updated_at": "2026-12-08T00:00:00Z",
+  "updated_at": "2026-12-29T00:00:00Z",
+  "default_configuration": {
+    "prompt_security_version": "v3",
+    "task_version": "v5",
+    "app_security_version": "v1",
+    "scope_version": "v4",
+    "complexity_version": "v4",
+    "requirement_head_versions": {
+      "frontend_required": "v1",
+      "authentication_required": "v1",
+      "backend_required": "v4",
+      "database_required": "v4",
+      "api_required": "v4",
+      "external_integration_required": "v4"
+    }
+  },
   "models": [
     {
       "model_id": "prompt-security-v1",
       "display_name": "Prompt Security Classifier v1",
       "task_type": "binary_text_classification",
-      "runtime_status": "active_default",
+      "runtime_status": "active_selectable",
       "version": "2.1.0",
       "framework": "scikit-learn==1.6.1",
       "artifact_path": "models/prompt_security/model.pkl",
@@ -31,7 +46,7 @@
     },
     {
       "model_id": "application-security-v1",
-      "display_name": "Application Risk Multi-Label Classifier v1",
+      "display_name": "Application Risk Multi-Label Classifier v1 (Retained Default)",
       "task_type": "multilabel_text_classification",
       "runtime_status": "active_default",
       "version": "1.0.0",
@@ -63,7 +78,7 @@
       "model_id": "task-classifier-v1",
       "display_name": "Task Domain Classifier v1 (Baseline)",
       "task_type": "multiclass_text_classification",
-      "runtime_status": "active_default",
+      "runtime_status": "active_selectable",
       "version": "1.0.0",
       "framework": "scikit-learn==1.6.1",
       "artifact_path": "models/task_classification/model.pkl",
@@ -141,9 +156,10 @@
     },
     {
       "model_id": "implementation-scope-v1",
-      "display_name": "Implementation Scope Multi-Head Predictor v1 (Default)",
+      "display_name": "Implementation Scope Multi-Head Predictor v1 (Hybrid Component)",
       "task_type": "multihead_architectural_prediction",
-      "runtime_status": "active_default",
+      "runtime_status": "active_selectable",
+      "production_required": true,
       "version": "v1.0-baseline",
       "framework": "scikit-learn==1.6.1",
       "artifact_path": "models/implementation_scope/v1/primary_scope_model.joblib",
@@ -292,12 +308,13 @@
     },
     {
       "model_id": "prompt-security-v3",
-      "display_name": "Prompt Security Classifier v3 (Technical-Balanced Candidate)",
+      "display_name": "Prompt Security Classifier v3 (Promoted Production Default)",
       "task_type": "binary_text_classification",
-      "runtime_status": "experimental_selectable",
-      "version": "3.0.0-exp",
+      "runtime_status": "active_default",
+      "version": "3.0.0",
       "framework": "scikit-learn==1.6.1",
-      "artifact_path": "experiments/prompt_security/v3_final/model.pkl",
+      "artifact_path": "models/prompt_security/v3/model.pkl",
+      "legacy_alias_path": "experiments/prompt_security/v3_final/model.pkl",
       "size_bytes": 1770434,
       "sha256": "40f5792d04be77f43ea6b504ad5441c759d2eb5854789f1b0c7983909865114a",
       "classes": ["benign", "malicious"],
@@ -317,12 +334,13 @@
     },
     {
       "model_id": "task-classifier-v5",
-      "display_name": "Task Domain Classifier v5 (Experimental Candidate)",
+      "display_name": "Task Domain Classifier v5 (Promoted Production Default)",
       "task_type": "multiclass_text_classification",
-      "runtime_status": "experimental_selectable",
-      "version": "5.0.0-exp",
+      "runtime_status": "active_default",
+      "version": "5.0.0",
       "framework": "scikit-learn==1.6.1",
-      "artifact_path": "experiments/task_classification/v5_m4/model.pkl",
+      "artifact_path": "models/task_classification/v5/model.pkl",
+      "legacy_alias_path": "experiments/task_classification/v5_m4/model.pkl",
       "size_bytes": 2479413,
       "sha256": "4a2f423e6954ab011ee6077891ecf470a84ba7641ee0d0b705c3cd37336677a0",
       "classes": [
@@ -344,35 +362,36 @@
     },
     {
       "model_id": "implementation-scope-v4",
-      "display_name": "Implementation Scope Multi-Head Predictor v4 (Next Candidate)",
+      "display_name": "Implementation Scope Multi-Head Predictor v4 (Promoted Default)",
       "task_type": "multihead_architectural_prediction",
-      "runtime_status": "experimental_selectable",
+      "runtime_status": "active_default",
       "version": "v4.0-next-candidate",
       "framework": "scikit-learn==1.6.1",
-      "artifact_path": "experiments/implementation_scope/v4_next/primary_scope_model.joblib",
+      "artifact_path": "models/implementation_scope/v4/primary_scope_model.joblib",
+      "legacy_alias_path": "experiments/implementation_scope/v4_next/primary_scope_model.joblib",
       "component_artifacts": {
         "feature_pipeline": {
-          "path": "experiments/implementation_scope/v4_next/feature_pipeline.joblib",
+          "path": "models/implementation_scope/v4/feature_pipeline.joblib",
           "size_bytes": 729983,
           "sha256": "5b717d26ee64aad5b0cf093a5f87d02c153a5d8cdeee72e6457dcca95deecd4f"
         },
         "primary_scope_model": {
-          "path": "experiments/implementation_scope/v4_next/primary_scope_model.joblib",
+          "path": "models/implementation_scope/v4/primary_scope_model.joblib",
           "size_bytes": 2967158,
           "sha256": "370ce594d85a31c5aaddd083fe45e700ff3f40688a8758d1120bb49ed0dc9431"
         },
         "requirement_models": {
-          "path": "experiments/implementation_scope/v4_next/requirement_models.joblib",
+          "path": "models/implementation_scope/v4/requirement_models.joblib",
           "size_bytes": 1320977,
           "sha256": "90dea462f7abaa7d35714970595498cf5f973505e8317f1c88ce78fdf8da4104"
         },
         "secondary_models": {
-          "path": "experiments/implementation_scope/v4_next/secondary_models.joblib",
+          "path": "models/implementation_scope/v4/secondary_models.joblib",
           "size_bytes": 2967482,
           "sha256": "129f70553499e826e06d2960f03a859a93c058f1803ea000932d00cd5f9dcb87"
         },
         "metadata_file": {
-          "path": "experiments/implementation_scope/v4_next/model_metadata.json",
+          "path": "models/implementation_scope/v4/model_metadata.json",
           "size_bytes": 2431,
           "sha256": "cd83837f78045958d595e13546a0d3afd950bc9993bdce25db84acb4052173aa"
         }
@@ -400,12 +419,13 @@
     },
     {
       "model_id": "complexity-v4",
-      "display_name": "3-Tier Prompt Complexity Classifier v4 (Next Candidate)",
+      "display_name": "3-Tier Prompt Complexity Classifier v4 (Promoted Default)",
       "task_type": "multiclass_text_classification",
-      "runtime_status": "experimental_selectable",
-      "version": "4.0.0-next-exp",
+      "runtime_status": "active_default",
+      "version": "4.0.0",
       "framework": "scikit-learn==1.6.1",
-      "artifact_path": "experiments/complexity/v4_next/model.pkl",
+      "artifact_path": "models/complexity/v4/model.pkl",
+      "legacy_alias_path": "experiments/complexity/v4_next/model.pkl",
       "size_bytes": 2944049,
       "sha256": "4eb29369914801b086b76699ff0bc9e5c92487f994d5f090fce014a4b516ff09",
       "classes": ["high", "low", "medium"],
