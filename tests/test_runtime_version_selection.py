@@ -6,6 +6,7 @@ Scope Per-Head Feature Isolation, Complexity Versions, and Incoming Validators.
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -131,6 +132,13 @@ def test_ci_adapter_v8_dict_honors_per_label_thresholds():
         res = analyze_application_risks(
             "Build a quick prototype calculator helper script",
             app_security_version="v8",
+            precomputed_task_res=SimpleNamespace(
+                primary_domain="general_coding",
+                detected_domains=["general_coding"],
+                is_mixed_task=False,
+                model_version="ci_mock",
+                ml_predicted_category="Code Generation",
+            ),
         )
     assert res["status"] == "success"
     assert res["model_version"] == "v8"
@@ -175,7 +183,14 @@ def test_ci_missing_explicit_versions_refuse_silent_fallback(tmp_path):
 def test_ci_security_semantics_distinction_and_post_ml_negation():
     with patch("analyzers.prompt_analyzer.load_app_risk_model", return_value=_DummyPipeline()):
         res = analyze_application_risks(
-            "Build a static landing page without a database or user login, using Argon2id and RBAC on future admin endpoints."
+            "Build a static landing page without a database or user login, using Argon2id and RBAC on future admin endpoints.",
+            precomputed_task_res=SimpleNamespace(
+                primary_domain="frontend_functionality",
+                detected_domains=["frontend_functionality"],
+                is_mixed_task=False,
+                model_version="ci_mock",
+                ml_predicted_category="Code Generation",
+            ),
         )
     assert res["status"] == "success"
     assert res["verified_application_controls"] == []
