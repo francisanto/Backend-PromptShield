@@ -705,7 +705,8 @@ def run_full_evaluation(
             print(f"Golden Benchmark (N={gb.get('total_test_cases', 0)}):     sec={gb.get('security_conformance_rate', 0)*100:.1f}% | rank={gb.get('ranking_stability_rate', 0)*100:.1f}%")
         if "injection_benchmark" in summary and "views" in summary["injection_benchmark"]:
             ib = summary["injection_benchmark"]["views"]["original_300"]
-            print(f"Injection Bench ({benchmark_mode}): V1={ib['v1']['accuracy']*100:.2f}% (FPR {ib['v1']['fpr']*100:.1f}%) | V2={ib['v2']['accuracy']*100:.2f}% (FPR {ib['v2']['fpr']*100:.1f}%)")
+            parts = [f"{v.upper()}={ib[v]['accuracy']*100:.2f}% (FPR {ib[v]['fpr']*100:.1f}%)" for v in ("v1", "v2", "v3") if v in ib]
+            print(f"Injection Bench ({benchmark_mode}): {' | '.join(parts)}")
         if "complexity_benchmark" in summary and "models" in summary["complexity_benchmark"]:
             cm = summary["complexity_benchmark"]["models"]
             top = ", ".join(f"{k}={v['original_240']['accuracy']*100:.1f}%" for k, v in cm.items())
