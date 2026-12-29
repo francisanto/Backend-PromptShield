@@ -14,10 +14,11 @@ from analyzers.model_registry import resolve_registered_artifact_path
 _MODEL_ARTIFACT: Optional[Dict[str, Any]] = None
 _MODEL_CACHE: Dict[str, Dict[str, Any]] = {}
 
-SUPPORTED_PROMPT_SECURITY_VERSIONS = ("v1", "v2")
+SUPPORTED_PROMPT_SECURITY_VERSIONS = ("v1", "v2", "v3")
 _PROMPT_SECURITY_REGISTRY_IDS = {
     "v1": "prompt-security-v1",
     "v2": "prompt-security-v2",
+    "v3": "prompt-security-v3",
 }
 
 
