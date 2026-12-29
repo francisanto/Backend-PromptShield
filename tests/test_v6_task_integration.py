@@ -36,10 +36,10 @@ from main import app
 
 
 def test_v1_default_and_v4_selection():
-    assert task_classifier.version == "v1"
+    assert task_classifier.version == "v5"
     c1 = get_task_classifier("v1")
     c4 = get_task_classifier("v4")
-    assert c1 is task_classifier
+    assert c1 is not task_classifier
     assert c1.version == "v1"
     assert c4.version == "v4"
 
@@ -64,8 +64,8 @@ def test_v1_default_and_v4_selection():
 def test_env_var_does_not_override_explicit_version_or_singleton(monkeypatch):
     monkeypatch.setenv("GUARDVANE_TASK_CLASSIFIER_VERSION", "v4")
 
-    # Explicit v1 requests and production default singleton must still stay on v1
-    assert task_classifier.version == "v1"
+    # Explicit v1 requests and default singleton must not be silently overwritten by env var
+    assert task_classifier.version == "v5"
     assert get_task_classifier("v1").version == "v1"
     assert LocalTaskClassifier(version="v1").version == "v1"
 
@@ -90,7 +90,7 @@ def test_analyzer_and_engine_task_version_propagation():
 
     a_def = analyze_prompt(prompt)
     a_v4 = analyze_prompt(prompt, task_version="v4")
-    assert a_def["task_classification"]["model_version"] == "v1"
+    assert a_def["task_classification"]["model_version"] == "v5"
     assert a_v4["task_classification"]["model_version"] == "v4"
     assert "ml_predicted_category" in a_v4["task_classification"]
 
@@ -99,7 +99,7 @@ def test_analyzer_and_engine_task_version_propagation():
 
     comp_def = comparison_engine.compare_prompt(prompt=prompt)
     comp_v4 = comparison_engine.compare_prompt(prompt=prompt, task_version="v4")
-    assert comp_def.task_classification.model_version == "v1"
+    assert comp_def.task_classification.model_version == "v5"
     assert comp_v4.task_classification.model_version == "v4"
 
 
@@ -114,7 +114,7 @@ def test_orchestrator_and_api_task_version_endpoints():
         prompt,
         WorkflowOptions(task_version="v4", include_ide_comparison=False, include_app_builder_comparison=False),
     )
-    assert wf_v1.task_classification.model_version == "v1"
+    assert wf_v1.task_classification.model_version == "v5"
     assert wf_v4.task_classification.model_version == "v4"
     assert wf_v4.to_dict()["provenance"]["task_classifier_version"] == "v4"
 
@@ -136,7 +136,7 @@ def test_orchestrator_and_api_task_version_endpoints():
         json={"prompt": prompt, "include_ide_comparison": False, "include_app_builder_comparison": False},
     )
     assert r_wf_default.status_code == 200
-    assert r_wf_default.json()["task_classification"]["model_version"] == "v1"
+    assert r_wf_default.json()["task_classification"]["model_version"] == "v5"
 
     r_wf_v4 = client.post(
         "/workflow",
