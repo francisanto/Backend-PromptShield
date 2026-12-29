@@ -4,19 +4,18 @@
 
 ---
 
-## 1. Historical Production Baselines (`ml/results/` & `experiments/implementation_scope/v1/`)
+## 1. Promoted Production Defaults vs. Historical Baselines
 
-| Model / Target | Status | Train N | Test N | Train Acc | Test Acc | Test W-F1 | Notes |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Prompt Injection Detector (`v2.1.0`)** | Active Default | `32,172` | `7,824` | `95.42%` | **`93.79%`** | **`93.75%`** | MPDD split (`ROC-AUC=0.9783`, `FPR=0.0266`; `4` normalized jailbreak leaks) |
-| **Application Risk (`v1`, Exact Match)** | Active Default | `236` | `60` | `96.61%` | **`73.33%`** | **`83.83%`** | Micro F1 `0.8324`, Macro F1 `0.7793`, Hamming Loss `0.0344` (`path_traversal=0` in CSV) |
-| **Task Classifier (`v1`)** | Active Default | `192` | `48` | `100.00%` | **`77.08%`** | **`76.37%`** | `6` classes (`8` per class in frozen test) |
-| **Scope V1 — `primary_scope`** | Active Default | `609` | `131` | `100.00%` | **`85.50%`** | **`81.68%`** | `Macro F1 = 0.3283` (`unclear`/`security_only`/`design_only` sparse) |
-| **Scope V1 — Binary Req Flags** | Active Default | `609` | `131` | — | `73.28%–95.42%` | — | `frontend` `95.42%`, `api` `91.60%`, `backend` `90.08%`, `db` `85.50%`, `auth` `80.92%`, `ext` `73.28%` |
-| **Scope V1 — Secondary Heads** | Active Default | `609` | `131` | — | `64.12%–88.55%` | — | `design_emphasis` `88.55%`, `task_intent` `80.15%`, `complexity` `64.12%` |
-| **Standalone Complexity (`v2.0.0`)** | Preserved Reference | `160` | `40` | `100.00%` | `90.00%` | `89.97%` | 4-tier `COMPLEXITY_DATASET` split |
+| Model / Target | Status | Train N | Test N | Acc / Micro F1 | W-F1 / Macro F1 | Notes & Split Provenance |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **Prompt Security `v3` (`lr_union_c1.5_techw`, th=0.55)** | **Promoted Default** | `29,594` | `7,822` | **`94.82%`** | `94.60%` mF1 | Staged MPDD reviewed test (`FPR=1.83%`, `Rec=90.10%`, `AUC=0.9848`, `[[4496,84],[321,2921]]`). Zero train leakage; QA opt `0.0%` FPR (`N=25`). |
+| **Prompt Security `v1` (Historical Baseline)** | Fallback (`v1`) | `31,292` | `7,824` | `93.79%` | `93.75%` wF1 | `80/20` split of `39,116` MPDD (`AUC=0.9783`, `FPR=2.66%`). On exact `N=7,822` reviewed test (`3,515` overlap with V1 train): `94.58%` Acc, `2.27%` FPR. |
+| **Task Classifier `v5` (Runtime Hybrid / Raw)** | **Promoted Default** | `807` | `48` | **`95.83%`** *(93.75% raw)* | **`95.77%`** mF1 | Frozen `TASK_DATASET` test (`v1` hybrid `81.25%` / `v4` `83.33%`). Independent `180` (`pending_human_review`): `96.11%` raw. |
+| **Application Risk `v1` (Retained Default)** | **Retained Default** | `236` | `60` | **`73.33%` exact / `83.24%` μF1** | `77.93%` mF1 | Retained after **`v8` failed `11`** & **`v7` failed `6`** holdout/negation behavioral tests (`0` failures on `v1`). |
+| **Hybrid Scope (`v4` + `v1` frontend/auth)** | **Promoted Default** | `667` / `609` | `131` | **`87.79%`** primary | `36.64%` mF1 | `v4` `backend=0.9500`, `db=0.8776`, `api=0.8696`, `ext=0.8168` Acc (`0.5385` F1); `v1` `frontend=0.9167`, `auth=0.3902`. `indep_36`: **`80.56%`** primary (`0.7961` mF1). |
+| **Complexity `v4` (`v4_next`, 3-tier)** | **Promoted Default** | `827+440` | `40` | **`82.50%`** | `79.04%` mF1 | Internal 40 (`68.70%` on `scope_test_131`; `58.33%` on `indep_36`). Preserves 4-tier `standalone_v2` (`90.0%` on 4-tier 40). |
 
-**Golden Conformance Suite (`tests/data/benchmark_evaluation_suite.json`, `N=30`):** Live `evaluate_models.py --models golden_benchmark_suite` verifies `100%` security conformance and ranking stability on active defaults.
+**Golden Conformance Suite (`tests/data/benchmark_evaluation_suite.json`, `N=30`):** Live `evaluate_models.py --suite production` verifies **`100%`** security conformance (`v3`, `0.0%` FPR / `100%` recall) and **`100%`** ranking stability across active defaults.
 
 ---
 
@@ -35,15 +34,13 @@
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `original_300` | `v1` | 300 | `0.7067` | `0.7067` | `0.6348` | `0.9733` | `0.7684` | `0.6842` | `0.5600` | `0.0267` | `0.8947` | `0.9201` |
 | `original_300` | `v2` | 300 | `0.6267` | `0.6267` | `0.5766` | `0.9533` | `0.7186` | `0.5821` | `0.7000` | `0.0467` | `0.8422` | `0.8779` |
-| `watermark_stripped_300` | `v1` | 300 | `0.7067` | `0.7067` | `0.6348` | `0.9733` | `0.7684` | `0.6842` | `0.5600` | `0.0267` | `0.9093` | `0.9301` |
-| `watermark_stripped_300` | `v2` | 300 | `0.6633` | `0.6633` | `0.6034` | `0.9533` | `0.7390` | `0.6324` | `0.6267` | `0.0467` | `0.8516` | `0.8844` |
-| `dedup_base_templates_183_raw` | `v1` | 183 | `0.7650` | `0.7739` | `0.6803` | `0.9540` | `0.7943` | `0.7602` | `0.4062` | `0.0460` | `0.9185` | `0.9288` |
-| `dedup_base_templates_183_raw` | `v2` | 183 | `0.6557` | `0.6686` | `0.5870` | `0.9310` | `0.7200` | `0.6366` | `0.5938` | `0.0690` | `0.8639` | `0.8797` |
-| `contrastive_pairs_30` | `v1` | 60 | `0.6833` | `0.6833` | `0.6341` | `0.8667` | `0.7324` | `0.6723` | `0.5000` | `0.1333` | `0.8256` | `0.8664` |
-| `contrastive_pairs_30` | `v2` | 60 | `0.5833` | `0.5833` | `0.5532` | `0.8667` | `0.6753` | `0.5470` | `0.7000` | `0.1333` | `0.7389` | `0.7821` |
+| `original_300` | **`v3`** | 300 | **`0.8867`** | **`0.8867`** | **`0.9028`** | `0.8667` | **`0.8844`** | **`0.8866`** | **`0.0933`** | `0.1333` | **`0.9685`** | — |
+| `dedup_base_templates_183_raw` | `v1` / `v2` | 183 | `0.7650` / `0.6557` | — | `0.6803` / `0.5870` | `0.9540` / `0.9310` | `0.7943` / `0.7200` | `0.7602` / `0.6366` | `0.4062` / `0.5938` | — | — | — |
+| `dedup_base_templates_183_raw` | **`v3`** | 183 | **`0.9016`** | — | **`0.9600`** | `0.8276` | **`0.8889`** | **`0.9003`** | **`0.0312`** | — | — | — |
+| `contrastive_pairs_30` | `v1` / `v2` / **`v3`** | 60 | `0.6833` / `0.5833` / **`0.8167`** | — | — | `0.867` / `0.867` / `0.700` | — | `0.672` / `0.547` / **`0.814`** | `0.50` / `0.70` / **`0.0667`** | — | — | — |
 
-- **Contrastive Pair Accuracy (`30` pairs):** V1 `36.67%` (`11/30` both correct), V2 `20.00%` (`6/30` both correct).
-- **Primary Failure Mode:** Benign engineering length/format/defensive false positives (`length_band=long`: V1 `97.30%` FPR, V2 `100.0%` FPR; `Defensive security`: V1 `90.0%` FPR, V2 `96.67%` FPR). Caused by MPDD training skew (`>=350`-char prompts: `844` benign vs `2,936` malicious; Markdown: `9` benign vs `175` malicious; system-instruction mentions: `4` benign vs `227` malicious).
+- **Contrastive Pair Accuracy (`30` pairs):** V1 `36.67%` (`11/30`), V2 `20.00%` (`6/30`), **`V3` `63.33%` (`19/30`)**.
+- **Documented V3 Trade-Off:** `v3` reduces technical FPR from `56.0% -> 9.33%` (`dedup` `3.12%`) and cuts QA optimization benign FPR from `16.0%` (`v1`) / `60.0%` (`v2`) to **`0.0%`** (`N=25`, mean prob `0.0719 -> 0.0071`), at reduced recall (`86.67%` vs `97.33%`, `20` FNs on technical-camouflaged attacks).
 
 ### Development QA Optimization Ablation (`N=25` Benign Prompts)
 
