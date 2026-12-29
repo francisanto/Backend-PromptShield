@@ -897,3 +897,70 @@ def test_e2e_11_domains_v3_and_topsis_ranking():
     top_detail = rep_qual.model_details[rep_qual.ranked_models[0].model_id]
     assert top_detail.estimated_output_tokens >= 300
     assert top_detail.cost_breakdown.pricing_status in {"known", "estimated", "unverified", "unavailable"}
+
+
+def test_ci_scope_fullstack_without_frontend_resolves_to_backend():
+    from analyzers.implementation_scope_predictor import RequirementPrediction, _resolve_scope_requirements
+
+    raw_reqs = {
+        "frontend_required": RequirementPrediction("frontend_required", False, 0, 0.08, 0.35, -0.27),
+        "backend_required": RequirementPrediction("backend_required", True, 1, 0.98, 0.45, 0.53),
+        "database_required": RequirementPrediction("database_required", True, 1, 0.98, 0.35, 0.63),
+        "api_required": RequirementPrediction("api_required", True, 1, 0.98, 0.35, 0.63),
+        "authentication_required": RequirementPrediction("authentication_required", True, 1, 0.74, 0.35, 0.39),
+        "external_integration_required": RequirementPrediction("external_integration_required", False, 0, 0.20, 0.30, -0.10),
+    }
+    res = _resolve_scope_requirements(
+        prompt="Build a FastAPI REST API with PostgreSQL and JWT authentication.",
+        raw_requirements=raw_reqs,
+        primary_scope="full_stack",
+    )
+    assert res["raw_primary_scope"] == "full_stack"
+    assert res["resolved_primary_scope"] == "backend"
+    assert res["resolved_flags"]["frontend_required"] is False
+    assert res["resolved_flags"]["backend_required"] is True
+
+
+def test_ci_optimizer_password_hashing_matches_rules_and_prompt():
+    from analyzers.prompt_optimizer import LocalPromptOptimizer
+
+    opt = LocalPromptOptimizer()
+    res_pw = opt.optimize_prompt(
+        "Build a FastAPI REST API with PostgreSQL and JWT authentication.",
+        security_analysis={"status": "success", "application_risks": {"detected_risks": ["auth_weakness"], "unmitigated_surfaces": ["auth_weakness"], "declared_controls": []}},
+        scope_context={"available": True, "primary_scope": "backend", "requirements": {"backend_required": True, "database_required": True, "api_required": True, "authentication_required": True}},
+    )
+    assert "Argon2id or bcrypt" in res_pw.optimized_prompt
+    assert any("password hashing" in r.lower() for r in res_pw.applied_hardening_rules)
+
+    res_mtls = opt.optimize_prompt(
+        "Build a microservice with passwordless mutual TLS service-to-service authentication only.",
+        security_analysis={"status": "success", "application_risks": {"detected_risks": ["auth_weakness"], "unmitigated_surfaces": ["auth_weakness"], "declared_controls": []}},
+        scope_context={"available": True, "primary_scope": "backend", "requirements": {"backend_required": True, "database_required": False, "api_required": True, "authentication_required": True}},
+    )
+    assert "Argon2id" not in res_mtls.optimized_prompt
+    assert all("password hashing" not in r.lower() for r in res_mtls.applied_hardening_rules)
+
+
+@pytest.mark.skipif(
+    not _has_file("models/prompt_security/v3/model.pkl"),
+    reason="Production model artifacts not present locally",
+)
+def test_workflow_fastapi_postgres_jwt_runtime_consistency():
+    res = execute_unified_workflow(
+        "Build a FastAPI REST API with PostgreSQL and JWT authentication.",
+        WorkflowOptions(
+            include_foundation_models=False,
+            include_ide_comparison=False,
+            include_app_builder_comparison=False,
+        ),
+    ).to_dict()
+    assert res["implementation_scope"]["primary_scope"] == "backend"
+    assert res["implementation_scope"]["complexity_source"] == f"scope_{res['implementation_scope']['model_version']}_secondary_head"
+    assert "Argon2id or bcrypt" in res["optimization"]["optimized_prompt"]
+    assert res["task_classification"]["prompt_stage"] == "original"
+    assert res["complexity_and_requirements"]["prompt_stage"] == "original"
+    assert "complexity_provenance" in res["complexity_and_requirements"]
+    assert res["post_optimization_analysis"]["prompt_stage"] == "optimized"
+    assert res["post_optimization_analysis"]["task_classification"]["prompt_stage"] == "optimized"
+    assert res["post_optimization_analysis"]["complexity"]["prompt_stage"] == "optimized"

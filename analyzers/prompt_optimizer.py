@@ -145,6 +145,9 @@ class LocalPromptOptimizer:
                 elif pat["type"] == "aws_access_key":
                     span = m.span(0)
                     var_name = "AWS_ACCESS_KEY_ID"
+                elif pat["type"] == "aws_secret_access_key":
+                    span = m.span(1)
+                    var_name = "AWS_SECRET_ACCESS_KEY"
                 elif pat["type"] == "db_connection_uri":
                     span = m.span(0)
                     var_name = "DATABASE_URL"
@@ -180,7 +183,7 @@ class LocalPromptOptimizer:
                 return 10
             if var == "DATABASE_URL":
                 return 9
-            if var == "AWS_ACCESS_KEY_ID":
+            if var in {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}:
                 return 8
             if var == "API_SECRET_KEY":
                 return 5
@@ -418,25 +421,56 @@ class LocalPromptOptimizer:
                     changes.append("Added client-side form validation hygiene without introducing backend rules.")
             else:
                 auth_parts: List[str] = []
-                if "password_hashing" not in declared_ctrl_ids and bool(re.search(r"\b(login|signup|password|argon2|bcrypt)\b", positive_lower)):
+                auth_rule_topics: List[str] = []
+                has_passwordless_only = bool(
+                    re.search(
+                        r"\b(passwordless|sso[- ]only|oauth2?[- ]only|oidc[- ]only|mtls|mutual\s+tls|api[- ]key[- ]only|service[- ]to[- ]service)\b",
+                        positive_lower,
+                    )
+                )
+                has_password_auth_context = bool(
+                    re.search(
+                        r"\b(login|log[- ]?in|sign[- ]?in|signup|sign[- ]?up|register|registration|password|passwords|credentials?|user\s+accounts?|argon2|bcrypt)\b",
+                        positive_lower,
+                    )
+                ) or (
+                    not has_passwordless_only
+                    and (
+                        bool(scope_reqs.get("authentication_required"))
+                        or bool(re.search(r"\b(authentication|authenticate|user\s+auth|jwt)\b", positive_lower))
+                    )
+                    and (
+                        bool(scope_reqs.get("database_required"))
+                        or bool(re.search(r"\b(postgresql|postgres|mysql|sqlite|mongodb|database|users?)\b", positive_lower))
+                    )
+                )
+                if "password_hashing" not in declared_ctrl_ids and has_password_auth_context:
                     auth_parts.append("Hash passwords with Argon2id or bcrypt using unique per-user salts.")
                     recommended_controls_added.append("Argon2id/bcrypt password hashing")
+                    auth_rule_topics.append("strong password hashing")
                 if "rate_limiting" not in declared_ctrl_ids and "api_rate_limiting" not in declared_ctrl_ids:
                     auth_parts.append("Apply brute-force rate limiting and lockout protections on login/signup endpoints.")
                     recommended_controls_added.append("Authentication brute-force rate limiting")
+                    auth_rule_topics.append("auth rate limiting")
                 has_jwt = bool(re.search(r"\b(jwt|bearer)\b", positive_lower))
                 has_cookies = bool(re.search(r"\b(cookie|cookies|session cookie)\b", positive_lower))
                 if "secure_sessions" not in declared_ctrl_ids:
                     if has_jwt and not has_cookies:
                         auth_parts.append("Verify JWT signatures, issuers, and expiration strictly on protected routes.")
                         recommended_controls_added.append("JWT signature & expiration validation")
+                        auth_rule_topics.append("JWT token validation")
                     else:
                         auth_parts.append("Validate session tokens and set HttpOnly and SameSite flags on session cookies.")
                         recommended_controls_added.append("Secure session cookies (HttpOnly, SameSite) & token validation")
+                        auth_rule_topics.append("token/session validation")
                 if auth_parts:
                     security_constraints.append("• Authentication & Session Hardening: " + " ".join(auth_parts))
-                    hardening_rules.append("Recommendation: Enforce strong password hashing, auth rate limiting, and token/session validation.")
-                    changes.append("Added missing authentication, brute-force rate limiting, and session/token validation constraints.")
+                    if len(auth_rule_topics) > 1:
+                        joined_topics = ", ".join(auth_rule_topics[:-1]) + f", and {auth_rule_topics[-1]}"
+                    else:
+                        joined_topics = auth_rule_topics[0]
+                    hardening_rules.append(f"Recommendation: Enforce {joined_topics}.")
+                    changes.append(f"Added missing {joined_topics} constraints.")
                     addressed_risks.append("auth_weakness")
 
         # Authorization / RBAC & Ownership Checks (never force HTTP-route RBAC on background workers or internal no-auth services)

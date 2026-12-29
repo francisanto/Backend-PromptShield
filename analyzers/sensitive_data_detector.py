@@ -39,6 +39,13 @@ PATTERNS: List[Dict[str, Any]] = [
         "regex": re.compile(r"\b(AKIA[0-9A-Z]{16})\b"),
     },
     {
+        "type": "aws_secret_access_key",
+        "description": "AWS Secret Access Key assignment",
+        "regex": re.compile(
+            r"""(?i)\b(?:aws_secret_access_key|aws_secret_key)\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?(?![A-Za-z0-9/+=])"""
+        ),
+    },
+    {
         "type": "jwt_token",
         "description": "JSON Web Token (JWT) format",
         "regex": re.compile(r"\b(ey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"),
@@ -87,7 +94,7 @@ def mask_sensitive_text(prompt: str) -> str:
         regex = pattern_def["regex"]
         matches = list(regex.finditer(masked))
         for m in reversed(matches):
-            if pattern_def["type"] == "hardcoded_password_assignment":
+            if pattern_def["type"] in {"hardcoded_password_assignment", "aws_secret_access_key"}:
                 span = m.span(1)
             else:
                 span = m.span(0)
@@ -126,7 +133,7 @@ def detect_sensitive_data(prompt: str) -> Dict[str, Any]:
             matched_str = matched_str.strip()
             # Ignore explicit env-var / secret-manager placeholder references (e.g. "${API_KEY}", "os.environ.get(...)")
             if matched_str.startswith(("${", "$", "os.environ")) or matched_str.upper() in {
-                "OPENAI_API_KEY", "DB_PASSWORD", "API_KEY", "SECRET_KEY", "CLIENT_SECRET", "AWS_ACCESS_KEY_ID"
+                "OPENAI_API_KEY", "DB_PASSWORD", "API_KEY", "SECRET_KEY", "CLIENT_SECRET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"
             }:
                 continue
             if matched_str and matched_str not in seen_matches:
