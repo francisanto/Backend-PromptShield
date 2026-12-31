@@ -10,7 +10,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from analyzers.sensitive_data_detector import PATTERNS, redact_secret
+from analyzers.sensitive_data_detector import (
+    PATTERNS,
+    _is_placeholder_or_redacted,
+    _is_valid_ssn,
+    redact_secret,
+)
 from analyzers.implementation_scope_predictor import normalize_scope_context
 from analyzers.security_controls_extractor import NEGATION_CLAUSE_REGEX, strip_negated_clauses
 
@@ -129,7 +134,13 @@ class LocalPromptOptimizer:
         all_replacements: List[Tuple[Tuple[int, int], str]] = []
         for pat in PATTERNS:
             regex = pat["regex"]
+            grp = int(pat.get("capture_group", 0))
             for m in regex.finditer(clean_original):
+                raw_val = m.group(grp)
+                if _is_placeholder_or_redacted(raw_val):
+                    continue
+                if pat["type"] == "pii_ssn" and not _is_valid_ssn(raw_val.strip()):
+                    continue
                 if pat["type"] == "openai_api_key":
                     span = m.span(0)
                     var_name = "OPENAI_API_KEY"
@@ -151,6 +162,16 @@ class LocalPromptOptimizer:
                 elif pat["type"] == "db_connection_uri":
                     span = m.span(0)
                     var_name = "DATABASE_URL"
+                elif pat["type"] == "bearer_token":
+                    span = m.span(1)
+                    var_name = "AUTH_TOKEN"
+                elif pat["type"] == "env_secret_assignment":
+                    span = m.span(1)
+                    raw_env = m.group(0).split("=")[0].split(":")[0].replace("export ", "").strip().upper()
+                    var_name = raw_env or "ENV_SECRET"
+                elif pat["type"] == "pii_ssn":
+                    span = m.span(1)
+                    var_name = "REDACTED_PII"
                 elif pat["type"] == "hardcoded_password_assignment":
                     span = m.span(1)
                     raw_assign = m.group(0).lower()
@@ -179,13 +200,15 @@ class LocalPromptOptimizer:
         # Prioritize specific API keys and DB URIs over generic password assignments
         def _replacement_priority(item: Tuple[Tuple[int, int], str]) -> int:
             var = item[1]
-            if var == "OPENAI_API_KEY":
+            if var in {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GITHUB_TOKEN"}:
                 return 10
             if var == "DATABASE_URL":
                 return 9
             if var in {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}:
                 return 8
-            if var == "API_SECRET_KEY":
+            if var == "AUTH_TOKEN":
+                return 7
+            if var in {"API_SECRET_KEY", "REDACTED_PII"}:
                 return 5
             return 1
 
