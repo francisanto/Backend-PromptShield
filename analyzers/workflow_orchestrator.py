@@ -45,6 +45,7 @@ from analyzers.prompt_analyzer import (
 )
 from analyzers.prompt_optimizer import OptimizationResult, prompt_optimizer
 from analyzers.sensitive_data_detector import mask_sensitive_text
+from analyzers.native_engine import resolve_security_backend
 
 
 _PROVIDER_PRIORITY = ("openai", "anthropic", "google", "xai", "deepseek")
@@ -209,6 +210,7 @@ class WorkflowExecutionResult:
                     (self.complexity_prediction or {}).get("model_version")
                     if self.complexity_prediction else f"scope_head:{self.scope_prediction.model_version}"
                 ),
+                "security_backend": resolve_security_backend(),
                 "selected_model_in_optimizer": self.selected_model_applied,
                 "note": (
                     "Model suitability, tool scores, and token/cost figures outside OpenAI tiktoken "
