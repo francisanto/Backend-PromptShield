@@ -18,3 +18,9 @@ _quarantine/
 # Temporary experiments
 scratch/
 .DS_Store
+  
+target/
+dist/
+*.whl
+dist/
+*.whl
