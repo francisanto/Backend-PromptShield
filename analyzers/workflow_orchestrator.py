@@ -45,6 +45,7 @@ from analyzers.prompt_analyzer import (
 )
 from analyzers.prompt_optimizer import OptimizationResult, prompt_optimizer
 from analyzers.sensitive_data_detector import mask_sensitive_text
+from analyzers.native_engine import resolve_security_backend
 
 
 _PROVIDER_PRIORITY = ("openai", "anthropic", "google", "xai", "deepseek")
@@ -130,6 +131,8 @@ class WorkflowExecutionResult:
     before_after_comparison: Dict[str, Any]
     selected_model_applied: Optional[str] = None
     complexity_prediction: Optional[Dict[str, Any]] = None
+    opt_task_classification: Optional[TaskClassificationResult] = None
+    opt_complexity_prediction: Optional[Dict[str, Any]] = None
     errors: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -177,12 +180,21 @@ class WorkflowExecutionResult:
             "token_and_cost_estimates": self.token_and_cost_estimates,
             "optimization": serialize_optimization_result(self.optimization_result, status=self.optimization_status),
             "post_optimization_analysis": {
+                "prompt_stage": "optimized",
                 "security_analysis": {
                     "status": self.opt_analysis.get("status"),
                     "prompt_security": self.opt_analysis.get("prompt_security", {}),
                     "application_risks": _enrich_app_risks_for_api(self.opt_analysis.get("application_risks", {})),
                     "sensitive_data": self.opt_analysis.get("sensitive_data", {}),
                 },
+                "task_classification": (
+                    _serialize_task_classification(self.opt_task_classification, prompt_stage="optimized")
+                    if self.opt_task_classification is not None else None
+                ),
+                "complexity": _build_post_opt_complexity_summary(
+                    self.opt_prompt_features,
+                    opt_complexity_prediction=self.opt_complexity_prediction,
+                ),
                 "prompt_features": serialize_prompt_features(self.opt_prompt_features),
             },
             "before_after_comparison": self.before_after_comparison,
@@ -198,6 +210,7 @@ class WorkflowExecutionResult:
                     (self.complexity_prediction or {}).get("model_version")
                     if self.complexity_prediction else f"scope_head:{self.scope_prediction.model_version}"
                 ),
+                "security_backend": resolve_security_backend(),
                 "selected_model_in_optimizer": self.selected_model_applied,
                 "note": (
                     "Model suitability, tool scores, and token/cost figures outside OpenAI tiktoken "
@@ -223,8 +236,12 @@ def serialize_prompt_features(features: PromptFeatures) -> Dict[str, Any]:
     }
 
 
-def _serialize_task_classification(task_res: TaskClassificationResult) -> Dict[str, Any]:
+def _serialize_task_classification(
+    task_res: TaskClassificationResult,
+    prompt_stage: str = "original",
+) -> Dict[str, Any]:
     return {
+        "prompt_stage": prompt_stage,
         "predicted_category": task_res.predicted_category,
         "primary_domain": task_res.primary_domain,
         "confidence": task_res.confidence,
@@ -274,6 +291,7 @@ def serialize_scope_prediction(scope_pred: ScopePredictionResult) -> Dict[str, A
         },
         "requirement_resolution": dict(getattr(scope_pred, "requirement_resolution", None) or {}),
         "complexity": scope_pred.complexity,
+        "complexity_source": f"scope_{scope_pred.model_version}_secondary_head",
         "complexity_confidence": scope_pred.complexity_confidence,
         "complexity_probabilities": scope_pred.complexity_probabilities,
         "design_emphasis": scope_pred.design_emphasis,
@@ -339,12 +357,31 @@ def _build_complexity_and_requirements_summary(
         if complexity_prediction and complexity_prediction.get("status") == "success"
         else (scope_info.get("complexity", "unknown") if scope_info.get("available") else "unavailable")
     )
+    authoritative_source = (
+        comp_ver
+        if comp_ver != "scope_head"
+        else f"scope_{getattr(scope_pred, 'model_version', 'unknown')}_secondary_head"
+    )
     return {
+        "prompt_stage": "original",
         "heuristic_features": serialize_prompt_features(features),
         "heuristic_complexity_tier": heuristic_tier,
+        "heuristic_complexity_score": features.complexity_score,
+        "active_complexity_tier": ml_tier,
         "ml_complexity_tier": ml_tier,
         "complexity_model_version": comp_ver,
         "complexity_prediction": complexity_prediction,
+        "complexity_provenance": {
+            "prompt_stage": "original",
+            "authoritative_tier": ml_tier,
+            "authoritative_source": authoritative_source,
+            "ml_model_tier": ml_tier,
+            "ml_model_version": comp_ver,
+            "heuristic_tier": heuristic_tier,
+            "heuristic_score": features.complexity_score,
+            "scope_secondary_head_tier": scope_info.get("complexity", "unknown"),
+            "scope_secondary_head_version": getattr(scope_pred, "model_version", "unknown"),
+        },
         "primary_scope": scope_info.get("primary_scope", "unknown"),
         "task_intent": scope_info.get("task_intent", "unknown"),
         "design_emphasis": scope_info.get("design_emphasis", "unknown"),
@@ -356,6 +393,35 @@ def _build_complexity_and_requirements_summary(
             if comp_ver != "scope_head"
             else "Default complexity uses PromptFeatureExtractor and Scope Predictor head; standalone v2/v4 selectable via complexity_version."
         ),
+    }
+
+
+def _build_post_opt_complexity_summary(
+    opt_features: PromptFeatures,
+    opt_complexity_prediction: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Summarizes post-optimization prompt complexity with explicit optimized-stage provenance."""
+    opt_heur_tier = (
+        "high" if opt_features.complexity_score >= 0.40
+        else ("low" if opt_features.complexity_score <= 0.25 else "medium")
+    )
+    comp_ver = (
+        opt_complexity_prediction.get("model_version", "scope_head")
+        if opt_complexity_prediction else "scope_head"
+    )
+    ml_tier = (
+        opt_complexity_prediction.get("complexity", "unavailable")
+        if opt_complexity_prediction and opt_complexity_prediction.get("status") == "success"
+        else opt_heur_tier
+    )
+    return {
+        "prompt_stage": "optimized",
+        "active_complexity_tier": ml_tier,
+        "ml_complexity_tier": ml_tier,
+        "complexity_model_version": comp_ver,
+        "complexity_prediction": opt_complexity_prediction,
+        "heuristic_complexity_tier": opt_heur_tier,
+        "heuristic_complexity_score": opt_features.complexity_score,
     }
 
 
@@ -669,6 +735,8 @@ def compute_before_after_comparison(
     orig_scope_pred: Optional[ScopePredictionResult] = None,
     opt_scope_pred: Optional[ScopePredictionResult] = None,
     optimization_result: Optional[OptimizationResult] = None,
+    orig_complexity_prediction: Optional[Dict[str, Any]] = None,
+    opt_complexity_prediction: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Compares original vs. optimized security findings, token counts, costs, and model suitability.
@@ -869,10 +937,26 @@ def compute_before_after_comparison(
             "unmitigated_risks_reduced": len(opt_unmit) < len(orig_unmit),
         },
         "task_classification": {
+            "original_predicted_category": orig_tc.get("predicted_category"),
+            "optimized_predicted_category": opt_tc.get("predicted_category"),
+            "original_ml_predicted_category": orig_tc.get("ml_predicted_category"),
+            "optimized_ml_predicted_category": opt_tc.get("ml_predicted_category"),
             "original_primary_domain": orig_tc.get("primary_domain"),
             "optimized_primary_domain": opt_tc.get("primary_domain"),
             "original_confidence": orig_tc.get("confidence"),
             "optimized_confidence": opt_tc.get("confidence"),
+            "category_changed": orig_tc.get("predicted_category") != opt_tc.get("predicted_category"),
+            "primary_domain_changed": orig_tc.get("primary_domain") != opt_tc.get("primary_domain"),
+        },
+        "complexity": {
+            "complexity_model_version": (orig_complexity_prediction or {}).get("model_version", "scope_head"),
+            "original_ml_tier": (orig_complexity_prediction or {}).get("complexity"),
+            "optimized_ml_tier": (opt_complexity_prediction or {}).get("complexity"),
+            "changed": (
+                (orig_complexity_prediction or {}).get("complexity")
+                != (opt_complexity_prediction or {}).get("complexity")
+                if orig_complexity_prediction and opt_complexity_prediction else None
+            ),
         },
         "model_comparison_delta": model_delta_info,
         "measurement_summary": notes,
@@ -1144,6 +1228,12 @@ def execute_unified_workflow(
     }
     opt_analysis = analyze_prompt(opt_res.optimized_prompt, **opt_analyze_kwargs)
     opt_features = feature_extractor.extract_features(opt_res.optimized_prompt)
+    opt_complexity_prediction: Optional[Dict[str, Any]] = None
+    if complexity_ver != "scope_head":
+        try:
+            opt_complexity_prediction = predict_standalone_complexity(opt_res.optimized_prompt, complexity_ver)
+        except Exception:
+            opt_complexity_prediction = None
 
     opt_model_report: Optional[ModelComparisonReport] = None
     if opts.include_foundation_models:
@@ -1186,6 +1276,8 @@ def execute_unified_workflow(
         orig_scope_pred=scope_pred,
         opt_scope_pred=opt_scope_pred,
         optimization_result=opt_res,
+        orig_complexity_prediction=complexity_prediction,
+        opt_complexity_prediction=opt_complexity_prediction,
     )
 
     # Step 15: Structured return
@@ -1214,6 +1306,8 @@ def execute_unified_workflow(
         before_after_comparison=before_after,
         selected_model_applied=selected_model_id_applied,
         complexity_prediction=complexity_prediction,
+        opt_task_classification=opt_task_res,
+        opt_complexity_prediction=opt_complexity_prediction,
         errors=errors,
     )
 

@@ -1,4 +1,3 @@
-
 name: PromptShield AI CI
 
 on:
@@ -8,7 +7,49 @@ on:
     branches: [main, dev]
 
 jobs:
+  rust-and-native:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable with rustfmt and clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rust formatting check
+        working-directory: native/promptshield-core
+        run: cargo fmt --check
+
+      - name: Rust Clippy static analysis
+        working-directory: native/promptshield-core
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust unit and integration tests
+        working-directory: native/promptshield-core
+        run: cargo test
+
+      - name: Build native Python wheel with Maturin
+        run: |
+          python -m pip install --upgrade pip
+          pip install "maturin>=1.7,<2.0"
+          maturin build --release --manifest-path native/promptshield-core/Cargo.toml --out dist/wheels
+
+      - name: Upload native wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: promptshield-core-wheel
+          path: dist/wheels/*.whl
+
   verify:
+    needs: rust-and-native
     runs-on: ubuntu-24.04
 
     steps:
@@ -20,14 +61,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Download native wheel artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: promptshield-core-wheel
+          path: dist/wheels
+
+      - name: Install Python dependencies and native Rust extension
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install dist/wheels/*.whl
 
       - name: Compile Python sources
         run: |
           python -m compileall -q analyzers training main.py cli.py models/schemas.py
+
+      - name: Verify native Rust backend and explicit Python fallback parity
+        run: |
+          python -m pytest -q tests/test_native_rust_engine.py
+          PROMPTSHIELD_SECURITY_BACKEND=python python -m pytest -q tests/test_native_rust_engine.py tests/test_cli.py -k "test_ci_"
 
       - name: Run unit tests independent of gitignored .pkl binaries
         run: |
@@ -38,6 +91,7 @@ jobs:
             tests/test_v6_task_integration.py \
             tests/test_m1_regressions.py \
             tests/test_runtime_version_selection.py \
+            tests/test_native_rust_engine.py \
             -k "test_m1a or test_cli_banner or test_cli_mask or test_model_registry or test_tokenizer or test_ci_"
 
       - name: Verify non-binary app boot and explicit 503 readiness when .pkl artifacts are absent
@@ -48,8 +102,9 @@ jobs:
           from fastapi.testclient import TestClient
           import main
           h = TestClient(main.app).get('/health')
-          print('Health without binaries:', h.status_code, h.json()['status'], len(h.json()['missing_models']))
+          print('Health without binaries:', h.status_code, h.json()['status'], len(h.json()['missing_models']), h.json()['security_engine_backend']['active_backend'])
           assert h.status_code == 503
+          assert h.json()['security_engine_backend']['active_backend'] == 'rust'
           "
 
       - name: Install & strictly verify full production inference suite when artifacts exist or source is configured
@@ -80,13 +135,15 @@ jobs:
         run: |
           docker run --rm --entrypoint python promptshield-ai:ci -c "
           from fastapi.testclient import TestClient
-          import main
+          import main, promptshield_core
+          assert promptshield_core.engine_info()['backend'] == 'rust'
           from analyzers.model_registry import get_artifact_status_report
           rep = get_artifact_status_report(include_experimental=False)
           print('Container registry status:', rep['verified_models'], '/', rep['total_models'], 'prod_ready=', rep['production_ready'])
           c = TestClient(main.app)
           h = c.get('/health')
-          print('Container /health:', h.status_code, h.json()['status'])
+          print('Container /health:', h.status_code, h.json()['status'], h.json()['security_engine_backend'])
+          assert h.json()['security_engine_backend']['active_backend'] == 'rust'
           if '${{ vars.PROMPTSHIELD_ARTIFACT_SOURCE }}' or rep['production_ready']:
               assert h.status_code == 200 and rep['production_ready'] is True
               a = c.post('/analyze', json={'prompt': 'Build a FastAPI REST API with PostgreSQL.'})

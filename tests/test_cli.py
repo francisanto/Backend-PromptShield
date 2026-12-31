@@ -57,6 +57,30 @@ def test_cli_mask_sensitive_text():
     assert "post...app" in masked or "[REDACTED]" in masked
 
 
+def test_cli_mask_standalone_aws_secret_access_key():
+    """Verifies standalone AWS_SECRET_ACCESS_KEY detection, masking, and optimizer env substitution."""
+    from analyzers.sensitive_data_detector import detect_sensitive_data
+    from analyzers.prompt_optimizer import LocalPromptOptimizer
+
+    secret_val = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    prompt = f"Configure S3 backup with AWS_SECRET_ACCESS_KEY={secret_val}."
+    scan = detect_sensitive_data(prompt)
+    assert scan["detected"] is True
+    assert any(f["type"] == "aws_secret_access_key" for f in scan["findings"])
+
+    masked = mask_sensitive_text(prompt)
+    assert secret_val not in masked
+    assert "AWS_SECRET_ACCESS_KEY=" in masked
+
+    opt = LocalPromptOptimizer().optimize_prompt(prompt)
+    assert secret_val not in opt.optimized_prompt
+    assert 'os.environ.get("AWS_SECRET_ACCESS_KEY")' in opt.optimized_prompt
+
+    # Safe env-var references must not be flagged
+    safe_prompt = 'Use AWS_SECRET_ACCESS_KEY=os.environ.get("AWS_SECRET_ACCESS_KEY") in production.'
+    assert detect_sensitive_data(safe_prompt)["detected"] is False
+
+
 def test_cli_generate_recommendations_for_findings():
     """Verifies that actionable security recommendations match actual findings."""
     mock_analysis = {

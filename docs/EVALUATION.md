@@ -68,3 +68,26 @@
 | `complexity_v3_m4` | `0.4833` | `0.4136` | `0.4096` | `0.16` | `0.743` / `0.906` |
 | `complexity_v4` | **`0.5625`** | `0.5303` | `0.5000` | **`0.44`** | `0.746` / `0.913` |
 
+---
+
+## 5. Native Rust Security Engine Benchmarks (`promptshield_core` v0.1.0)
+
+Measured on macOS Apple Silicon (CPython `3.12.16`, `rustc 1.101.0`, identical synthetic fixtures and parity-verified outputs):
+
+| Workload | Python Baseline | Native Rust (`promptshield_core`) | Observed Speedup |
+|---|---:|---:|---:|
+| Cold-start import + single scan (subprocess) | `132.50 ms` | `191.48 ms` | `0.69x` *(+58.98 ms native load/init)* |
+| `scan_sensitive_data` (`single_sample`, warm) | `16.08 us` (`62,182/s`) | `3.17 us` (`315,226/s`) | **`5.07x`** |
+| `redact_sensitive_data` (`multi_secret`, warm) | `86.97 us` (`11,499/s`) | `8.46 us` (`118,247/s`) | **`10.28x`** |
+| `redact_sensitive_data` (`unicode_heavy`, warm) | `46.85 us` | `4.16 us` | **`11.26x`** |
+| `scan_sensitive_data` (`long_tech`, ~3KB) | `622.93 us` (`1,605/s`) | `58.52 us` (`17,090/s`) | **`10.65x`** |
+| `scan_sensitive_data` (`benign_sec`, zero match) | `9.85 us` (`101,475/s`) | `0.87 us` (`1,155,018/s`) | **`11.38x`** |
+| `scan_security_patterns` (`long_tech`) | `1,502.89 us` (`665/s`) | `33.98 us` (`29,425/s`) | **`44.22x`** |
+| `validate_prompt` (`long_tech`) | `143.25 us` (`6,981/s`) | `14.52 us` (`68,862/s`) | **`9.86x`** |
+| `scan_batch` (`N=100` / `1,000` / `10,000` / `100,000`) | `15,699–17,527/s` (`5,721.23 ms` @100k) | `359,982–601,488/s` (`166.25 ms` @100k) | **`20.4x–34.4x`** |
+| Concurrent 4-worker `ThreadPoolExecutor` (`2,000` items) | `129.51 ms` (`15,443/s`) | `19.94 ms` (`100,322/s`) | **`6.50x`** *(GIL released)* |
+| End-to-end `execute_unified_workflow` (`long_tech`, x15) | `781.02 ms` med (`1.54 MB` traced) | `772.45 ms` med (`1.44 MB` traced) | `1.01x` *(ML-dominated)* |
+
+- **Criterion Pure-Rust Microbenchmarks:** `scan_sensitive_data/benign_security` = `146.97 ns`, `single_sample` = `2.30 us`, `unicode_heavy` = `2.88 us`, `long_tech` = `33.28 us`; `scan_batch/rayon_parallel/10000` = `4.91 ms` (vs `15.75 ms` sequential).
+- **Known Limitations:** Rust accelerates deterministic scanning and batch pipelines (`5x–44x`), whereas single-request `/workflow` latency remains dominated (~98%) by scikit-learn TF-IDF + classifier inference in Python. Rust guarantees neither zero-copy physical RAM wiping on swap/allocator caches nor elimination of lookaround-dependent rule nuances kept in Python `security_controls_extractor.py`.
+

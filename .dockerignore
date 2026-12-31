@@ -8,6 +8,10 @@ __pycache__
 scratch
 _quarantine
 *_backup.csv
+target
+native/*/target
+dist
+**/*.whl
 docs
 documentation
 scripts

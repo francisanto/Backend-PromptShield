@@ -1,0 +1,19 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "promptshield_core"
+version = "0.1.0"
+description = "Native Rust deterministic security engine for PromptShield AI."
+requires-python = ">=3.12"
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3.12",
+]
+
+[tool.maturin]
+features = ["extension-module"]
+module-name = "promptshield_core"
+

@@ -62,9 +62,22 @@ Incoming CSV datasets undergo multi-stage gating via `scripts/data_validation/va
 
 ---
 
-## 5. Docker & Google Cloud Run Deployment (`python:3.12-slim`)
+## 5. Native Rust Extension & Multi-Stage Docker (`python:3.12-slim`)
 
-The production image excludes `data/`, `training/`, `docs/`, `experiments/`, `scripts/`, and `tests/` via `.dockerignore`, copying runtime code (`analyzers/`, `main.py`, `cli.py`) and `models/` (`17.85 MB` across the `14` files required for promoted defaults + hybrid scope heads). Measured peak process RSS after loading all default models and executing `/analyze` and `/workflow` locally on macOS is **`271.4 MB`** (`512Mi` minimum; **`1Gi` recommended** on Cloud Run).
+The optional native Rust library (`native/promptshield-core/`) builds via Maturin + PyO3. Locally:
+
+```bash
+# Rust checks, unit/integration tests, Criterion microbenchmarks, and editable install
+cd native/promptshield-core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo bench --bench security_bench
+.venv/bin/maturin develop --release --manifest-path native/promptshield-core/Cargo.toml
+
+# Verify Python + Rust parity tests under both backends
+.venv/bin/pytest -q tests/test_native_rust_engine.py
+PROMPTSHIELD_SECURITY_BACKEND=python .venv/bin/pytest -q tests/test_native_rust_engine.py
+```
+
+`Dockerfile` uses a **multi-stage build**: `rust-builder` compiles the `promptshield_core` wheel, and the final `python:3.12-slim` runtime stage installs only the wheel, Python dependencies, runtime code, and `models/` (`17.85 MB` across `14` production files) without shipping `rustc`, `cargo`, or C build tools (`779.15 MB` pre-Rust -> `784.50 MB` post-Rust, `+5.35 MB`). Measured container stats running live inference are `220 MiB` RSS and `0.24%` CPU (`512Mi` minimum; **`1Gi` recommended** on Cloud Run; build with `--platform linux/amd64` when deploying from Apple Silicon).
 
 ```bash
 # 1. Verify production artifacts exist locally before building the runtime image

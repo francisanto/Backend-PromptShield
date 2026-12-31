@@ -10,7 +10,8 @@ PromptShield AI is an offline Python platform combining classical `scikit-learn`
 | :--- | :--- |
 | `main.py` | FastAPI backend (`v1.2.0`) exposing `8` routes (`/`, `/health`, `/analyze`, `/models`, `/models/{model_id}`, `/compare-models`, `/workflow`, `/optimize`) with localhost CORS middleware. |
 | `cli.py`, `run_cli.sh` | Unified terminal CLI (`0–9` interactive menu including Option `9` guided scope-first workflow, plus `--mode`, `--json`, `--workflow`, `--scope-version`, `--task-version`, `--app-security-version`, `--prompt-security-version`, `--complexity-version`). |
-| `analyzers/` | Canonical runtime modules (`request_context.py`, `clause_segmentation.py`, `cli_formatting.py`, `model_registry.py`, `prompt_analyzer.py`, `prompt_security_analyzer.py`, `sensitive_data_detector.py`, `security_controls_extractor.py`, `implementation_scope_predictor.py`, `complexity_predictor.py`, `prompt_optimizer.py`, `workflow_orchestrator.py`, `model_comparison/`). |
+| `analyzers/` | Canonical runtime modules (`native_engine.py`, `request_context.py`, `clause_segmentation.py`, `cli_formatting.py`, `model_registry.py`, `prompt_analyzer.py`, `prompt_security_analyzer.py`, `sensitive_data_detector.py`, `security_controls_extractor.py`, `implementation_scope_predictor.py`, `complexity_predictor.py`, `prompt_optimizer.py`, `workflow_orchestrator.py`, `model_comparison/`). |
+| `native/promptshield-core/` | Native Rust extension crate (`promptshield_core` via PyO3/Maturin) providing Aho-Corasick + `RegexSet` secret detection, overlap-resolving UTF-8 redaction, input validation, deterministic pattern scanning, and Rayon batch parallel scanning. |
 | `models/` | Production artifacts, `models/registry.json` SHA-256 governance catalog, and Pydantic schemas (`models/schemas.py`). |
 | `training/` | Canonical training scripts (`train_*.py`) and evaluation harnesses (`evaluate_models.py`, `evaluate_injection_benchmark.py`, `evaluate_complexity_benchmark.py`). |
 | `scripts/` | Dataset auditing, validation (`scripts/data_validation/validate_incoming_data.py`), and integration (`integrate_validated_data.py`). Historical `scripts/data_preparation/` files are archived externally. |
@@ -29,8 +30,8 @@ PromptShield AI is an offline Python platform combining classical `scikit-learn`
 
 ```text
 User Prompt (isolated per RequestAnalysisContext)
-  ├── 1. Sensitive Data Scan       analyzers/sensitive_data_detector.py (regex rules + env allowlist + redaction)
-  ├── 2. Prompt Injection          analyzers/prompt_security_analyzer.py (v3 default / v1, v2 opt-in)
+  ├── 1. Input Validation & Secret Scan  analyzers/native_engine.py -> promptshield_core (Rust) / Python fallback
+  ├── 2. Prompt Injection                analyzers/prompt_security_analyzer.py (v3 default / v1, v2 opt-in)
   ├── 3. Application Risk Analysis analyzers/prompt_analyzer.py (v1 retained default / v7, v8 opt-in + clause segmentation + regex rules)
   ├── 4. Task Classification       analyzers/model_comparison/task_classifier.py (v5 default / v4, v1 opt-in)
   ├── 5. Implementation Scope      analyzers/implementation_scope_predictor.py (v4 primary/backend/db/api/ext + v1 frontend/auth hybrid + requirement resolution)
@@ -43,6 +44,8 @@ User Prompt (isolated per RequestAnalysisContext)
 ```
 
 **Security Semantics Guarantee:** Prompt-level security mentions indicate *requested* or *discussed* controls, never verified runtime implementation (`verified_application_controls` remains `[]` until static/runtime verification exists). Explicit negative scope requirements (`"no login"`, `"no HTTP API"`, `"local PostgreSQL"`) are separated into resolved requirements rather than blindly injecting irrelevant web/auth hardening rules.
+
+**Hybrid Python–Rust Boundary:** Python retains all scikit-learn TF-IDF models, TOPSIS/WSM ranking, `LocalPromptOptimizer`, FastAPI routing, and lookaround-rich control/negation extraction; Rust (`promptshield_core`) accelerates deterministic secret scanning, non-overlapping redaction, validation, pattern indicator scanning, and `scan_batch()` (`>= 128` items via Rayon with GIL released). Backend selection honors `PROMPTSHIELD_SECURITY_BACKEND=auto|rust|python`, automatically falling back to Python **only** under `auto` when the native wheel is absent (never silencing runtime errors).
 
 ---
 

@@ -196,11 +196,31 @@ def _resolve_scope_requirements(
             unspecified.append(key)
             resolved_flags[key] = False
 
+    has_explicit_fullstack_phrase = bool(
+        re.search(r"\b(full[\s-]?stack|fullstack|end-to-end web app(?:lication)?)\b", pos_text)
+    )
     resolved_primary = primary_scope
     if "frontend_required" in explicitly_excluded_set and not resolved_flags.get("frontend_required") and resolved_flags.get("backend_required"):
         resolved_primary = "backend"
+    elif (
+        primary_scope == "full_stack"
+        and not has_explicit_fullstack_phrase
+        and resolved_flags.get("backend_required")
+        and not resolved_flags.get("frontend_required")
+    ):
+        resolved_primary = "backend"
+    elif (
+        primary_scope == "full_stack"
+        and not has_explicit_fullstack_phrase
+        and resolved_flags.get("frontend_required")
+        and not resolved_flags.get("backend_required")
+        and not resolved_flags.get("database_required")
+        and not resolved_flags.get("api_required")
+    ):
+        resolved_primary = "frontend"
 
     return {
+        "raw_primary_scope": primary_scope,
         "resolved_primary_scope": resolved_primary,
         "explicitly_required": explicitly_required,
         "explicitly_excluded": explicitly_excluded,

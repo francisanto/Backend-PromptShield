@@ -61,6 +61,7 @@ from analyzers.model_registry import (
     get_default_model_configuration,
     get_required_production_health_artifacts,
 )
+from analyzers.native_engine import get_security_backend_status
 
 _REPO_ROOT = Path(__file__).resolve().parent
 _REQUIRED_HEALTH_ARTIFACTS = get_required_production_health_artifacts(_REPO_ROOT)
@@ -81,6 +82,7 @@ def health_check():
         "ready": len(missing) == 0,
         "models": model_status,
         "missing_models": missing,
+        "security_engine_backend": get_security_backend_status(),
     }
     return JSONResponse(status_code=200 if not missing else 503, content=payload)
 
