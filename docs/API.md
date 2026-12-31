@@ -16,7 +16,7 @@ All HTTP endpoints (`main.py`, v1.2.0) and CLI commands (`cli.py`, `./run_cli.sh
 | Method & Path | Response Schema | Purpose |
 | :--- | :--- | :--- |
 | `GET /` | JSON message | Root banner (`{"message": "PromptShield AI backend is running"}`). |
-| `GET /health` | JSON readiness | Verifies all required production artifacts on disk (`200` ready, `503` degraded). |
+| `GET /health` | JSON readiness | Verifies all required production artifacts (`200` / `503`) and reports active `security_engine_backend`. |
 | `POST /analyze` | `Dict[str, Any]` | Secret scan, prompt security, application risks, controls/negations, and task classification. |
 | `GET /models` | `List[ModelMetadataSchema]` | Catalog query filtered by `category`, `provider`, `include_deprecated`, `include_preview`, `status`. |
 | `GET /models/{model_id}` | `ModelMetadataSchema` | Metadata, capabilities, lifecycle dates, and pricing for a single catalog entry (`404` if unknown). |
@@ -83,5 +83,6 @@ Menu options `0–9`:
 - Authoritative production defaults are declared once in `models/registry.json` (`default_configuration`: `prompt_security_version="v3"`, `task_version="v5"`, `app_security_version="v1"`, `scope_version="v4"`, `complexity_version="v4"`, hybrid `requirement_head_versions`) and read via `analyzers/model_registry.py`.
 - Explicit Python/API/CLI arguments always override environment and registry defaults.
 - **`GUARDVANE_TASK_CLASSIFIER_VERSION`** controls the Task Classifier fallback when no explicit version is supplied (defaults to registry default `v5`).
+- **`PROMPTSHIELD_SECURITY_BACKEND`** controls deterministic security scanning backend selection (`auto` default -> uses `promptshield_core` Rust extension when installed or Python parity fallback; explicit `rust` fails closed if unbuilt; `python` forces pure Python).
 - Previous supported versions (`v1`, `v2`, `v4`, `v7`, `v8`, `scope_head`) remain selectable without silent fallback if missing.
 

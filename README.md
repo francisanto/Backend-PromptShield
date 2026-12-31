@@ -10,7 +10,7 @@ PromptShield AI executes **100% locally** with zero outbound calls to external L
 
 1. **Prompt Injection & Jailbreak Detection:** Binary TF-IDF Word+Char Union classifier (**`v3` production default**, `threshold=0.55`; `v1` and `v2` preserved selectable).
 2. **Application Security Risk Assessment:** Multi-label 15-risk architectural analyzer (**`v1` retained production default** for 100% holdout/negation reliability; `v7` and `v8` preserved selectable) paired with clause segmentation, negation parsing, and regex security control extraction.
-3. **Sensitive Data Detection & Redaction:** Regex-based secret scanning (API keys, private keys, JWTs, DB URIs, PII) with environment-variable placeholder redaction and allowlist filtering.
+3. **Sensitive Data Detection & Redaction:** Deterministic rule-based secret & PII scanning (API keys, Bearer tokens, JWTs, DB URIs, AWS credentials, private keys, password/env assignments, high-confidence SSN patterns) powered by an optional **native Rust PyO3 engine (`promptshield_core`)** (`native/promptshield-core/`) with automatic pure-Python parity fallback.
 4. **Implementation Scope & Complexity Prediction:** Hybrid multi-head classifier (**`v4` base** for `primary_scope`, `backend`, `database`, `api`, `external_integration` + **`v1` heads** for `frontend` and `authentication`, paired with deterministic `_resolve_scope_requirements()`), plus **`complexity-v4`** (`low`, `medium`, `high`) as default complexity predictor.
 5. **Offline Model & Tool Comparison (`WSM` / `TOPSIS`):** Heuristic multi-criteria ranking across `24` active foundation models (`55` total catalog entries), `4` IDE coding assistants, and `4` AI app builders with per-provider tokenizers (`tiktoken` for OpenAI, calibrated character estimators offline) and cost estimation.
 6. **Deterministic Prompt Hardening (`LocalPromptOptimizer`):** Rule-based prompt rewriting preserving original constraints and negated exclusions while adding security controls, followed by post-optimization re-analysis.
@@ -40,6 +40,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and [docs/API.md](./docs/API.
 ## Technology Stack
 
 - **Runtime & API:** Python `3.12` (`.venv`), FastAPI `0.128.8`, Uvicorn `0.39.0`, Pydantic `2.13.5`
+- **Native Security Engine (Optional):** Rust `1.101` (`promptshield-core`, PyO3 `0.24`, Maturin `1.17`, `regex`, `aho-corasick`, `rayon`, `criterion`)
 - **ML & Data:** scikit-learn `1.6.1`, NumPy `2.0.2`, SciPy `1.13.1`, pandas `2.3.3`, joblib `1.5.3`
 - **Tokenization & Testing:** tiktoken `0.14.0`, pytest `8.4.2`, httpx `0.28.1`
 
@@ -51,6 +52,10 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and [docs/API.md](./docs/API.
 python3.12 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt
+
+# Optional: compile & install native Rust security extension (auto falls back to Python if omitted)
+.venv/bin/pip install maturin
+.venv/bin/maturin develop --release --manifest-path native/promptshield-core/Cargo.toml
 ```
 
 Docker build and run (Python runtime image):
